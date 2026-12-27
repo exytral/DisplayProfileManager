@@ -1,4 +1,4 @@
-name: Promote release
+name: Promote Release
 run-name: "Promote ${{ inputs.version }}"
 on:
   workflow_dispatch:
