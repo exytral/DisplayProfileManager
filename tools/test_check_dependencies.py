@@ -54,6 +54,7 @@ def run(arguments, sources=None):
 
 class CheckDependenciesTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}))
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.repo = Path(folder.name)
