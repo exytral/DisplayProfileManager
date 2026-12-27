@@ -24,6 +24,7 @@ if VERSION_MATCH is None:
 CURRENT_VERSION = VERSION_MATCH.group(1)
 
 FINISH_SCRIPT = ROOT / ".github" / "scripts" / "finish-release.ps1"
+LOCK_SCRIPT = ROOT / ".github" / "scripts" / "lock-release.ps1"
 
 
 class ReleaseRecipeTests(unittest.TestCase):
@@ -216,11 +217,12 @@ class ReleaseRecipeTests(unittest.TestCase):
         self.assertIn("make_latest: ${{ inputs.prerelease == true && 'false' || 'true' }}", WORKFLOW)
         self.assertIn("if: ${{ inputs.prerelease != true }}", WORKFLOW)
 
-    def test_prerelease_starts_a_timer_for_its_own_release_page(self):
+    def test_every_release_starts_a_timer_for_its_own_release_page(self):
         build, timer = WORKFLOW.split("  promote-later:")
         self.assertIn("release-id: ${{ steps.publish.outputs.id }}", build)
         self.assertRegex(build, r"id: publish\s+uses: softprops/action-gh-release@v3")
-        for line in ("needs: build", "if: ${{ inputs.prerelease == true }}", "name: promote-after-72-hours",
+        self.assertNotIn("if:", timer)
+        for line in ("needs: build", "name: promote-after-72-hours",
                      "actions: write",
                      "RELEASE_ID: ${{ needs.build.outputs.release-id }}",
                      'gh workflow run promote-release.yml -R "$GITHUB_REPOSITORY" --ref main '
@@ -235,6 +237,23 @@ class ReleaseRecipeTests(unittest.TestCase):
             self.assertIn("queue: max", workflow)
         self.assertIn("RELEASE_ID: ${{ inputs.release-id }}", promote)
         self.assertIn('-ReleaseId "$env:RELEASE_ID"', promote)
+
+    def test_lock_runs_after_the_promotion_and_keeps_its_token_in_one_environment(self):
+        folder = ROOT / ".github" / "workflows"
+        promote = (folder / "promote-release.yml").read_text(encoding="utf-8")
+        lock = (folder / "lock-release.yml").read_text(encoding="utf-8")
+        self.assertRegex(promote, r"needs: promote\s+if: \$\{\{ success\(\) \|\| \(failure\(\) && needs[.]promote[.]outputs[.]confirmed == 'true'\) \}\}\s+uses: [.]/[.]github/workflows/lock-release[.]yml")
+        self.assertIn("release-id: ${{ inputs.release-id }}", promote)
+        self.assertRegex(promote, r"id: finish\s")
+        self.assertIn("confirmed: ${{ steps.finish.outputs.confirmed }}", promote)
+        self.assertIn("name: release-lock", lock)
+        self.assertNotIn("uses:", lock)
+        self.assertIn("group: release-${{ github.repository }}", lock)
+        self.assertIn("queue: max", lock)
+        self.assertRegex(lock, r"if: \$\{\{ !success\(\) \}\}[\s\S]+-TurnOff")
+        for path in folder.glob("*.yml"):
+            if path.name != "lock-release.yml":
+                self.assertNotIn("RELEASE_LOCK_TOKEN", path.read_text(encoding="utf-8"))
 
 
 # Stands in for the GitHub command line and keeps the releases in a file
@@ -406,12 +425,147 @@ class FinishReleaseTests(unittest.TestCase):
                 self.assertEqual(code, result.returncode, result.stderr)
                 self.assertEqual(code == 1, after["1.2.0"]["prerelease"])
 
+    def test_tells_the_lock_whether_the_promoted_release_is_unchanged(self):
+        no_heading = self.sample()
+        no_heading[1]["body"] = "Text only"
+        cases = [
+            ("all done", self.sample(), {}, "true"),
+            ("only the older notes failed", no_heading, {}, "true"),
+            ("files changed", self.sample(), {"FAKE_CHANGES_FILE": "3"}, "false"),
+            ("not the latest", self.sample(), {"FAKE_KEEPS_LATEST": "1"}, "false"),
+        ]
+        for name, releases, problem, expected in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder, "output")
+                self.finish(releases, "1.2.0", GITHUB_OUTPUT=str(output), **problem)
+                self.assertEqual(f"confirmed={expected}", output.read_text(encoding="utf-8").split()[-1])
+
     def test_stops_when_the_previous_notes_have_no_heading(self):
         releases = self.sample()
         releases[1]["body"] = "Text only"
         result, after = self.finish(releases, "1.2.0")
         self.assertNotEqual(0, result.returncode)
         self.assertEqual("Text only", after["1.1.1"]["body"])
+
+
+# Stands in for the GitHub command line: a save while the setting is on makes the release immutable, as on GitHub
+FAKE_LOCK_GH = r"""
+function global:Start-Sleep {}
+function global:gh {
+    $state = Get-Content -Raw $env:FAKE_STATE | ConvertFrom-Json
+    $global:LASTEXITCODE = 0
+    $method = $args -contains '--method' ? $args[[array]::IndexOf($args, '--method') + 1] : 'GET'
+    if ($args -like '*/immutable-releases') {
+        if ($env:GH_TOKEN -ne 'admin' -or ($method -eq 'DELETE' -and $env:FAKE_STAYS_ON)) { $global:LASTEXITCODE = 1; return }
+        if ($method -eq 'GET') { return "$($state.enabled)".ToLower() }
+        $state.enabled = $method -eq 'PUT'
+        $state.switched += 1
+    } elseif ($env:GH_TOKEN -ne 'workflow') {
+        throw 'Only the setting may use the administration token.'
+    } elseif ($method -eq 'PATCH') {
+        if ($env:FAKE_SAVE_FAILS) { $global:LASTEXITCODE = 1; return }
+        $id = ($args -like 'repos/*')[0].Split('/')[-1]
+        $release = $state.releases | Where-Object { "$($_.id)" -eq $id }
+        $release.immutable = $state.enabled -and -not $env:FAKE_DOES_NOT_LOCK
+        if ($args -notcontains 'make_latest=false') { $state.releases | ForEach-Object { $_.latest = $_.id -eq $release.id } }
+        if ($env:FAKE_CHANGES_BODY) { $release.body += ' changed' }
+        if ($env:FAKE_LOCKS_ANOTHER) { $state.releases | ForEach-Object { $_.immutable = $true } }
+        if ($env:FAKE_PUBLISHES) {
+            $new = $release.PSObject.Copy()
+            $new.id, $new.tag_name, $new.latest = 7, '1.3.0', $false
+            $state.releases += $new
+        }
+    } elseif ($args -like '*/releases/latest') {
+        return ($state.releases | Where-Object latest).id
+    } else {
+        return $state.releases | ForEach-Object { $_ | ConvertTo-Json -Compress -Depth 5 }
+    }
+    ConvertTo-Json $state -Depth 6 | Set-Content $env:FAKE_STATE
+}
+& $env:LOCK_SCRIPT @args
+"""
+
+
+@unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is not installed")
+class LockReleaseTests(unittest.TestCase):
+    def lock(self, releases, *options, enabled=False, token="admin", **environment):
+        with tempfile.TemporaryDirectory() as folder:
+            state, wrapper = Path(folder, "state.json"), Path(folder, "run.ps1")
+            state.write_text(json.dumps({"enabled": enabled, "switched": 0, "releases": releases}), encoding="utf-8")
+            wrapper.write_text(FAKE_LOCK_GH.replace("@args\n", f"-Repository a/b {' '.join(options)}\n"), encoding="utf-8")
+            result = subprocess.run(
+                ["pwsh", "-NoProfile", "-File", str(wrapper)],
+                env=os.environ | {"FAKE_STATE": str(state), "LOCK_SCRIPT": str(LOCK_SCRIPT), "GH_TOKEN": "workflow", "RELEASE_LOCK_TOKEN": token} | environment,
+                capture_output=True, text=True, encoding="utf-8")
+            return result, json.loads(state.read_text(encoding="utf-8-sig"))
+
+    def sample(self):
+        return [r | {"immutable": False} for r in (release(2, "1.2.0", "New", latest=True), release(1, "1.1.0", "Old"))]
+
+    def test_locks_one_release_and_turns_the_setting_off(self):
+        for version, number in (("1.2.0", 0), ("v1.1.0", 1)):
+            for enabled in (False, True):
+                with self.subTest(version=version, enabled=enabled):
+                    expected = self.sample()
+                    expected[number]["immutable"] = True
+                    result, state = self.lock(self.sample(), "-Version", version, enabled=enabled)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual((False, expected), (state["enabled"], state["releases"]))
+
+    def test_accepts_releases_that_were_immutable_before(self):
+        for count in (1, 2):
+            with self.subTest(count=count):
+                earlier = [release(number, f"1.0.{number}", "Older") | {"immutable": True} for number in range(3, 3 + count)]
+                result, state = self.lock(self.sample() + earlier, "-Version", "1.2.0")
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertTrue(state["releases"][0]["immutable"])
+
+    def test_leaves_everything_alone_when_nothing_is_due(self):
+        young = (datetime.now(timezone.utc) - timedelta(hours=71)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        cases = {
+            "too young": ({"published_at": young}, "2"),
+            "still a prerelease": ({"prerelease": True}, "2"),
+            "already immutable": ({"immutable": True}, "2"),
+            "deleted, so GitHub made it a draft": ({"draft": True}, "2"),
+            "published again": ({}, "9"),
+        }
+        for name, (change, number) in cases.items():
+            with self.subTest(name=name):
+                before = self.sample()
+                before[0] |= change
+                result, state = self.lock(before, "-Version", "1.2.0", "-ReleaseId", number)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn("Nothing to lock", result.stdout)
+                self.assertEqual((0, before), (state["switched"], state["releases"]))
+
+    def test_an_empty_id_means_on_command(self):
+        result, state = self.lock(self.sample(), "-Version", "1.2.0", "-ReleaseId", '""')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(state["releases"][0]["immutable"])
+
+    def test_fails_before_any_change_without_a_working_token(self):
+        for token in ("", "wrong"):
+            with self.subTest(token=token):
+                result, state = self.lock(self.sample(), "-Version", "1.2.0", token=token)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual((0, self.sample()), (state["switched"], state["releases"]))
+
+    def test_reports_a_failed_or_wrong_lock_with_the_setting_off(self):
+        for problem in ("FAKE_SAVE_FAILS", "FAKE_DOES_NOT_LOCK", "FAKE_CHANGES_BODY", "FAKE_LOCKS_ANOTHER", "FAKE_PUBLISHES"):
+            with self.subTest(problem=problem):
+                result, state = self.lock(self.sample(), "-Version", "1.2.0", **{problem: "1"})
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse(state["enabled"])
+
+    def test_reports_a_setting_that_stays_on(self):
+        result, _ = self.lock(self.sample(), "-Version", "1.2.0", FAKE_STAYS_ON="1")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Turn the setting off", " ".join(result.stderr.split()))
+
+    def test_turns_the_setting_off_on_its_own(self):
+        result, state = self.lock(self.sample(), "-TurnOff", enabled=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual((False, self.sample()), (state["enabled"], state["releases"]))
 
 
 if __name__ == "__main__":

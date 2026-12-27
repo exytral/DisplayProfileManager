@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       release-id:
-        description: "Leave empty. The 72-hour timer sets it to promote only the release it was started for"
+        description: "Leave empty. The 72-hour timer sets it to handle only the release it was started for"
         type: string
         required: false
 permissions:
@@ -17,6 +17,8 @@ permissions:
 jobs:
   promote:
     runs-on: ubuntu-latest
+    outputs:
+      confirmed: ${{ steps.finish.outputs.confirmed }}
     concurrency:
       group: release-${{ github.repository }}
       cancel-in-progress: false
@@ -27,9 +29,20 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Promote release
+        id: finish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           RELEASE_ID: ${{ inputs.release-id }}
         run: ./.github/scripts/finish-release.ps1 -Repository $env:GITHUB_REPOSITORY -Version $env:VERSION -ReleaseId "$env:RELEASE_ID"
+
+  # Does nothing before 72 hours. The timer started with the release then runs this workflow again
+  # Runs too when only shortening the older notes failed, because the release is already the latest and confirmed unchanged by then
+  lock:
+    needs: promote
+    if: ${{ success() || (failure() && needs.promote.outputs.confirmed == 'true') }}
+    uses: ./.github/workflows/lock-release.yml
+    with:
+      version: ${{ inputs.version }}
+      release-id: ${{ inputs.release-id }}

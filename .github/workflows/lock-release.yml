@@ -1,0 +1,55 @@
+name: Lock Release
+run-name: "Lock ${{ inputs.version }}"
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Full release to make immutable, such as 1.2.3. It must be at least 72 hours old"
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      release-id:
+        type: string
+        required: false
+permissions:
+  contents: write
+
+jobs:
+  lock:
+    name: Make immutable
+    runs-on: ubuntu-latest
+    # Only this environment holds the token, and only workflows from the main branch can use the environment
+    environment:
+      name: release-lock
+      deployment: false
+    # Nothing may be published while the setting is on
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
+      queue: max
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      RELEASE_ID: ${{ inputs.release-id }}
+
+    steps:
+      # Without an action, because this job can read an administration token
+      - name: Checkout
+        run: gh repo clone "$GITHUB_REPOSITORY" . -- --quiet --depth 1 --branch main
+
+      - name: Lock release
+        shell: pwsh
+        env:
+          RELEASE_LOCK_TOKEN: ${{ secrets.RELEASE_LOCK_TOKEN }}
+        run: ./.github/scripts/lock-release.ps1 -Repository $env:GITHUB_REPOSITORY -Version $env:VERSION -ReleaseId "$env:RELEASE_ID"
+
+      - name: Turn immutable releases off after a failure
+        if: ${{ !success() }}
+        shell: pwsh
+        env:
+          RELEASE_LOCK_TOKEN: ${{ secrets.RELEASE_LOCK_TOKEN }}
+        run: ./.github/scripts/lock-release.ps1 -Repository $env:GITHUB_REPOSITORY -TurnOff

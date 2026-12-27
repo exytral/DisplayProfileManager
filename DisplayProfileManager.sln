@@ -74,6 +74,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "DPMBuilder", "DPMBuilder", 
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "workflows", "workflows", "{3E669510-6249-4F6B-B23C-8A7FC48F1A6C}"
 	ProjectSection(SolutionItems) = preProject
+		.github\workflows\lock-release.yml = .github\workflows\lock-release.yml
 		.github\workflows\pr-validation.yml = .github\workflows\pr-validation.yml
 		.github\workflows\promote-release.yml = .github\workflows\promote-release.yml
 		.github\workflows\release.yml = .github\workflows\release.yml
@@ -160,6 +161,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "scripts", "scripts", "{2CC63F6F-3827-D953-9E07-A9F78E3F72E1}"
 	ProjectSection(SolutionItems) = preProject
 		.github\scripts\finish-release.ps1 = .github\scripts\finish-release.ps1
+		.github\scripts\lock-release.ps1 = .github\scripts\lock-release.ps1
 	EndProjectSection
 EndProject
 Global

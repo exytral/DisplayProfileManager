@@ -35,11 +35,19 @@ function Get-Identity($Release) {
     @($Release.tag_name, $Release.name, $Release.body) + $files -join "`n"
 }
 
+# Tells the workflow whether the promoted release is safe to lock, even if shortening the older notes fails later
+function Set-Confirmed($Value) {
+    if ($env:GITHUB_OUTPUT) { Add-Content $env:GITHUB_OUTPUT "confirmed=$Value" }
+}
+
 function Confirm-Latest($Id, $Identity) {
+    Set-Confirmed 'false'
     $release = Get-Releases | Where-Object id -EQ $Id
     $latestId = gh api "repos/$Repository/releases/latest" --jq '.id'
     if ($release.prerelease -or "$latestId" -ne "$Id") { throw "$wanted is not the latest full release after the update." }
     if ((Get-Identity $release) -cne $Identity) { throw "The notes or files of $wanted changed during the update." }
+
+    Set-Confirmed 'true'
 }
 
 if ($Version -notmatch '^v?\d+\.\d+\.\d+$') { throw "'$Version' is not a version such as 1.2.3." }
