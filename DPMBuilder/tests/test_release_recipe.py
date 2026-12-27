@@ -456,14 +456,22 @@ function global:gh {
     $global:LASTEXITCODE = 0
     $method = $args -contains '--method' ? $args[[array]::IndexOf($args, '--method') + 1] : 'GET'
     if ($args -like '*/immutable-releases') {
-        if ($env:GH_TOKEN -ne 'admin' -or ($method -eq 'DELETE' -and $env:FAKE_STAYS_ON)) { $global:LASTEXITCODE = 1; return }
+        if ($env:GH_TOKEN -ne 'admin' -or ($method -eq 'DELETE' -and $env:FAKE_STAYS_ON)) {
+            $global:LASTEXITCODE = 1
+            return
+        }
+
         if ($method -eq 'GET') { return "$($state.enabled)".ToLower() }
         $state.enabled = $method -eq 'PUT'
         $state.switched += 1
     } elseif ($env:GH_TOKEN -ne 'workflow') {
         throw 'Only the setting may use the administration token.'
     } elseif ($method -eq 'PATCH') {
-        if ($env:FAKE_SAVE_FAILS) { $global:LASTEXITCODE = 1; return }
+        if ($env:FAKE_SAVE_FAILS) {
+            $global:LASTEXITCODE = 1
+            return
+        }
+
         $id = ($args -like 'repos/*')[0].Split('/')[-1]
         $release = $state.releases | Where-Object { "$($_.id)" -eq $id }
         $release.immutable = $state.enabled -and -not $env:FAKE_DOES_NOT_LOCK

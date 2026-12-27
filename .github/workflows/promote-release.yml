@@ -37,8 +37,7 @@ jobs:
           RELEASE_ID: ${{ inputs.release-id }}
         run: ./.github/scripts/finish-release.ps1 -Repository $env:GITHUB_REPOSITORY -Version $env:VERSION -ReleaseId "$env:RELEASE_ID"
 
-  # Does nothing before 72 hours. The timer started with the release then runs this workflow again
-  # Runs too when only shortening the older notes failed, because the release is already the latest and confirmed unchanged by then
+  # Also runs when only shortening the older notes failed, because the release is confirmed unchanged by then
   lock:
     needs: promote
     if: ${{ success() || (failure() && needs.promote.outputs.confirmed == 'true') }}

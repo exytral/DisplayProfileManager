@@ -23,10 +23,10 @@ function Get-LatestId {
     "$id"
 }
 
-# The setting needs administration access, which the workflow's own token never has
 function Invoke-Setting([string[]] $Options) {
     if (-not $env:RELEASE_LOCK_TOKEN) { throw 'The release-lock environment has no RELEASE_LOCK_TOKEN secret.' }
 
+    # The setting needs administration access, which the workflow's own token never has
     $token = $env:GH_TOKEN
     try {
         $env:GH_TOKEN = $env:RELEASE_LOCK_TOKEN
@@ -44,9 +44,13 @@ function Disable-Setting {
             Invoke-Setting '--method', 'DELETE' | Out-Null
             if ((Invoke-Setting '--jq', '.enabled') -eq 'false') { return }
         }
-        catch { Write-Host $_ }
+        catch {
+            Write-Host $_
+        }
+
         Start-Sleep $wait
     }
+
     throw 'Immutable releases could not be turned off. Turn the setting off before the next release.'
 }
 

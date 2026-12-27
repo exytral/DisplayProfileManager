@@ -541,8 +541,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ./.github/scripts/finish-release.ps1 -Repository $env:GITHUB_REPOSITORY -Version $env:GITHUB_REF_NAME -ShortenOnly
 
-  # The environment's wait timer holds this job for 72 hours without a runner. Then a prerelease is promoted, and every release is made immutable.
-  # Deleting the release page is enough to stop both.
+  # The environment's timer holds this job for 72 hours without a runner, and what it starts does nothing if the release page was deleted
   promote-later:
     name: Promote and lock after 72 hours
     needs: build

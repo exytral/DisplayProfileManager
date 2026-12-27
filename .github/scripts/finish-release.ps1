@@ -35,8 +35,8 @@ function Get-Identity($Release) {
     @($Release.tag_name, $Release.name, $Release.body) + $files -join "`n"
 }
 
-# Tells the workflow whether the promoted release is safe to lock, even if shortening the older notes fails later
 function Set-Confirmed($Value) {
+    # Lets the workflow lock the release even if shortening the older notes fails later
     if ($env:GITHUB_OUTPUT) { Add-Content $env:GITHUB_OUTPUT "confirmed=$Value" }
 }
 
@@ -105,7 +105,10 @@ $previous.body = $body.Substring($heading.Index).Trim()
 Set-Release $previous.id @{ name = $previous.name; body = $previous.body }
 
 $reread = Get-Releases | Where-Object id -EQ $previous.id
-if ($reread.prerelease -or (Get-Identity $reread) -cne (Get-Identity $previous)) { throw "$($previous.version) does not match its shortened notes after the update." }
+if ($reread.prerelease -or (Get-Identity $reread) -cne (Get-Identity $previous)) {
+    throw "$($previous.version) does not match its shortened notes after the update."
+}
+
 if (-not $ShortenOnly) { Confirm-Latest $current.id $before }
 
 Write-Host "Shortened the notes of $($previous.version)."
