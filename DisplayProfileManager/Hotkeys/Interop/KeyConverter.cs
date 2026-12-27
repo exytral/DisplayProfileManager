@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Windows.Input;
 
@@ -152,6 +153,7 @@ namespace DisplayProfileManager.Hotkeys.Interop
             { Key.Oem8, 0xDF },
             { Key.OemBackslash, 0xE2 }
         };
+
         private static readonly Dictionary<int, Key> _virtualKeyToKey = [];
 
         static KeyConverter()
@@ -187,14 +189,48 @@ namespace DisplayProfileManager.Hotkeys.Interop
             return result;
         }
 
-        public static bool IsModifierKey(Key key)
+        public static bool IsLockKey(Key key) => key == Key.CapsLock || key == Key.NumLock || key == Key.Scroll;
+
+        public static bool IsModifierKey(Key key, bool allowLockKeys = false)
         {
             return key == Key.LeftShift || key == Key.RightShift ||
                    key == Key.LeftCtrl || key == Key.RightCtrl ||
                    key == Key.LeftAlt || key == Key.RightAlt ||
                    key == Key.LWin || key == Key.RWin ||
-                   key == Key.System || key == Key.CapsLock ||
-                   key == Key.NumLock || key == Key.Scroll;
+                   key == Key.System || (!allowLockKeys && IsLockKey(key));
+        }
+
+        public static string GetDisplayName(Key key)
+        {
+            if (key == Key.CapsLock)
+            {
+                return "Caps Lock";
+            }
+
+            if (key == Key.NumLock)
+            {
+                return "Num Lock";
+            }
+
+            if (key == Key.Scroll)
+            {
+                return "Scroll Lock";
+            }
+
+            var keyStr = key.ToString();
+            if (keyStr.StartsWith("D", StringComparison.Ordinal) && keyStr.Length == 2 && char.IsDigit(keyStr[1]))
+            {
+                return keyStr[1].ToString();
+            }
+
+            return key switch
+            {
+                Key.OemPlus => "+",
+                Key.OemMinus => "-",
+                Key.OemPeriod => ".",
+                Key.OemComma => ",",
+                _ => keyStr
+            };
         }
 
         public static ModifierKeys GetCurrentModifiers()

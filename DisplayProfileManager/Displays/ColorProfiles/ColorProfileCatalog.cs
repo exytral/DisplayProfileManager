@@ -15,10 +15,7 @@ namespace DisplayProfileManager.Displays.ColorProfiles
         private static readonly Logger _logger = LoggerHelper.GetLogger();
 
         [DllImport("mscms.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern bool GetColorDirectory(
-            string pMachineName,
-            System.Text.StringBuilder pBuffer,
-            ref uint pdwSize);
+        private static extern bool GetColorDirectory(string pMachineName, System.Text.StringBuilder pBuffer, ref uint pdwSize);
 
         private static uint ReadBigEndianUInt32(BinaryReader br)
         {

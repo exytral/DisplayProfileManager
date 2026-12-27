@@ -31,8 +31,7 @@ namespace DisplayProfileManager.Tests.Displays
             Assert.AreEqual("Day", (string)evidenceTarget.Attribute("archiveEvery"));
 
             var rules = document.Root.Element(ns + "rules").Elements(ns + "logger").ToList();
-            var evidenceRule = rules.Single(element =>
-                (string)element.Attribute("name") == DisplayEventProcessor.EvidenceLoggerName);
+            var evidenceRule = rules.Single(element => (string)element.Attribute("name") == DisplayEventProcessor.EvidenceLoggerName);
             Assert.AreEqual("evidenceFile", (string)evidenceRule.Attribute("writeTo"));
             Assert.AreEqual("true", (string)evidenceRule.Attribute("final"));
             Assert.IsTrue(rules.IndexOf(evidenceRule) < rules.FindIndex(element => (string)element.Attribute("name") == "*"));

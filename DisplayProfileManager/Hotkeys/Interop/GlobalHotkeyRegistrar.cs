@@ -87,6 +87,15 @@ namespace DisplayProfileManager.Hotkeys.Interop
             _logger.Debug($"Created message window with handle: 0x{_windowHandle:X}");
         }
 
+        internal static Action CreateDeferredCallback(Dictionary<int, Action> hotkeyActions, int hotkeyId, Action callback)
+        {
+            return () =>
+            {
+                if (hotkeyActions.TryGetValue(hotkeyId, out var current) && ReferenceEquals(current, callback))
+                    callback?.Invoke();
+            };
+        }
+
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             const int WmHotkey = 0x0312;
@@ -100,7 +109,7 @@ namespace DisplayProfileManager.Hotkeys.Interop
                     {
                         _logger.Debug($"Executing callback for hotkey {hotkeyId}");
                         if (System.Windows.Application.Current?.Dispatcher != null)
-                            System.Windows.Application.Current.Dispatcher.BeginInvoke(callback);
+                            System.Windows.Application.Current.Dispatcher.BeginInvoke(CreateDeferredCallback(_hotkeyActions, hotkeyId, callback));
                         else
                             callback?.Invoke();
 

@@ -12,37 +12,25 @@ namespace DisplayProfileManager.Tests.UI
     {
         [TestMethod]
         [TestCategory("Unit")]
-        public void SlideshowEditor_ExposesColorFitmentAndSlideshowControls()
-        {
-            var (hasFitment, hasColor, hasSlideshow) = ProfileEditWindow.GetWallpaperOptionApplicability(WallpaperMode.Slideshow);
-
-            Assert.IsTrue(hasColor);
-            Assert.IsTrue(hasFitment);
-            Assert.IsTrue(hasSlideshow);
-        }
+        [DataRow(WallpaperMode.Slideshow, true, true, true)]
+        [DataRow(WallpaperMode.Picture, true, true, false)]
+        [DataRow(WallpaperMode.Solid, false, true, false)]
+        [DataRow(WallpaperMode.Spotlight, false, false, false)]
+        [DataRow(null, false, false, false)]
+        public void WallpaperOptions_MatchTheMode(WallpaperMode? mode, bool fitment, bool color, bool slideshow) => Assert.AreEqual((fitment, color, slideshow), ProfileEditWindow.GetWallpaperOptionApplicability(mode));
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void HdrEditorCycle_PreHdrWcgOff_RestoresOffAfterHdr()
+        [DataRow(false)]
+        [DataRow(true)]
+        public void HdrEditorCycle_RestoresTheWcgChoiceAfterHdr(bool wcgBefore)
         {
-            var enter = DisplaySettingControl.ResolveHdrWcgEditorState(true, false, false, false);
+            var enter = DisplaySettingControl.ResolveHdrWcgEditorState(true, false, wcgBefore, wcgBefore);
             var exit = DisplaySettingControl.ResolveHdrWcgEditorState(false, true, enter.WcgChecked, enter.RememberedWcg);
 
-            Assert.IsTrue(enter.WcgChecked, "WCG is visually checked while HDR owns the effective destination.");
-            Assert.IsFalse(enter.RememberedWcg);
-            Assert.IsFalse(exit.WcgChecked);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void HdrEditorCycle_PreHdrWcgOn_RestoresOnAfterHdr()
-        {
-            var enter = DisplaySettingControl.ResolveHdrWcgEditorState(true, false, true, true);
-            var exit = DisplaySettingControl.ResolveHdrWcgEditorState(false, true, enter.WcgChecked, enter.RememberedWcg);
-
-            Assert.IsTrue(enter.WcgChecked);
-            Assert.IsTrue(enter.RememberedWcg);
-            Assert.IsTrue(exit.WcgChecked);
+            Assert.IsTrue(enter.WcgChecked, "WCG shows as checked while HDR is on.");
+            Assert.AreEqual(wcgBefore, enter.RememberedWcg);
+            Assert.AreEqual(wcgBefore, exit.WcgChecked);
         }
 
         [TestMethod]
@@ -55,7 +43,13 @@ namespace DisplayProfileManager.Tests.UI
                 IsWcgSupported = true,
             };
 
-            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(setting, advancedColorAvailable: true, requestedHdrEnabled: true, requestedWcgEnabled: true);
+            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(
+                setting,
+                hasLiveObservation: true,
+                hdrSupported: true,
+                wcgSupported: true,
+                requestedHdrEnabled: true,
+                requestedWcgEnabled: true);
 
             Assert.IsTrue(isHdrEnabled);
             Assert.IsFalse(isWcgEnabled);

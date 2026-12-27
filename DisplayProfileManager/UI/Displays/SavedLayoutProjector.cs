@@ -26,8 +26,17 @@ namespace DisplayProfileManager.UI.Displays
     public sealed class SavedLayoutFootprint
     {
         internal SavedLayoutFootprint(
-            int groupIndex, string name, long x, long y, long width, long height, int rotation,
-            bool isPrimary, bool isCloneGroup, int cloneMemberCount, bool hasInconsistentCloneGeometry,
+            int groupIndex,
+            string name,
+            long x,
+            long y,
+            long width,
+            long height,
+            int rotation,
+            bool isPrimary,
+            bool isCloneGroup,
+            int cloneMemberCount,
+            bool hasInconsistentCloneGeometry,
             IReadOnlyList<SavedLayoutMember> members)
         {
             GroupIndex = groupIndex;
@@ -77,10 +86,16 @@ namespace DisplayProfileManager.UI.Displays
     public sealed class SavedLayoutGeometry
     {
         internal SavedLayoutGeometry(
-            IReadOnlyList<SavedLayoutFootprint> footprints, SavedLayoutBounds logicalBounds,
-            int enabledDisplayCount, int enabledLayoutCount, int disabledDisplayCount,
-            int layoutUnavailableCount, int cloneGroupCount, int inconsistentCloneCount,
-            int overlapCount, int primaryDisplayCount)
+            IReadOnlyList<SavedLayoutFootprint> footprints,
+            SavedLayoutBounds logicalBounds,
+            int enabledDisplayCount,
+            int enabledLayoutCount,
+            int disabledDisplayCount,
+            int layoutUnavailableCount,
+            int cloneGroupCount,
+            int inconsistentCloneCount,
+            int overlapCount,
+            int primaryDisplayCount)
         {
             Footprints = footprints;
             LogicalBounds = logicalBounds;
@@ -129,8 +144,11 @@ namespace DisplayProfileManager.UI.Displays
     public sealed class SavedLayoutProjection
     {
         internal SavedLayoutProjection(
-            SavedLayoutGeometry geometry, IReadOnlyList<ProjectedLayoutFootprint> footprints,
-            double scale, double originX, double originY)
+            SavedLayoutGeometry geometry,
+            IReadOnlyList<ProjectedLayoutFootprint> footprints,
+            double scale,
+            double originX,
+            double originY)
         {
             Geometry = geometry;
             Footprints = footprints;
@@ -170,9 +188,7 @@ namespace DisplayProfileManager.UI.Displays
                 if (enabledMembers.Count == 0) continue;
 
                 enabledLayoutCount++;
-                var geometrySource = IsDrawable(group.RepresentativeSetting)
-                    ? group.RepresentativeSetting
-                    : enabledMembers.FirstOrDefault(IsDrawable);
+                var geometrySource = IsDrawable(group.RepresentativeSetting) ? group.RepresentativeSetting : enabledMembers.FirstOrDefault(IsDrawable);
 
                 bool inconsistent = group.IsCloneGroup && HasInconsistentEnabledCloneGeometry(enabledMembers);
                 if (inconsistent) inconsistentCloneCount++;
@@ -183,11 +199,13 @@ namespace DisplayProfileManager.UI.Displays
                     continue;
                 }
 
-                var orderedMembers = new[] { group.RepresentativeSetting }
-                    .Concat(members.Where(member => !ReferenceEquals(member, group.RepresentativeSetting)));
-                var memberMetadata = new ReadOnlyCollection<SavedLayoutMember>(
-                    [.. orderedMembers.Select(member => new SavedLayoutMember(
-                        GetDisplayName(member), member.IsEnabled, member.IsPrimary, member.IsCloneSource))]);
+                var otherMembers = members.Where(member => !ReferenceEquals(member, group.RepresentativeSetting));
+                var orderedMembers = otherMembers.Prepend(group.RepresentativeSetting);
+                var memberMetadata = new ReadOnlyCollection<SavedLayoutMember>([.. orderedMembers.Select(member => new SavedLayoutMember(
+                    GetDisplayName(member),
+                    member.IsEnabled,
+                    member.IsPrimary,
+                    member.IsCloneSource))]);
 
                 footprints.Add(new SavedLayoutFootprint(
                     groupIndex,
@@ -221,13 +239,11 @@ namespace DisplayProfileManager.UI.Displays
                 primaryDisplayCount);
         }
 
-        public static SavedLayoutProjection Fit(
-            SavedLayoutGeometry geometry, double viewportWidth, double viewportHeight, double inset)
+        public static SavedLayoutProjection Fit(SavedLayoutGeometry geometry, double viewportWidth, double viewportHeight, double inset)
         {
             geometry ??= Build([]);
             double safeInset = double.IsFinite(inset) && inset > 0 ? inset : 0;
-            if (!double.IsFinite(viewportWidth) || !double.IsFinite(viewportHeight)
-                || viewportWidth <= 0 || viewportHeight <= 0 || !geometry.HasLogicalBounds)
+            if (!double.IsFinite(viewportWidth) || !double.IsFinite(viewportHeight) || viewportWidth <= 0 || viewportHeight <= 0 || !geometry.HasLogicalBounds)
             {
                 return EmptyProjection(geometry);
             }
@@ -262,19 +278,12 @@ namespace DisplayProfileManager.UI.Displays
                     footprint.Width * scale,
                     footprint.Height * scale)).ToList();
 
-            if (projected.Any(item =>
-                !double.IsFinite(item.X) || !double.IsFinite(item.Y)
-                || !double.IsFinite(item.Width) || !double.IsFinite(item.Height)))
+            if (projected.Any(item => !double.IsFinite(item.X) || !double.IsFinite(item.Y) || !double.IsFinite(item.Width) || !double.IsFinite(item.Height)))
             {
                 return EmptyProjection(geometry);
             }
 
-            return new SavedLayoutProjection(
-                geometry,
-                new ReadOnlyCollection<ProjectedLayoutFootprint>(projected),
-                scale,
-                originX,
-                originY);
+            return new SavedLayoutProjection(geometry, new ReadOnlyCollection<ProjectedLayoutFootprint>(projected), scale, originX, originY);
         }
 
         private static bool IsDrawable(DisplaySetting setting) => setting != null && setting.IsEnabled && setting.Width > 0 && setting.Height > 0;
@@ -288,11 +297,11 @@ namespace DisplayProfileManager.UI.Displays
 
             var first = enabledMembers[0];
             return enabledMembers.Skip(1).Any(member =>
-                member.DisplayPositionX != first.DisplayPositionX
-                || member.DisplayPositionY != first.DisplayPositionY
-                || member.Width != first.Width
-                || member.Height != first.Height
-                || member.Rotation != first.Rotation);
+                member.DisplayPositionX != first.DisplayPositionX ||
+                member.DisplayPositionY != first.DisplayPositionY ||
+                member.Width != first.Width ||
+                member.Height != first.Height ||
+                member.Rotation != first.Rotation);
         }
 
         private static SavedLayoutBounds CalculateBounds(IReadOnlyList<SavedLayoutFootprint> footprints)
@@ -323,8 +332,7 @@ namespace DisplayProfileManager.UI.Displays
                     var second = footprints[j];
                     long secondRight = second.X + second.Width;
                     long secondBottom = second.Y + second.Height;
-                    if (first.X < secondRight && second.X < firstRight
-                        && first.Y < secondBottom && second.Y < firstBottom)
+                    if (first.X < secondRight && second.X < firstRight && first.Y < secondBottom && second.Y < firstBottom)
                     {
                         overlaps++;
                     }

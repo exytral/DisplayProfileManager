@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 
 using NLog;
@@ -23,6 +24,7 @@ namespace DisplayProfileManager.UI.Controls
         private IDisposable _captureScope;
         private bool _isRecording;
         private bool _isCommitPending;
+        private bool _isExternalCommitUnclaimed;
         private bool _hasConflict;
         private bool _isHighContrast = SystemParameters.HighContrast;
         private bool _areAnimationsEnabled = SystemParameters.ClientAreaAnimation;
@@ -31,12 +33,23 @@ namespace DisplayProfileManager.UI.Controls
         private readonly HashSet<Key> _pressedKeys = [];
 
         public static readonly DependencyProperty HotkeyConfigProperty =
-            DependencyProperty.Register(nameof(HotkeyConfig), typeof(HotkeyConfig), typeof(HotkeyEditorControl),
+            DependencyProperty.Register(
+                nameof(HotkeyConfig),
+                typeof(HotkeyConfig),
+                typeof(HotkeyEditorControl),
                 new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnHotkeyConfigChanged));
 
-        public static readonly DependencyProperty ConflictingProfileProperty =
-            DependencyProperty.Register(nameof(ConflictingProfile), typeof(string), typeof(HotkeyEditorControl),
-                new PropertyMetadata(null, OnConflictingProfileChanged));
+        public static readonly DependencyProperty ConflictingProfileProperty = DependencyProperty.Register(
+            nameof(ConflictingProfile),
+            typeof(string),
+            typeof(HotkeyEditorControl),
+            new PropertyMetadata(null, OnConflictingProfileChanged));
+
+        public static readonly DependencyProperty AllowLockKeysProperty = DependencyProperty.Register(
+            nameof(AllowLockKeys),
+            typeof(bool),
+            typeof(HotkeyEditorControl),
+            new PropertyMetadata(false, OnAllowLockKeysChanged));
 
         public HotkeyConfig HotkeyConfig
         {
@@ -50,6 +63,12 @@ namespace DisplayProfileManager.UI.Controls
             set => SetValue(ConflictingProfileProperty, value);
         }
 
+        public bool AllowLockKeys
+        {
+            get => (bool)GetValue(AllowLockKeysProperty);
+            set => SetValue(AllowLockKeysProperty, value);
+        }
+
         internal Func<IDisposable> CaptureScopeFactory { get; set; }
 
         public bool IsRecording
@@ -60,6 +79,7 @@ namespace DisplayProfileManager.UI.Controls
                 if (_isRecording == value) return;
                 _isRecording = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(IsUnavailable));
                 OnPropertyChanged(nameof(IsValid));
                 OnPropertyChanged(nameof(IsPulseActive));
                 UpdateRecorderHelpText();
@@ -121,7 +141,8 @@ namespace DisplayProfileManager.UI.Controls
         internal static bool HasAssignedHotkey(HotkeyConfig hotkey) => hotkey != null && hotkey.Key != Key.None;
 
         public bool HasHotkey => HasAssignedHotkey(_currentHotkey);
-        public bool IsValid => !IsRecording && HasHotkey && !HasConflict && _currentHotkey?.IsValid() == true;
+        public bool IsUnavailable => !IsRecording && HasHotkey && !AllowLockKeys && DpmKeyConverter.IsLockKey(_currentHotkey.Key);
+        public bool IsValid => !IsRecording && HasHotkey && !HasConflict && !IsUnavailable && _currentHotkey?.IsValid() == true;
 
         public string HotkeyText
         {
@@ -164,8 +185,7 @@ namespace DisplayProfileManager.UI.Controls
             SystemParameters.StaticPropertyChanged += OnSystemParametersStaticPropertyChanged;
         }
 
-        private void HotkeyEditorControl_Unloaded(object sender, RoutedEventArgs e) =>
-            SystemParameters.StaticPropertyChanged -= OnSystemParametersStaticPropertyChanged;
+        private void HotkeyEditorControl_Unloaded(object sender, RoutedEventArgs e) => SystemParameters.StaticPropertyChanged -= OnSystemParametersStaticPropertyChanged;
 
         private void OnSystemParametersStaticPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
@@ -180,10 +200,13 @@ namespace DisplayProfileManager.UI.Controls
             if (d is not HotkeyEditorControl control) return;
 
             control._currentHotkey = (e.NewValue as HotkeyConfig)?.Clone() ?? new HotkeyConfig();
-            if (!control.IsRecording)
+            if (control.IsRecording)
+                control._preArmHotkey = control._currentHotkey.Clone();
+            else
                 control.UpdateHotkeyText();
 
             control.OnPropertyChanged(nameof(HasHotkey));
+            control.OnPropertyChanged(nameof(IsUnavailable));
             control.OnPropertyChanged(nameof(IsValid));
             control.UpdateRecorderHelpText();
         }
@@ -194,12 +217,16 @@ namespace DisplayProfileManager.UI.Controls
                 control.HasConflict = !string.IsNullOrEmpty(e.NewValue as string);
         }
 
-        private void UpdateHotkeyText()
+        private static void OnAllowLockKeysChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
-            HotkeyText = _currentHotkey?.Key == Key.None
-                ? string.Empty
-                : _currentHotkey?.ToString() ?? string.Empty;
+            if (d is not HotkeyEditorControl control) return;
+
+            control.OnPropertyChanged(nameof(IsUnavailable));
+            control.OnPropertyChanged(nameof(IsValid));
+            control.UpdateRecorderHelpText();
         }
+
+        private void UpdateHotkeyText() => HotkeyText = _currentHotkey?.Key == Key.None ? string.Empty : _currentHotkey?.ToString() ?? string.Empty;
 
         private void UpdateRecorderHelpText()
         {
@@ -209,6 +236,8 @@ namespace DisplayProfileManager.UI.Controls
                 RecorderHelpText = "Shortcut captured. Saving shortcut.";
             else if (IsRecording)
                 RecorderHelpText = "Recording shortcut. Press shortcut. Escape cancels.";
+            else if (IsUnavailable)
+                RecorderHelpText = $"Shortcut {_currentHotkey} is unavailable while \"Allow lock keys as hotkeys\" is off. Focus to record a different shortcut.";
             else if (IsValid)
                 RecorderHelpText = $"Shortcut set to {_currentHotkey}. Focus to record a different shortcut.";
             else
@@ -225,7 +254,7 @@ namespace DisplayProfileManager.UI.Controls
             IDisposable scope = null;
             try
             {
-                scope = CaptureScopeFactory?.Invoke() ?? throw new InvalidOperationException("Hotkey capture suspension is unavailable.");
+                scope = CaptureScopeFactory?.Invoke() ?? throw new InvalidOperationException("Hotkey capture suspension is unavailable");
             }
             catch (Exception ex)
             {
@@ -270,6 +299,25 @@ namespace DisplayProfileManager.UI.Controls
                 CancelCapture();
         }
 
+        internal static bool TryCreateCaptureCandidate(Key key, ModifierKeys modifiers, bool allowLockKeys, out HotkeyConfig candidate)
+        {
+            if (DpmKeyConverter.IsModifierKey(key, allowLockKeys))
+            {
+                candidate = null;
+                return false;
+            }
+
+            var created = new HotkeyConfig(key, modifiers, true);
+            if (!created.IsValid())
+            {
+                candidate = null;
+                return false;
+            }
+
+            candidate = created;
+            return true;
+        }
+
         private void HotkeyTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
@@ -283,8 +331,7 @@ namespace DisplayProfileManager.UI.Controls
 
             e.Handled = true;
 
-            if (IsCommitPending || !IsRecording)
-                return;
+            if (IsCommitPending || !IsRecording) return;
 
             if (key == Key.Escape)
             {
@@ -292,17 +339,20 @@ namespace DisplayProfileManager.UI.Controls
                 return;
             }
 
-            if (DpmKeyConverter.IsModifierKey(key))
+            ProcessCaptureKey(key, DpmKeyConverter.GetCurrentModifiers());
+        }
+
+        internal void ProcessCaptureKey(Key key, ModifierKeys modifiers)
+        {
+            if (!IsRecording || IsCommitPending) return;
+
+            if (!TryCreateCaptureCandidate(key, modifiers, AllowLockKeys, out var candidate))
             {
-                UpdateRecordingDisplay();
+                UpdateRecordingDisplay(modifiers);
                 return;
             }
 
             _pressedKeys.Add(key);
-            var modifiers = DpmKeyConverter.GetCurrentModifiers();
-            var candidate = new HotkeyConfig(key, modifiers, true);
-            if (!candidate.IsValid())
-                return;
 
             _pendingCandidate = candidate.Clone();
             IsCommitPending = true;
@@ -321,31 +371,51 @@ namespace DisplayProfileManager.UI.Controls
             UpdateRecordingDisplay();
         }
 
-        private void UpdateRecordingDisplay()
+        private void UpdateRecordingDisplay() => UpdateRecordingDisplay(DpmKeyConverter.GetCurrentModifiers());
+
+        private void UpdateRecordingDisplay(ModifierKeys currentModifiers)
         {
             if (!IsRecording || IsCommitPending) return;
 
-            var currentModifiers = DpmKeyConverter.GetCurrentModifiers();
             var parts = new List<string>();
             if ((currentModifiers & ModifierKeys.Control) == ModifierKeys.Control) parts.Add("Ctrl");
             if ((currentModifiers & ModifierKeys.Alt) == ModifierKeys.Alt) parts.Add("Alt");
             if ((currentModifiers & ModifierKeys.Shift) == ModifierKeys.Shift) parts.Add("Shift");
             if ((currentModifiers & ModifierKeys.Windows) == ModifierKeys.Windows) parts.Add("Win");
 
-            HotkeyText = parts.Count > 0
-                ? string.Join(" + ", parts) + " + …"
-                : "Recording shortcut…";
+            HotkeyText = parts.Count > 0 ? string.Join(" + ", parts) + " + …" : "Recording shortcut…";
         }
 
-        internal bool BeginExternalCommit()
+        private bool BeginExternalCommit()
         {
             if (!IsRecording || IsCommitPending)
             {
                 return false;
             }
 
+            _isExternalCommitUnclaimed = true;
             IsCommitPending = true;
             return true;
+        }
+
+        internal void AttachClearButton(ButtonBase button)
+        {
+            button.PreviewMouseLeftButtonDown += (_, _) => BeginExternalCommit();
+
+            // Capture is released before Click, so the check waits until Click had its chance to claim the capture
+            button.LostMouseCapture += (_, _) => Dispatcher.BeginInvoke(new Action(CancelUnclaimedExternalCommit));
+        }
+
+        internal bool TakeExternalCommit()
+        {
+            _isExternalCommitUnclaimed = false;
+            return IsCommitPending;
+        }
+
+        private void CancelUnclaimedExternalCommit()
+        {
+            if (_isExternalCommitUnclaimed)
+                CancelCapture();
         }
 
         internal void AcceptPendingHotkey(HotkeyConfig accepted = null)
@@ -364,12 +434,11 @@ namespace DisplayProfileManager.UI.Controls
 
         internal void CancelCapture()
         {
-            if (!IsRecording && !IsCommitPending && _captureScope == null)
-                return;
+            if (!IsRecording && !IsCommitPending && _captureScope == null) return;
 
             ApplyCommittedHotkey(_preArmHotkey?.Clone() ?? _currentHotkey?.Clone() ?? new HotkeyConfig());
             FinishCapture();
-            _logger.Debug("HotkeyEditorControl: capture cancelled");
+            _logger.Debug("HotkeyEditorControl: capture canceled");
         }
 
         private void ApplyCommittedHotkey(HotkeyConfig hotkey)
@@ -377,6 +446,7 @@ namespace DisplayProfileManager.UI.Controls
             _currentHotkey = hotkey?.Clone() ?? new HotkeyConfig();
             SetCurrentValue(HotkeyConfigProperty, _currentHotkey.Clone());
             OnPropertyChanged(nameof(HasHotkey));
+            OnPropertyChanged(nameof(IsUnavailable));
             OnPropertyChanged(nameof(IsValid));
         }
 
@@ -384,6 +454,7 @@ namespace DisplayProfileManager.UI.Controls
         {
             _pendingCandidate = null;
             _pressedKeys.Clear();
+            _isExternalCommitUnclaimed = false;
             IsCommitPending = false;
             IsRecording = false;
             UpdateHotkeyText();
@@ -392,11 +463,11 @@ namespace DisplayProfileManager.UI.Controls
             _captureScope = null;
             scope?.Dispose();
 
+            OnPropertyChanged(nameof(IsUnavailable));
             OnPropertyChanged(nameof(IsValid));
             UpdateRecorderHelpText();
         }
 
-        protected virtual void OnPropertyChanged([System.Runtime.CompilerServices.CallerMemberName] string propertyName = null) =>
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        protected virtual void OnPropertyChanged([System.Runtime.CompilerServices.CallerMemberName] string propertyName = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

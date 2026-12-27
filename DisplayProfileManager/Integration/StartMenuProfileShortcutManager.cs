@@ -29,11 +29,7 @@ namespace DisplayProfileManager.Integration
         private readonly SemaphoreSlim _syncLock = new(1, 1);
         private bool _disposed;
 
-        public StartMenuProfileShortcutManager(
-            ProfileService profiles,
-            SettingsService settings,
-            IProfileShortcutStore store,
-            Func<string> executablePath)
+        public StartMenuProfileShortcutManager(ProfileService profiles, SettingsService settings, IProfileShortcutStore store, Func<string> executablePath)
         {
             _profiles = profiles ?? throw new ArgumentNullException(nameof(profiles));
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));

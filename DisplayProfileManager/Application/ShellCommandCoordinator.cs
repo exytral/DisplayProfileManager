@@ -17,12 +17,8 @@ namespace DisplayProfileManager.Application
 
             if (action == ShellAction.Register || action == ShellAction.RegisterDeveloper)
             {
-                ShellRegistrationMode previousMode = wasRegistered
-                    ? _shell.GetRegistrationMode()
-                    : ShellRegistrationMode.Normal;
-                ShellRegistrationMode requestedMode = action == ShellAction.RegisterDeveloper
-                    ? ShellRegistrationMode.Developer
-                    : ShellRegistrationMode.Normal;
+                ShellRegistrationMode previousMode = wasRegistered ? _shell.GetRegistrationMode() : ShellRegistrationMode.Normal;
+                ShellRegistrationMode requestedMode = action == ShellAction.RegisterDeveloper ? ShellRegistrationMode.Developer : ShellRegistrationMode.Normal;
 
                 if (!_shell.Register(requestedMode))
                 {

@@ -1,9 +1,9 @@
-using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 
 using DisplayProfileManager.Hotkeys.Models;
+using DpmKeyConverter = DisplayProfileManager.Hotkeys.Interop.KeyConverter;
 
 namespace DisplayProfileManager.UI.Windows
 {
@@ -28,26 +28,8 @@ namespace DisplayProfileManager.UI.Windows
             if ((hotkey.ModifierKeys & ModifierKeys.Windows) == ModifierKeys.Windows)
                 keycaps.Add(new QuickSwitchKeycap("Windows", true));
 
-            keycaps.Add(new QuickSwitchKeycap(GetKeyLabel(hotkey.Key), false));
+            keycaps.Add(new QuickSwitchKeycap(DpmKeyConverter.GetDisplayName(hotkey.Key), false));
             return new ReadOnlyCollection<QuickSwitchKeycap>(keycaps);
-        }
-
-        private static string GetKeyLabel(Key key)
-        {
-            string label = key.ToString();
-            if (label.StartsWith("D", StringComparison.Ordinal) && label.Length == 2 && char.IsDigit(label[1]))
-            {
-                return label[1].ToString();
-            }
-
-            return key switch
-            {
-                Key.OemPlus => "+",
-                Key.OemMinus => "-",
-                Key.OemPeriod => ".",
-                Key.OemComma => ",",
-                _ => label
-            };
         }
     }
 }

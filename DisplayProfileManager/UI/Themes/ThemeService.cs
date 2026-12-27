@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading.Tasks;
 using System.Threading;
-using System.Windows.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 using NLog;
 
@@ -29,6 +29,7 @@ namespace DisplayProfileManager.UI.Themes
         private int _accentRefreshQueued;
 
         public event EventHandler ThemeChanged;
+
         public IEnumerable<string> AvailableThemes => _themeOrder.Concat(_themes.Keys.Where(k => !_themeOrder.Contains(k, StringComparer.OrdinalIgnoreCase)).OrderBy(k => k));
 
         internal ThemeService(SettingsService settingsService)
@@ -80,8 +81,11 @@ namespace DisplayProfileManager.UI.Themes
                     if (_currentColorTheme != null && appResources.MergedDictionaries.Contains(_currentColorTheme))
                         appResources.MergedDictionaries.Remove(_currentColorTheme);
 
-                    string resolvedTheme = string.Equals(theme, "System", StringComparison.OrdinalIgnoreCase) ? (_systemThemeProvider.IsSystemUsingDarkTheme() ? "Dark" : "Light") : theme;
-                    bool useAutomaticForeground = _packagedThemes.Contains(resolvedTheme, StringComparer.OrdinalIgnoreCase) && !_store.IsUserTheme(resolvedTheme);
+                    string resolvedTheme = string.Equals(theme, "System", StringComparison.OrdinalIgnoreCase)
+                        ? (_systemThemeProvider.IsSystemUsingDarkTheme() ? "Dark" : "Light")
+                        : theme;
+                    bool useAutomaticForeground = _packagedThemes.Contains(resolvedTheme, StringComparer.OrdinalIgnoreCase) &&
+                                                  !_store.IsUserTheme(resolvedTheme);
                     if (_themes.TryGetValue(resolvedTheme, out var dict))
                         _currentColorTheme = dict;
                     else
@@ -211,13 +215,11 @@ namespace DisplayProfileManager.UI.Themes
         public void RefreshSystemThemes()
         {
             var dispatcher = System.Windows.Application.Current?.Dispatcher;
-            if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
-                return;
+            if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) return;
 
             if (!dispatcher.CheckAccess())
             {
-                if (Interlocked.Exchange(ref _accentRefreshQueued, 1) != 0)
-                    return;
+                if (Interlocked.Exchange(ref _accentRefreshQueued, 1) != 0) return;
 
                 try
                 {
@@ -262,6 +264,8 @@ namespace DisplayProfileManager.UI.Themes
 
             ApplyTheme(selected);
         }
+
+        public bool CanSaveTheme(string theme) => ThemeExists(theme) || _store.IsUsableUserTheme(theme);
 
         public bool ThemeExists(string theme)
         {

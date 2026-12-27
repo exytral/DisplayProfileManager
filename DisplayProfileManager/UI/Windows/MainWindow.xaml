@@ -1,4 +1,4 @@
-﻿<Window x:Class="DisplayProfileManager.UI.Windows.MainWindow"
+<Window x:Class="DisplayProfileManager.UI.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -23,68 +23,6 @@
     </WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <Style x:Key="PrimaryButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
-            <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="8,6"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="FontWeight" Value="Medium"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}"
-                                CornerRadius="4"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource ButtonHoverBackgroundBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource ButtonPressedBackgroundBrush}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="SecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
-            <Setter Property="Background" Value="{DynamicResource SecondaryButtonBackgroundBrush}"/>
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryButtonForegroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource SecondaryButtonBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource SecondaryButtonHoverBackgroundBrush}"/>
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource SecondaryButtonPressedBackgroundBrush}"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="DangerButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
-            <Setter Property="Background" Value="{DynamicResource DangerButtonBackgroundBrush}"/>
-            <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}"/>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource DangerButtonHoverBackgroundBrush}"/>
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource DangerButtonHoverBackgroundBrush}"/>
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Opacity" Value="0.4"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
         <Style x:Key="PrimaryListBoxStyle" TargetType="ListBox">
             <Setter Property="Background" Value="{DynamicResource ContentBackgroundBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
@@ -282,7 +220,6 @@
                                             Content="Duplicate"
                                             Style="{StaticResource SecondaryButtonStyle}"
                                             Width="Auto"
-                                            Padding="8,5"
                                             Margin="0,0,8,0"
                                             Visibility="Collapsed"
                                             IsEnabled="False"
@@ -324,8 +261,8 @@
                                                     </Grid.RowDefinitions>
 
                                                     <ScrollContentPresenter Grid.Column="0"
-                                                     Grid.Row="0"
-                                                     Margin="{TemplateBinding Padding}"/>
+                                                                            Grid.Row="0"
+                                                                            Margin="{TemplateBinding Padding}"/>
 
                                                     <!-- Overlay Scroll Bar -->
                                                     <ScrollBar x:Name="PART_VerticalScrollBar"
@@ -523,14 +460,16 @@
                                                     <TextBlock Text=" • "
                                                                FontSize="11"
                                                                Foreground="{DynamicResource TertiaryTextBrush}"/>
-                                                    <TextBlock Text="{Binding HotkeyConfig}"
+                                                    <TextBlock Text="{Binding HotkeyDisplayText}"
+                                                               ToolTip="{Binding HotkeyDisplayText}"
+                                                               AutomationProperties.Name="{Binding HotkeyDisplayText}"
                                                                FontSize="11"
                                                                FontWeight="Medium">
                                                         <TextBlock.Style>
                                                             <Style TargetType="TextBlock">
                                                                 <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}"/>
                                                                 <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding HotkeyConfig.IsEnabled}" Value="True">
+                                                                    <DataTrigger Binding="{Binding IsHotkeyActive}" Value="True">
                                                                         <Setter Property="Foreground" Value="{DynamicResource SuccessButtonBackgroundBrush}"/>
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
@@ -545,8 +484,8 @@
                                                 Name="ApplyProfileButton"
                                                 FontFamily="Segoe MDL2 Assets"
                                                 FontSize="16"
-                                                Width="32"
-                                                Height="32"
+                                                Width="{StaticResource ControlHeight}"
+                                                Height="{StaticResource ControlHeight}"
                                                 Padding="0"
                                                 Margin="8,0,0,0"
                                                 VerticalAlignment="Center"
@@ -648,13 +587,13 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <DockPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
                     <Button Name="RefreshButton"
+                            DockPanel.Dock="Left"
                             FontFamily="Segoe MDL2 Assets"
                             Content="&#xE72C;"
                             Style="{StaticResource SecondaryButtonStyle}"
-                            Width="32"
-                            Height="32"
+                            Width="{StaticResource ControlHeight}"
                             Padding="0"
                             Margin="0,0,8,0"
                             Click="RefreshButton_Click"/>
@@ -665,7 +604,7 @@
                                FontSize="12"
                                Foreground="{DynamicResource TertiaryTextBrush}"
                                VerticalAlignment="Center"/>
-                </StackPanel>
+                </DockPanel>
 
                 <Button Grid.Column="1"
                         Name="OpenDataFolderButton"

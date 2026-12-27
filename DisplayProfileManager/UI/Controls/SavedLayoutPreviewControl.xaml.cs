@@ -25,10 +25,11 @@ namespace DisplayProfileManager.UI.Controls
             ButtonForeground
         }
 
-        internal static IReadOnlyList<string> OrdinaryThemeResourceKeys { get; } =
-            Array.AsReadOnly(Enum.GetValues<OrdinaryThemeResource>()
-                .Select(GetOrdinaryThemeResourceKey)
-                .ToArray());
+        internal static IReadOnlyList<string> OrdinaryThemeResourceKeys { get; } = Array.AsReadOnly(Enum
+            .GetValues<OrdinaryThemeResource>()
+            .Select(GetOrdinaryThemeResourceKey)
+            .ToArray());
+
         private SavedLayoutGeometry _geometry = SavedLayoutProjector.Build([]);
         private bool _systemParametersSubscribed;
 
@@ -79,8 +80,7 @@ namespace DisplayProfileManager.UI.Controls
 
         private void SystemParameters_StaticPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (!string.IsNullOrEmpty(e.PropertyName) && e.PropertyName != nameof(SystemParameters.HighContrast))
-                return;
+            if (!string.IsNullOrEmpty(e.PropertyName) && e.PropertyName != nameof(SystemParameters.HighContrast)) return;
 
             if (Dispatcher.CheckAccess())
                 RefreshProjection();
@@ -88,15 +88,11 @@ namespace DisplayProfileManager.UI.Controls
                 Dispatcher.BeginInvoke(RefreshProjection);
         }
 
-        private void DiagramBorder_SizeChanged(object sender, SizeChangedEventArgs e)
-        {
-            RefreshProjection();
-        }
+        private void DiagramBorder_SizeChanged(object sender, SizeChangedEventArgs e) => RefreshProjection();
 
         private void RefreshProjection()
         {
-            if (LayoutCanvas == null || DiagramBorder == null || SummaryTextBlock == null)
-                return;
+            if (LayoutCanvas == null || DiagramBorder == null || SummaryTextBlock == null) return;
 
             ApplySurfaceBrushes();
             LayoutCanvas.Children.Clear();
@@ -117,11 +113,7 @@ namespace DisplayProfileManager.UI.Controls
                 return;
             }
 
-            var projection = SavedLayoutProjector.Fit(
-                _geometry,
-                LayoutCanvas.ActualWidth,
-                LayoutCanvas.ActualHeight,
-                ProjectorInset);
+            var projection = SavedLayoutProjector.Fit(_geometry, LayoutCanvas.ActualWidth, LayoutCanvas.ActualHeight, ProjectorInset);
 
             foreach (var projected in projection.Footprints)
                 AddFootprint(projected);
@@ -227,10 +219,7 @@ namespace DisplayProfileManager.UI.Controls
                 $"{geometry.DisabledDisplayCount} disabled not shown"
             };
 
-            var primaryNames = geometry.Footprints
-                .Where(footprint => footprint.IsPrimary)
-                .Select(footprint => footprint.Name)
-                .ToList();
+            var primaryNames = geometry.Footprints.Where(footprint => footprint.IsPrimary).Select(footprint => footprint.Name).ToList();
             if (primaryNames.Count > 0)
                 parts.Add($"Primary: {string.Join(", ", primaryNames)}");
 
@@ -285,13 +274,7 @@ namespace DisplayProfileManager.UI.Controls
                 SetOrdinaryThemeResource(text, TextBlock.ForegroundProperty, OrdinaryThemeResource.PrimaryText);
         }
 
-        private static void SetOrdinaryThemeResource(
-            FrameworkElement target,
-            DependencyProperty property,
-            OrdinaryThemeResource role)
-        {
-            target.SetResourceReference(property, GetOrdinaryThemeResourceKey(role));
-        }
+        private static void SetOrdinaryThemeResource(FrameworkElement target, DependencyProperty property, OrdinaryThemeResource role) => target.SetResourceReference(property, GetOrdinaryThemeResourceKey(role));
 
         private static string GetOrdinaryThemeResourceKey(OrdinaryThemeResource role)
         {
@@ -306,9 +289,6 @@ namespace DisplayProfileManager.UI.Controls
             };
         }
 
-        private static string Plural(int count, string singular)
-        {
-            return count == 1 ? singular : singular + "s";
-        }
+        private static string Plural(int count, string singular) => count == 1 ? singular : singular + "s";
     }
 }

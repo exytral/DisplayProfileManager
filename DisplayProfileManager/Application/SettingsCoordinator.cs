@@ -58,9 +58,7 @@ namespace DisplayProfileManager.Application
 
             if (!_settings.Settings.StartWithWindows)
             {
-                return await _settings.SetStartInSystemTrayStateOnlyAsync(enabled)
-                    ? AutoStartOperationResult.Success
-                    : AutoStartOperationResult.Failed;
+                return await _settings.SetStartInSystemTrayStateOnlyAsync(enabled) ? AutoStartOperationResult.Success : AutoStartOperationResult.Failed;
             }
 
             bool previous = _settings.Settings.StartInSystemTray;
@@ -84,9 +82,7 @@ namespace DisplayProfileManager.Application
             var previous = _settings.Settings.AutoStartMode;
             if (!_settings.Settings.StartWithWindows)
             {
-                return await _settings.SetAutoStartModeStateOnlyAsync(mode)
-                    ? AutoStartOperationResult.Success
-                    : AutoStartOperationResult.Failed;
+                return await _settings.SetAutoStartModeStateOnlyAsync(mode) ? AutoStartOperationResult.Success : AutoStartOperationResult.Failed;
             }
 
             if (previous == mode)
@@ -119,9 +115,7 @@ namespace DisplayProfileManager.Application
         public async Task<bool> SetDesktopContextMenuAsync(bool enabled)
         {
             bool wasRegistered = _shell.IsRegistered();
-            ShellRegistrationMode previousMode = wasRegistered
-                ? _shell.GetRegistrationMode()
-                : ShellRegistrationMode.Normal;
+            ShellRegistrationMode previousMode = wasRegistered ? _shell.GetRegistrationMode() : ShellRegistrationMode.Normal;
             bool changed = enabled ? _shell.Register() : _shell.Unregister();
             if (!changed)
             {
@@ -148,9 +142,7 @@ namespace DisplayProfileManager.Application
         public async Task<bool> SetManageStartMenuProfileShortcutsAsync(bool enabled)
         {
             bool previous = _settings.Settings.ManageStartMenuProfileShortcuts;
-            bool externalChanged = enabled
-                ? await _profileShortcuts.SynchronizeAsync()
-                : await _profileShortcuts.RemoveAllAsync();
+            bool externalChanged = enabled ? await _profileShortcuts.SynchronizeAsync() : await _profileShortcuts.RemoveAllAsync();
 
             if (!externalChanged)
             {
@@ -185,9 +177,7 @@ namespace DisplayProfileManager.Application
 
         private async Task RestoreProfileShortcutsAsync(bool enabled)
         {
-            bool restored = enabled
-                ? await _profileShortcuts.SynchronizeAsync()
-                : await _profileShortcuts.RemoveAllAsync();
+            bool restored = enabled ? await _profileShortcuts.SynchronizeAsync() : await _profileShortcuts.RemoveAllAsync();
 
             if (!restored)
                 _logger.Error("Failed to restore managed Start Menu profile shortcuts after settings operation failure");

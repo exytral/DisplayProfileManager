@@ -37,15 +37,9 @@ namespace DisplayProfileManager.Displays.Interop
             DisplayConfigModeInfo[] modeInfoArray,
             IntPtr currentTopologyId);
 
-        internal delegate bool GetAdvancedColorInfo2Delegate(
-            LUID adapterId,
-            uint targetId,
-            out DisplayConfigGetAdvancedColorInfo2 colorInfo);
+        internal delegate bool GetAdvancedColorInfo2Delegate(LUID adapterId, uint targetId, out DisplayConfigGetAdvancedColorInfo2 colorInfo);
 
-        internal delegate bool GetLegacyAdvancedColorInfoDelegate(
-            LUID adapterId,
-            uint targetId,
-            out DisplayConfigGetAdvancedColorInfo colorInfo);
+        internal delegate bool GetLegacyAdvancedColorInfoDelegate(LUID adapterId, uint targetId, out DisplayConfigGetAdvancedColorInfo colorInfo);
 
         internal delegate int GetTargetPreferredModeDelegate(ref DisplayConfigTargetPreferredMode preferredMode);
 
@@ -129,6 +123,7 @@ namespace DisplayProfileManager.Displays.Interop
             Rotate270 = 4,
             ForceUint32 = 0xFFFFFFFF
         }
+
         public enum DisplayConfigVideoOutputTechnology : uint
         {
             Other = 0xFFFFFFFF,
@@ -149,9 +144,11 @@ namespace DisplayProfileManager.Displays.Interop
             Miracast = 15,
             IndirectWired = 16,
             IndirectVirtual = 17,
+            DisplayPortUsbTunnel = 18,
             Internal = 0x80000000,
             ForceUint32 = 0xFFFFFFFF
         }
+
         public enum DisplayConfigModeInfoType : uint
         {
             Source = 1,
@@ -159,6 +156,7 @@ namespace DisplayProfileManager.Displays.Interop
             DesktopImage = 3,
             ForceUint32 = 0xFFFFFFFF
         }
+
         public enum DisplayConfigDeviceInfoType : uint
         {
             GetSourceName = 1,
@@ -283,11 +281,7 @@ namespace DisplayProfileManager.Displays.Interop
             public uint modeInfoIdx;
             public uint statusFlags;
 
-            // Virtual-mode form only: lower 16 bits are cloneGroupId and upper 16 bits are sourceModeInfoIdx; call only with DISPLAYCONFIG_PATH_SUPPORT_VIRTUAL_MODE
-            public void ResetModeAndSetCloneGroup(uint cloneGroup)
-            {
-                modeInfoIdx = (DisplayconfigPathSourceModeIdxInvalid << 16) | cloneGroup;
-            }
+            public void ResetModeAndSetCloneGroup(uint cloneGroup) => modeInfoIdx = (DisplayconfigPathSourceModeIdxInvalid << 16) | cloneGroup;
         }
 
         [StructLayout(LayoutKind.Sequential)]

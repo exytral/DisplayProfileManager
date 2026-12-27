@@ -49,7 +49,8 @@ A node should:
 - preserve the useful relationship between the releases;
 - state what happened later when that matters to understanding the earlier entry;
 - use a forward or backward reference when helpful;
-- avoid reproducing the entire later implementation or history in the earlier release.
+- avoid reproducing the entire later implementation or history in the earlier release;
+- link to the adjacent step of the chain only: a forward node points to the next release that changed the entry, and a backward reference points to the immediately preceding one, so a chain is read one link at a time rather than every entry naming the latest release.
 
 Choose wording according to the actual relationship rather than a fixed vocabulary. The terms `rewritten`, `rebuilt`, `resolved`, `retired`, `removed`, and `replaced` are available when they accurately describe the historical relationship, but they are not interchangeable labels or mandatory terminology.
 
@@ -85,7 +86,7 @@ Choose wording according to the actual relationship rather than a fixed vocabula
 
 - Release test counts must match the final test-suite state of the release being documented.
 - Use `### test — regression coverage` for release test sections so the historical record has one stable shape.
-- When an authoritative managed-suite count is available, lead with `**Managed suite — N tests** — ...` and summarize the meaningful behavior it constrains. The release context already establishes that the count belongs to that release; do not add redundant qualifiers such as "final", "current", or "release suite".
+- When an authoritative managed-suite count is available, lead with `**Managed suite — N → M tests** — ...`, where N is the last count recorded in an earlier release, and summarize the meaningful behavior it constrains. The release context already establishes that the count belongs to that release; do not qualify the count further.
 - Additional test bullets are for materially distinct native, packaging, mutation, or test-tooling evidence. Keep one-off maintainer/hardware qualification and review-process evidence in the corresponding issue or pull request unless it changes a supported user-facing compatibility claim.
 - Do not carry an intermediate working-tree count into a release entry.
 - Do not infer a historical release count from a later suite state.

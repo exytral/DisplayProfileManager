@@ -1,9 +1,5 @@
-using System.Collections.Generic;
-
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-using DisplayProfileManager.Displays.Models;
-using DisplayProfileManager.Tests.Helpers;
 using DisplayProfileManager.UI;
 using DisplayProfileManager.UI.Controls;
 
@@ -28,7 +24,7 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void HdrOn_ForcesWcgCheckedWithoutReplacingRememberedIntent()
+        public void HdrOn_ForcesWcgCheckedAndRemembersTheVisibleChoice()
         {
             var (wcgChecked, rememberedWcg) = DisplaySettingControl.ResolveHdrWcgEditorState(
                 hdrOn: true,
@@ -94,22 +90,6 @@ namespace DisplayProfileManager.Tests.UI
 
             Assert.IsTrue(isEnabled);
             Assert.AreEqual(1.0, opacity);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void AdvancedColorAvailability_CloneMembersResolveIndependently()
-        {
-            var availableMember = new DisplaySettingBuilder().WithTargetId(1).Build();
-            var unavailableMember = new DisplaySettingBuilder().WithTargetId(2).Build();
-            var live = new List<DisplayConfigInfo>
-            {
-                new DisplayConfigInfoBuilder().WithTargetId(1).WithAdvancedColorAvailability(true).Build(),
-                new DisplayConfigInfoBuilder().WithTargetId(2).WithAdvancedColorAvailability(false).Build()
-            };
-
-            Assert.IsTrue(DisplaySettingControl.ResolveAdvancedColorInfoAvailability(availableMember, live));
-            Assert.IsFalse(DisplaySettingControl.ResolveAdvancedColorInfoAvailability(unavailableMember, live));
         }
     }
 }

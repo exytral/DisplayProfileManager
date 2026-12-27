@@ -28,69 +28,23 @@ namespace DisplayProfileManager.Tests.Scripts
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void BuildProcessStartInfo_PowerShell_QuotesScriptPathAndPreservesArguments()
+        [DataRow("ps1", "powershell.exe", "-ExecutionPolicy Bypass -File ")]
+        [DataRow("cmd", "cmd.exe", "/c ")]
+        [DataRow("bat", "cmd.exe", "/c ")]
+        [DataRow("py", "python.exe", "")]
+        [DataRow("vbs", "cscript.exe", "/nologo ")]
+        [DataRow("js", "cscript.exe", "/nologo ")]
+        [DataRow("ahk", "autohotkey.exe", "")]
+        public void BuildProcessStartInfo_Script_QuotesPathAndPreservesArguments(string extension, string program, string prefix)
         {
-            var startInfo = ScriptRunner.BuildProcessStartInfo(
-                @"C:\Temp Folder\script.ps1",
-                "-Name \"A B\" -Literal '\"quoted\"'");
+            const string arguments = "-Name \"A B\" -Literal '\"quoted\"'";
 
-            Assert.AreEqual("powershell.exe", startInfo.FileName);
-            Assert.AreEqual(
-                "-ExecutionPolicy Bypass -File \"C:\\Temp Folder\\script.ps1\" -Name \"A B\" -Literal '\"quoted\"'",
-                startInfo.Arguments);
+            var startInfo = ScriptRunner.BuildProcessStartInfo($@"C:\Temp Folder\script.{extension}", arguments);
+
+            Assert.AreEqual(program, startInfo.FileName);
+            Assert.AreEqual($"{prefix}\"C:\\Temp Folder\\script.{extension}\" {arguments}", startInfo.Arguments);
             Assert.IsFalse(startInfo.UseShellExecute);
             Assert.IsFalse(startInfo.RedirectStandardError);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void BuildProcessStartInfo_Command_QuotesScriptPathAndPreservesArguments()
-        {
-            var startInfo = ScriptRunner.BuildProcessStartInfo(
-                @"C:\Temp Folder\script.cmd",
-                "/flag \"A B\"");
-
-            Assert.AreEqual("cmd.exe", startInfo.FileName);
-            Assert.AreEqual("/c \"C:\\Temp Folder\\script.cmd\" /flag \"A B\"", startInfo.Arguments);
-            Assert.IsFalse(startInfo.UseShellExecute);
-            Assert.IsFalse(startInfo.RedirectStandardError);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void BuildProcessStartInfo_Python_QuotesScriptPathAndPreservesArguments()
-        {
-            var startInfo = ScriptRunner.BuildProcessStartInfo(
-                @"C:\Temp Folder\script.py",
-                "--name \"A B\"");
-
-            Assert.AreEqual("python.exe", startInfo.FileName);
-            Assert.AreEqual("\"C:\\Temp Folder\\script.py\" --name \"A B\"", startInfo.Arguments);
-            Assert.IsFalse(startInfo.UseShellExecute);
-            Assert.IsFalse(startInfo.RedirectStandardError);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void BuildProcessStartInfo_OtherScriptModes_PreserveInterpreterMappings()
-        {
-            var batch = ScriptRunner.BuildProcessStartInfo(@"C:\Temp Folder\script.bat", "--flag");
-            var visualBasic = ScriptRunner.BuildProcessStartInfo(@"C:\Temp Folder\script.vbs", "--flag");
-            var javaScript = ScriptRunner.BuildProcessStartInfo(@"C:\Temp Folder\script.js", "--flag");
-            var autoHotkey = ScriptRunner.BuildProcessStartInfo(@"C:\Temp Folder\script.ahk", "--flag");
-
-            Assert.AreEqual("cmd.exe", batch.FileName);
-            Assert.AreEqual("/c \"C:\\Temp Folder\\script.bat\" --flag", batch.Arguments);
-            Assert.AreEqual("cscript.exe", visualBasic.FileName);
-            Assert.AreEqual("/nologo \"C:\\Temp Folder\\script.vbs\" --flag", visualBasic.Arguments);
-            Assert.AreEqual("cscript.exe", javaScript.FileName);
-            Assert.AreEqual("/nologo \"C:\\Temp Folder\\script.js\" --flag", javaScript.Arguments);
-            Assert.AreEqual("autohotkey.exe", autoHotkey.FileName);
-            Assert.AreEqual("\"C:\\Temp Folder\\script.ahk\" --flag", autoHotkey.Arguments);
-            Assert.IsFalse(batch.RedirectStandardError);
-            Assert.IsFalse(visualBasic.RedirectStandardError);
-            Assert.IsFalse(javaScript.RedirectStandardError);
-            Assert.IsFalse(autoHotkey.RedirectStandardError);
         }
 
         [TestMethod]
@@ -135,10 +89,7 @@ namespace DisplayProfileManager.Tests.Scripts
         {
             var startInfo = new ProcessStartInfo("synthetic.exe");
 
-            Assert.ThrowsExactly<InvalidOperationException>(() =>
-                ScriptRunner.StartProcess(
-                    startInfo,
-                    _ => throw new InvalidOperationException("synthetic start failure")));
+            Assert.ThrowsExactly<InvalidOperationException>(() => ScriptRunner.StartProcess(startInfo, _ => throw new InvalidOperationException("synthetic start failure")));
         }
 
         [TestMethod]
@@ -154,10 +105,7 @@ namespace DisplayProfileManager.Tests.Scripts
         {
             public int DisposeCount { get; private set; }
 
-            public void Dispose()
-            {
-                DisposeCount++;
-            }
+            public void Dispose() => DisposeCount++;
         }
     }
 }

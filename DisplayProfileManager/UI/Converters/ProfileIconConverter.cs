@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.Windows.Data;
 using System.Windows.Media;
@@ -18,10 +18,7 @@ namespace DisplayProfileManager.UI.Converters
             return ProfileIconProvider.LoadImageSource(value as string, size);
         }
 
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            throw new NotSupportedException();
-        }
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
     }
 
     [ValueConversion(typeof(Profile), typeof(ImageSource))]
@@ -34,9 +31,6 @@ namespace DisplayProfileManager.UI.Converters
             return value is Profile profile ? SavedLayoutThumbnailRenderer.Create(profile.DisplaySettings, size) : null;
         }
 
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            throw new NotSupportedException();
-        }
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
     }
 }

@@ -8,16 +8,14 @@ namespace DisplayProfileManager.Displays.Interop
         #region P/Invoke
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        internal static extern IntPtr RegisterDeviceNotification(
-            IntPtr recipient, IntPtr notificationFilter, uint flags);
+        internal static extern IntPtr RegisterDeviceNotification(IntPtr recipient, IntPtr notificationFilter, uint flags);
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool UnregisterDeviceNotification(IntPtr handle);
 
         [DllImport("user32.dll", SetLastError = true)]
-        internal static extern IntPtr RegisterPowerSettingNotification(
-            IntPtr recipient, ref Guid powerSettingGuid, uint flags);
+        internal static extern IntPtr RegisterPowerSettingNotification(IntPtr recipient, ref Guid powerSettingGuid, uint flags);
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -67,31 +65,40 @@ namespace DisplayProfileManager.Displays.Interop
 
         #region Event Names
 
-        internal static string DeviceSubtypeName(long value) => value switch
+        internal static string DeviceSubtypeName(long value)
         {
-            DbtDevNodesChanged => nameof(DbtDevNodesChanged),
-            DbtDeviceArrival => nameof(DbtDeviceArrival),
-            DbtDeviceRemoveComplete => nameof(DbtDeviceRemoveComplete),
-            _ => $"DBT_0x{value:X}"
-        };
+            return value switch
+            {
+                DbtDevNodesChanged => nameof(DbtDevNodesChanged),
+                DbtDeviceArrival => nameof(DbtDeviceArrival),
+                DbtDeviceRemoveComplete => nameof(DbtDeviceRemoveComplete),
+                _ => $"DBT_0x{value:X}"
+            };
+        }
 
-        internal static string PowerSubtypeName(long value) => value switch
+        internal static string PowerSubtypeName(long value)
         {
-            PbtApmSuspend => nameof(PbtApmSuspend),
-            PbtApmResumeSuspend => nameof(PbtApmResumeSuspend),
-            PbtApmResumeAutomatic => nameof(PbtApmResumeAutomatic),
-            PbtPowerSettingChange => nameof(PbtPowerSettingChange),
-            _ => $"PBT_0x{value:X}"
-        };
+            return value switch
+            {
+                PbtApmSuspend => nameof(PbtApmSuspend),
+                PbtApmResumeSuspend => nameof(PbtApmResumeSuspend),
+                PbtApmResumeAutomatic => nameof(PbtApmResumeAutomatic),
+                PbtPowerSettingChange => nameof(PbtPowerSettingChange),
+                _ => $"PBT_0x{value:X}"
+            };
+        }
 
-        internal static string SessionDisplayStateName(int? value) => value switch
+        internal static string SessionDisplayStateName(int? value)
         {
-            0 => "Off",
-            1 => "On",
-            2 => "Dim",
-            null => null,
-            _ => $"Unknown({value})"
-        };
+            return value switch
+            {
+                0 => "Off",
+                1 => "On",
+                2 => "Dim",
+                null => null,
+                _ => $"Unknown({value})"
+            };
+        }
 
         #endregion
     }

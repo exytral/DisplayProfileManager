@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -15,21 +17,27 @@ using System.Windows.Media;
 using NLog;
 
 using DisplayProfileManager.Application;
+using DisplayProfileManager.Audio;
 using DisplayProfileManager.Audio.Models;
 using DisplayProfileManager.Common;
 using DisplayProfileManager.Displays.Models;
 using DisplayProfileManager.Hotkeys;
 using DisplayProfileManager.Hotkeys.Models;
+using DisplayProfileManager.Pointer;
+using DisplayProfileManager.Pointer.Models;
 using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Scripts.Models;
 using DisplayProfileManager.Settings;
+using DisplayProfileManager.Settings.Models;
 using DisplayProfileManager.UI.Controls;
 using DisplayProfileManager.UI.Displays;
 using DisplayProfileManager.UI.Icons;
 using DisplayProfileManager.UI.Interop;
 using DisplayProfileManager.UI.Presentation;
 using DisplayProfileManager.UI.ViewModels;
+using DisplayProfileManager.Vrr;
+using DisplayProfileManager.Vrr.Models;
 using DisplayProfileManager.Wallpapers.Models;
 
 namespace DisplayProfileManager.UI.Windows
@@ -44,8 +52,10 @@ namespace DisplayProfileManager.UI.Windows
         private readonly SettingsService _settingsService;
         private readonly Func<IDisposable> _suspendHotkeysForCapture;
         private readonly Profile _profile;
+        private readonly HotkeyConfig _originalHotkey;
 
         private readonly List<DisplaySettingControl> _displayControls;
+        private List<DisplaySetting> _loadedDisplaySettings = [];
         private CancellationTokenSource _audioLoadCts;
         private readonly ObservableCollection<AudioDeviceInfo> _playbackDevices;
         private readonly ObservableCollection<AudioDeviceInfo> _captureDevices;
@@ -56,6 +66,15 @@ namespace DisplayProfileManager.UI.Windows
         private bool _suppressAudioSelection;
         private bool _audioDevicesLoaded;
         private bool _audioSettingsDisabled;
+        private bool _suppressDeviceSettingEvents;
+        private bool _syncingMouseValue;
+        private bool _suppressVrrEvents;
+        private bool _vrrStoredEnabled;
+        private bool _hasNvidiaVrr;
+        private IReadOnlyCollection<DisplaySetting> _freeSyncSupported = [];
+        private int _vrrCapabilityRefreshId;
+        private int _freeSyncCapabilityRefreshId;
+        private bool _closed;
 
         internal ProfileEditWindow(
             ProfileEditorService profileEditorService,
@@ -68,10 +87,12 @@ namespace DisplayProfileManager.UI.Windows
             _suspendHotkeysForCapture = suspendHotkeysForCapture ?? throw new ArgumentNullException(nameof(suspendHotkeysForCapture));
             InitializeComponent();
             HotkeyEditor.CaptureScopeFactory = _suspendHotkeysForCapture;
+            HotkeyEditor.AttachClearButton(ClearHotkeyButton);
 
             _displayControls = [];
             _isEditMode = profileToEdit != null;
             _profile = _profileEditorService.CreateWorkingDraft(profileToEdit);
+            _originalHotkey = _profile.HotkeyConfig?.Clone();
 
             _playbackDevices = [];
             _captureDevices = [];
@@ -81,11 +102,18 @@ namespace DisplayProfileManager.UI.Windows
 
             InitializeWindow();
 
+            // Loading the fields runs their change handlers, which write status messages as if the user had made the changes
+            StatusTextBlock.Text = string.Empty;
+
             if (!_isEditMode)
                 PrefillNewProfile();
 
+            InitializeDeviceSettings();
+            InitializeVrrSettings();
             UpdateScriptControlsState();
             UpdateAudioUiState();
+            _settingsService.SettingsChanged += OnSettingsChanged;
+            RefreshHotkeyPolicy();
         }
 
         private void PrefillNewProfile()
@@ -126,7 +154,8 @@ namespace DisplayProfileManager.UI.Windows
                     return;
                 }
 
-                LoadDisplaySettings(currentSettings);
+                if (_closed) return;
+                await LoadDisplaySettingsAndRefreshAsync(() => LoadDisplaySettings(currentSettings), RefreshFreeSyncCapabilityAsync);
                 prefillWatch.Stop();
                 _logger.Info($"Prefilled {TextFormat.Plural(currentSettings.Count, "display")} in {prefillWatch.ElapsedMilliseconds} ms");
             }
@@ -144,6 +173,7 @@ namespace DisplayProfileManager.UI.Windows
         private void InitializeWindow()
         {
             ScriptsItemsControl.ItemsSource = _scriptList;
+            HotkeyEditor.DataContext = _settingsService.Settings;
             HotkeyEditor.HotkeyChanged += ProfileHotkeyEditor_HotkeyChanged;
 
             if (_isEditMode)
@@ -164,12 +194,16 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
-        private void LoadDisplaySettings(List<DisplaySetting> settings)
+        private string LoadDisplaySettings(List<DisplaySetting> settings)
         {
             DisplaySettingsPanel.Children.Clear();
             _displayControls.Clear();
+            _loadedDisplaySettings = [.. settings];
 
-            if (settings.Count == 0) return;
+            if (settings.Count == 0)
+            {
+                return "No displays found";
+            }
 
             var displayConfigs = _profileEditorService.GetLiveDisplays();
             foreach (var setting in settings)
@@ -193,14 +227,16 @@ namespace DisplayProfileManager.UI.Windows
 
             if (cloneGroupCount > 0)
             {
-                _logger.Info($"Loaded {TextFormat.Plural(settings.Count, "display")} with " + $"{TextFormat.Plural(cloneGroupCount, "clone group")} " + $"({cloneGroupDisplayCount} displays in clone groups)");
-                StatusTextBlock.Text = $"Loaded {TextFormat.Plural(settings.Count, "display")} " + $"({TextFormat.Plural(cloneGroupCount, "clone group")} with " + $"{cloneGroupDisplayCount} displays)";
+                _logger.Info($"Loaded {TextFormat.Plural(settings.Count, "display")} with " +
+                             $"{TextFormat.Plural(cloneGroupCount, "clone group")} " +
+                             $"({cloneGroupDisplayCount} displays in clone groups)");
+                return $"Loaded {TextFormat.Plural(settings.Count, "display")} " +
+                       $"({TextFormat.Plural(cloneGroupCount, "clone group")} with " +
+                       $"{cloneGroupDisplayCount} displays)";
             }
-            else
-            {
-                _logger.Info($"Loaded {TextFormat.Plural(settings.Count, "display")}");
-                StatusTextBlock.Text = $"Loaded {TextFormat.Plural(settings.Count, "display")}";
-            }
+
+            _logger.Info($"Loaded {TextFormat.Plural(settings.Count, "display")}");
+            return $"Loaded {TextFormat.Plural(settings.Count, "display")}";
         }
 
         internal static void ReconcileAdvancedColorCapabilities(DisplaySetting setting, DisplayConfigInfo live)
@@ -241,6 +277,11 @@ namespace DisplayProfileManager.UI.Windows
             try
             {
                 EnableAudioCheckBox.IsChecked = _profile.AudioSettings?.Enabled == true;
+                if (_profile.AudioSettings != null)
+                {
+                    ApplyOutputDeviceCheckBox.IsChecked = _profile.AudioSettings.ApplyPlaybackDevice;
+                    ApplyInputDeviceCheckBox.IsChecked = _profile.AudioSettings.ApplyCaptureDevice;
+                }
             }
             finally
             {
@@ -264,16 +305,12 @@ namespace DisplayProfileManager.UI.Windows
 
                 foreach (var script in _profile.ScriptSettings.Scripts)
                 {
-                    string fullPath = System.IO.Path.IsPathRooted(script.FileName)
-                        ? script.FileName
-                        : System.IO.Path.Combine(scriptsFolder, script.FileName);
+                    string fullPath = System.IO.Path.IsPathRooted(script.FileName) ? script.FileName : System.IO.Path.Combine(scriptsFolder, script.FileName);
                     bool fileExists = System.IO.File.Exists(fullPath);
                     _scriptList.Add(new ScriptListEntry
                     {
                         FilePath = fullPath,
-                        FileName = fileExists
-                            ? System.IO.Path.GetFileName(fullPath)
-                            : $"{System.IO.Path.GetFileName(fullPath)} (Not Found)",
+                        FileName = fileExists ? System.IO.Path.GetFileName(fullPath) : $"{System.IO.Path.GetFileName(fullPath)} (Not Found)",
                         Arguments = script.Arguments ?? string.Empty,
                         IsEnabled = script.IsEnabled,
                         IsDeleted = false
@@ -287,6 +324,12 @@ namespace DisplayProfileManager.UI.Windows
             UpdateHotkeyControlsState();
         }
 
+        internal static async Task LoadDisplaySettingsAndRefreshAsync(Action load, Func<Task> refresh)
+        {
+            load();
+            await refresh();
+        }
+
         private async void LoadDisplaysButton_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -295,7 +338,11 @@ namespace DisplayProfileManager.UI.Windows
                 LoadDisplaysButton.IsEnabled = false;
 
                 var currentSettings = await _profileEditorService.CaptureCurrentDisplaySettingsAsync();
-                LoadDisplaySettings(currentSettings);
+                if (_closed) return;
+                await RefreshVrrCapabilityAsync();
+                if (_closed) return;
+                await LoadDisplaySettingsAndRefreshAsync(() => StatusTextBlock.Text = LoadDisplaySettings(currentSettings), RefreshFreeSyncCapabilityAsync);
+                if (_closed) return;
                 _logger.Info($"Load: {currentSettings.Count} physical displays loaded, " + $"{_displayControls.Count} controls created");
             }
             catch (Exception ex)
@@ -309,7 +356,11 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
-        private void AddDisplaySettingControl(DisplaySetting setting, bool isCloneGroup = false, List<DisplaySetting> cloneGroupMembers = null, List<DisplayConfigInfo> displayConfigs = null)
+        private void AddDisplaySettingControl(
+            DisplaySetting setting,
+            bool isCloneGroup = false,
+            List<DisplaySetting> cloneGroupMembers = null,
+            List<DisplayConfigInfo> displayConfigs = null)
         {
             if (DisplaySettingsPanel.Children.Count == 1 && DisplaySettingsPanel.Children[0] is TextBlock)
                 DisplaySettingsPanel.Children.Clear();
@@ -318,23 +369,44 @@ namespace DisplayProfileManager.UI.Windows
             {
                 OnCloneGroupChanged = RebuildDisplayControls
             };
+            control.SetVrrModelAvailability(_hasNvidiaVrr);
+            control.SetFreeSyncAvailability(_freeSyncSupported);
             _displayControls.Add(control);
             DisplaySettingsPanel.Children.Add(control);
         }
 
-        private void RebuildDisplayControls()
+        private DisplaySettingControl RebuildDisplayControls(DisplaySetting source)
         {
-            // Capture original device order before regrouping clone members
-            var deviceOrder = _profile.DisplaySettings
-                .Select(s => s.DeviceName)
-                .Distinct()
-                .Select((name, idx) => (name, idx))
-                .ToDictionary(x => x.name, x => x.idx);
+            return RebuildDisplayControls(_loadedDisplaySettings, _displayControls, source, settings =>
+            {
+                _profile.DisplaySettings.Clear();
+                _profile.DisplaySettings.AddRange(settings);
+                LoadDisplaySettings(_profile.DisplaySettings);
+            });
+        }
 
-            _profile.DisplaySettings.Clear();
-            _profile.DisplaySettings.AddRange(_displayControls.SelectMany(c => c.GetDisplaySettings()).OrderBy(s => deviceOrder.TryGetValue(s.DeviceName, out var i) ? i : int.MaxValue));
+        internal static List<(DisplaySetting Original, DisplaySetting Updated)> GetUpdatesInLoadedOrder(
+            List<DisplaySetting> loaded,
+            List<DisplaySettingControl> controls)
+        {
+            // Two displays can share a device name and target ID
+            return [.. controls
+                .SelectMany(control => control.CloneGroupMembers.Zip(control.GetDisplaySettings()))
+                .OrderBy(pair => loaded.FindIndex(setting => ReferenceEquals(setting, pair.First)))];
+        }
 
-            LoadDisplaySettings(_profile.DisplaySettings);
+        internal static DisplaySettingControl RebuildDisplayControls(
+            List<DisplaySetting> loaded,
+            List<DisplaySettingControl> controls,
+            DisplaySetting source,
+            Action<List<DisplaySetting>> load)
+        {
+            var updates = GetUpdatesInLoadedOrder(loaded, controls);
+            load(updates.Select(pair => pair.Updated).ToList());
+
+            var updatedSource = updates.FirstOrDefault(pair => ReferenceEquals(pair.Original, source)).Updated;
+            return controls.FirstOrDefault(control => control.CloneGroupMembers.Any(member => ReferenceEquals(member, updatedSource)))
+                ?? controls.FirstOrDefault();
         }
 
         private async void IdentifyDisplaysButton_Click(object sender, RoutedEventArgs e)
@@ -386,7 +458,11 @@ namespace DisplayProfileManager.UI.Windows
                 foreach (var window in identifyWindows)
                 {
                     window.Show();
-                    _logger.Debug("Showing identify window for monitor {Index} at position Left:{Left}, Top:{Top}", window.MonitorIndex, window.Left, window.Top);
+                    _logger.Debug(
+                        "Showing identify window for monitor {Index} at position Left:{Left}, Top:{Top}",
+                        window.MonitorIndex,
+                        window.Left,
+                        window.Top);
                 }
 
                 StatusTextBlock.Text = $"Showing identifiers on {TextFormat.Plural(identifyWindows.Count, "monitor")}";
@@ -407,6 +483,12 @@ namespace DisplayProfileManager.UI.Windows
             try
             {
                 if (!ValidateInput()) return;
+                if (!CanSaveHotkey(HotkeyEditor.HotkeyConfig, _originalHotkey, _settingsService.AreLockKeysAsHotkeysAllowed()))
+                {
+                    StatusTextBlock.Text = $"Shortcut {HotkeyEditor.HotkeyConfig} is unavailable while \"Allow lock keys as hotkeys\" is off";
+                    RefreshHotkeyPolicy();
+                    return;
+                }
 
                 SaveButton.IsEnabled = false;
                 StatusTextBlock.Text = "Saving profile...";
@@ -425,13 +507,14 @@ namespace DisplayProfileManager.UI.Windows
                 bool shouldBeDefault = DefaultProfileCheckBox.IsChecked == true;
 
                 // Displays
+                var displayUpdates = GetUpdatesInLoadedOrder(_loadedDisplaySettings, _displayControls);
                 _profile.DisplaySettings.Clear();
-                foreach (var control in _displayControls)
-                {
-                    var settings = control.GetDisplaySettings();
-                    foreach (var setting in settings)
-                        _profile.DisplaySettings.Add(setting);
-                }
+                _profile.DisplaySettings.AddRange(displayUpdates.Select(pair => pair.Updated));
+                _profile.VrrSettings ??= new VrrSetting();
+                VrrMode? selectedVrrMode = GetSelectedVrrMode();
+                _profile.VrrSettings.Enabled = selectedVrrMode.HasValue;
+                if (selectedVrrMode.HasValue)
+                    _profile.VrrSettings.Mode = selectedVrrMode.Value;
 
                 // Wallpaper
                 bool wallpaperEnabled = EnableWallpaperCheckBox.IsChecked ?? false;
@@ -460,20 +543,16 @@ namespace DisplayProfileManager.UI.Windows
                 _profile.AudioSettings ??= new AudioSetting();
                 _profile.AudioSettings.ApplyPlaybackDevice = ApplyOutputDeviceCheckBox.IsChecked ?? false;
                 _profile.AudioSettings.ApplyCaptureDevice = ApplyInputDeviceCheckBox.IsChecked ?? false;
-                _profile.AudioSettings.Enabled = (EnableAudioCheckBox.IsChecked ?? false)
-                    && (_profile.AudioSettings.ApplyPlaybackDevice || _profile.AudioSettings.ApplyCaptureDevice);
+                _profile.AudioSettings.Enabled = (EnableAudioCheckBox.IsChecked ?? false) &&
+                                                 (_profile.AudioSettings.ApplyPlaybackDevice || _profile.AudioSettings.ApplyCaptureDevice);
 
                 if (OutputDeviceComboBox.SelectedItem is AudioDeviceInfo selectedOutput)
-                {
-                    _profile.AudioSettings.DefaultPlaybackDeviceId = selectedOutput.Id;
-                    _profile.AudioSettings.PlaybackDeviceName = selectedOutput.SystemName;
-                }
-
+                    _profile.AudioSettings.SaveDevice(selectedOutput);
                 if (InputDeviceComboBox.SelectedItem is AudioDeviceInfo selectedInput)
-                {
-                    _profile.AudioSettings.DefaultCaptureDeviceId = selectedInput.Id;
-                    _profile.AudioSettings.CaptureDeviceName = selectedInput.SystemName;
-                }
+                    _profile.AudioSettings.SaveDevice(selectedInput);
+
+                // Mouse
+                _profile.MouseSettings = ReadMouseSettingsFromUi();
 
                 // Scripts
                 string appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
@@ -493,8 +572,7 @@ namespace DisplayProfileManager.UI.Windows
                         IsEnabled = s.IsEnabled
                     })];
 
-                _profile.ScriptSettings.Enabled = (EnableScriptsCheckBox.IsChecked ?? false)
-                    && _profile.ScriptSettings.Scripts.Any(s => s.IsEnabled);
+                _profile.ScriptSettings.Enabled = (EnableScriptsCheckBox.IsChecked ?? false) && _profile.ScriptSettings.Scripts.Any(s => s.IsEnabled);
 
                 bool success = await _profileEditorService.SaveAsync(_profile, !_isEditMode);
                 if (success)
@@ -550,7 +628,11 @@ namespace DisplayProfileManager.UI.Windows
             {
                 if (_profileEditorService.HasProfile(trimmedName))
                 {
-                    MessageBox.Show("A profile with this name already exists. Please choose a different name.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(
+                        "A profile with this name already exists. Please choose a different name.",
+                        "Validation Error",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
                     ProfileNameTextBox.Focus();
                     return false;
                 }
@@ -559,7 +641,11 @@ namespace DisplayProfileManager.UI.Windows
             CheckForHotkeyConflicts();
             if (HotkeyEditor.HasConflict)
             {
-                MessageBox.Show("This hotkey is already configured for another action. Choose a different key combination.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(
+                    "This hotkey is already configured for another action. Choose a different key combination.",
+                    "Validation Error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
                 HotkeyEditor.Focus();
                 return false;
             }
@@ -617,7 +703,6 @@ namespace DisplayProfileManager.UI.Windows
                 Left = (origin.X / scale) + (Owner.ActualWidth - Width) / 2;
                 Top = (origin.Y / scale) + (Owner.ActualHeight - Height) / 2;
             }
-
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
@@ -687,9 +772,7 @@ namespace DisplayProfileManager.UI.Windows
                 BuiltinIconsPanel.Children.Add(btn);
             }
 
-            NoBuiltinIconsTextBlock.Visibility = BuiltinIconsPanel.Children.Count == 0
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            NoBuiltinIconsTextBlock.Visibility = BuiltinIconsPanel.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void SyncIconSelection()
@@ -745,10 +828,7 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
-        private void UpdateClearIconButtonState()
-        {
-            ClearIconButton.IsEnabled = !string.IsNullOrWhiteSpace(_pendingIconFilename);
-        }
+        private void UpdateClearIconButtonState() => ClearIconButton.IsEnabled = !string.IsNullOrWhiteSpace(_pendingIconFilename);
 
         private void ClearIconButton_Click(object sender, RoutedEventArgs e)
         {
@@ -757,70 +837,72 @@ namespace DisplayProfileManager.UI.Windows
             SyncIconSelection();
         }
 
-        private static void SyncDeviceList(ObservableCollection<AudioDeviceInfo> target, IEnumerable<AudioDeviceInfo> source)
+        internal static void RefreshDeviceSelector(
+            ComboBox selector,
+            ObservableCollection<AudioDeviceInfo> devices,
+            AudioDeviceList active,
+            AudioDeviceInfo remembered,
+            AudioDeviceInfo windowsDefault)
         {
-            var incoming = source.ToList();
-
-            for (int i = target.Count - 1; i >= 0; i--)
+            var match = remembered == null ? null : AudioDeviceMatcher.Resolve(remembered, active).Device;
+            var entries = active.Devices.Select(device =>
             {
-                if (!incoming.Any(d => d.Id == target[i].Id))
-                    target.RemoveAt(i);
-            }
+                // A failed read must not erase known details
+                var known = remembered != null && SameId(remembered, device.Id) ? remembered : devices.FirstOrDefault(d => SameId(d, device.Id));
+                string knownName = string.IsNullOrEmpty(known?.SystemName) ? device.Name : known.SystemName;
+                return CreateDeviceEntry(
+                    device,
+                    device.SystemName ?? knownName,
+                    device.HardwareId ?? known?.HardwareId,
+                    device.ContainerId ?? known?.ContainerId,
+                    true);
+            }).ToList();
 
-            for (int i = 0; i < incoming.Count; i++)
+            if (remembered != null && match == null)
+                entries.Add(CreateDeviceEntry(remembered, remembered.SystemName, remembered.HardwareId, remembered.ContainerId, false));
+
+            string selectedId = remembered == null ? windowsDefault?.Id : match?.Id ?? remembered.Id;
+
+            for (int i = 0; i < entries.Count; i++)
             {
-                var existing = target.FirstOrDefault(d => d.Id == incoming[i].Id);
-
+                var existing = devices.Skip(i).FirstOrDefault(d => SameId(d, entries[i].Id));
                 if (existing == null)
                 {
-                    target.Insert(Math.Min(i, target.Count), incoming[i]);
+                    devices.Insert(i, entries[i]);
                     continue;
                 }
 
-                existing.Name = incoming[i].Name;
-                existing.SystemName = incoming[i].SystemName;
-                existing.IsActive = incoming[i].IsActive;
-                existing.IsAvailable = incoming[i].IsAvailable;
-                existing.Type = incoming[i].Type;
-
-                int current = target.IndexOf(existing);
+                int current = devices.IndexOf(existing);
                 if (current != i)
-                    target.Move(current, i);
+                    devices.Move(current, i);
+                if (existing.SystemName != entries[i].SystemName ||
+                    existing.HardwareId != entries[i].HardwareId ||
+                    existing.ContainerId != entries[i].ContainerId ||
+                    existing.IsAvailable != entries[i].IsAvailable)
+                    devices[i] = entries[i];
             }
+
+            while (devices.Count > entries.Count)
+                devices.RemoveAt(devices.Count - 1);
+
+            selector.SelectedItem = devices.FirstOrDefault(d => SameId(d, selectedId)) ?? devices.FirstOrDefault();
         }
 
-        private static void PreserveUnavailableDevice(ObservableCollection<AudioDeviceInfo> target, AudioDeviceInfo device)
+        private static bool SameId(AudioDeviceInfo device, string id) => string.Equals(device.Id, id, StringComparison.OrdinalIgnoreCase);
+
+        private static AudioDeviceInfo CreateDeviceEntry(AudioDeviceInfo device, string name, string hardwareId, string containerId, bool isAvailable)
         {
-            if (device == null || device.IsAvailable || string.IsNullOrEmpty(device.Id)) return;
-            if (target.Any(d => d.Id == device.Id)) return;
-
-            target.Add(device);
-        }
-
-        private static AudioDeviceInfo EnsureUnavailableDevice(ObservableCollection<AudioDeviceInfo> target, string deviceId, string deviceName, DeviceType type)
-        {
-            if (string.IsNullOrEmpty(deviceId))
+            return new()
             {
-                return null;
-            }
-
-            var existing = target.FirstOrDefault(d => d.Id == deviceId);
-            if (existing != null)
-            {
-                return existing;
-            }
-
-            var unavailable = new AudioDeviceInfo
-            {
-                Id = deviceId,
-                Name = deviceName,
-                SystemName = deviceName,
-                IsActive = false,
-                IsAvailable = false,
-                Type = type
+                Id = device.Id,
+                Name = name,
+                SystemName = name,
+                HardwareId = hardwareId,
+                ContainerId = containerId,
+                IsActive = isAvailable,
+                IsAvailable = isAvailable,
+                Type = device.Type
             };
-            target.Add(unavailable);
-            return unavailable;
         }
 
         private async Task LoadAudioDevices()
@@ -828,96 +910,35 @@ namespace DisplayProfileManager.UI.Windows
             _audioLoadCts?.Cancel();
             _audioLoadCts = new CancellationTokenSource();
             var token = _audioLoadCts.Token;
-            bool initializeFromProfile = !_audioDevicesLoaded;
 
             try
             {
+                var (playback, capture, defaultPlayback, defaultCapture) = await Task.Run(() => (
+                    _profileEditorService.GetAudioDevices(DeviceType.Playback),
+                    _profileEditorService.GetAudioDevices(DeviceType.Capture),
+                    _profileEditorService.GetDefaultAudioDevice(DeviceType.Playback),
+                    _profileEditorService.GetDefaultAudioDevice(DeviceType.Capture)), token);
+                token.ThrowIfCancellationRequested();
+
+                // No awaits from here on, so a newer choice or load cannot be overwritten
+                bool useSaved = _isEditMode && !_audioDevicesLoaded;
+                var rememberedPlayback = useSaved
+                    ? _profile.AudioSettings?.GetSavedDevice(DeviceType.Playback)
+                    : OutputDeviceComboBox.SelectedItem as AudioDeviceInfo;
+                var rememberedCapture = useSaved
+                    ? _profile.AudioSettings?.GetSavedDevice(DeviceType.Capture)
+                    : InputDeviceComboBox.SelectedItem as AudioDeviceInfo;
+
                 _suppressAudioSelection = true;
-
-                var playbackDevices = await Task.Run(() => _profileEditorService.GetPlaybackDevices(), token);
-                token.ThrowIfCancellationRequested();
-
-                var captureDevices = await Task.Run(() => _profileEditorService.GetCaptureDevices(), token);
-                token.ThrowIfCancellationRequested();
-
-                string currentPlaybackId = (OutputDeviceComboBox.SelectedItem as AudioDeviceInfo)?.Id;
-                string currentCaptureId = (InputDeviceComboBox.SelectedItem as AudioDeviceInfo)?.Id;
-                var currentPlayback = OutputDeviceComboBox.SelectedItem as AudioDeviceInfo;
-                var currentCapture = InputDeviceComboBox.SelectedItem as AudioDeviceInfo;
-
-                SyncDeviceList(_playbackDevices, playbackDevices);
-                SyncDeviceList(_captureDevices, captureDevices);
-                PreserveUnavailableDevice(_playbackDevices, currentPlayback);
-                PreserveUnavailableDevice(_captureDevices, currentCapture);
-                _audioDevicesLoaded = true;
-
-                if (initializeFromProfile)
+                try
                 {
-                    if (_isEditMode && _profile.AudioSettings != null)
-                    {
-                        ApplyOutputDeviceCheckBox.IsChecked = _profile.AudioSettings.ApplyPlaybackDevice;
-                        ApplyInputDeviceCheckBox.IsChecked = _profile.AudioSettings.ApplyCaptureDevice;
-                        OutputDeviceComboBox.Opacity = _profile.AudioSettings.ApplyPlaybackDevice ? 1.0 : UiOpacity.Inactive;
-                        InputDeviceComboBox.Opacity = _profile.AudioSettings.ApplyCaptureDevice ? 1.0 : UiOpacity.Inactive;
-
-                        if (!string.IsNullOrEmpty(_profile.AudioSettings.DefaultPlaybackDeviceId))
-                        {
-                            var savedPlayback = _playbackDevices.FirstOrDefault(d => d.Id == _profile.AudioSettings.DefaultPlaybackDeviceId);
-                            if (savedPlayback != null)
-                                OutputDeviceComboBox.SelectedItem = savedPlayback;
-                            else
-                            {
-                                var unavailablePlayback = EnsureUnavailableDevice(
-                                    _playbackDevices,
-                                    _profile.AudioSettings.DefaultPlaybackDeviceId,
-                                    _profile.AudioSettings.PlaybackDeviceName,
-                                    DeviceType.Playback);
-                                OutputDeviceComboBox.SelectedItem = unavailablePlayback;
-                            }
-                        }
-                        else
-                            await SelectDefaultPlaybackDeviceAsync();
-
-                        if (!string.IsNullOrEmpty(_profile.AudioSettings.DefaultCaptureDeviceId))
-                        {
-                            var savedCapture = _captureDevices.FirstOrDefault(d => d.Id == _profile.AudioSettings.DefaultCaptureDeviceId);
-                            if (savedCapture != null)
-                                InputDeviceComboBox.SelectedItem = savedCapture;
-                            else
-                            {
-                                var unavailableCapture = EnsureUnavailableDevice(_captureDevices,
-                                    _profile.AudioSettings.DefaultCaptureDeviceId,
-                                    _profile.AudioSettings.CaptureDeviceName,
-                                    DeviceType.Capture);
-                                InputDeviceComboBox.SelectedItem = unavailableCapture;
-                            }
-                        }
-                        else
-                            await SelectDefaultCaptureDeviceAsync();
-                    }
-                    else
-                    {
-                        await SelectDefaultPlaybackDeviceAsync();
-                        await SelectDefaultCaptureDeviceAsync();
-                    }
+                    RefreshDeviceSelector(OutputDeviceComboBox, _playbackDevices, playback, rememberedPlayback, defaultPlayback);
+                    RefreshDeviceSelector(InputDeviceComboBox, _captureDevices, capture, rememberedCapture, defaultCapture);
+                    _audioDevicesLoaded = true;
                 }
-                else
+                finally
                 {
-                    currentPlayback = !string.IsNullOrEmpty(currentPlaybackId)
-                        ? _playbackDevices.FirstOrDefault(d => d.Id == currentPlaybackId)
-                        : currentPlayback;
-                    if (currentPlayback != null)
-                        OutputDeviceComboBox.SelectedItem = currentPlayback;
-                    else
-                        await SelectDefaultPlaybackDeviceAsync();
-
-                    currentCapture = !string.IsNullOrEmpty(currentCaptureId)
-                        ? _captureDevices.FirstOrDefault(d => d.Id == currentCaptureId)
-                        : currentCapture;
-                    if (currentCapture != null)
-                        InputDeviceComboBox.SelectedItem = currentCapture;
-                    else
-                        await SelectDefaultCaptureDeviceAsync();
+                    _suppressAudioSelection = false;
                 }
             }
             catch (OperationCanceledException)
@@ -927,43 +948,10 @@ namespace DisplayProfileManager.UI.Windows
             catch (Exception ex)
             {
                 _logger.Error(ex, "Error loading audio devices");
-                StatusTextBlock.Text = "Could not load audio devices";
+                StatusTextBlock.Text = "Failed to load audio devices";
             }
-            finally
-            {
-                _suppressAudioSelection = false;
-                UpdateAudioUiState();
-            }
-        }
 
-        private async Task SelectDefaultPlaybackDeviceAsync()
-        {
-            var defaultPlayback = await Task.Run(() => _profileEditorService.GetDefaultPlaybackDevice());
-            if (defaultPlayback != null)
-            {
-                var deviceInList = _playbackDevices.FirstOrDefault(d => d.Id == defaultPlayback.Id);
-                if (deviceInList != null)
-                    OutputDeviceComboBox.SelectedItem = deviceInList;
-                else if (_playbackDevices.Count > 0)
-                    OutputDeviceComboBox.SelectedIndex = 0;
-            }
-            else if (_playbackDevices.Count > 0)
-                OutputDeviceComboBox.SelectedIndex = 0;
-        }
-
-        private async Task SelectDefaultCaptureDeviceAsync()
-        {
-            var defaultCapture = await Task.Run(() => _profileEditorService.GetDefaultCaptureDevice());
-            if (defaultCapture != null)
-            {
-                var deviceInList = _captureDevices.FirstOrDefault(d => d.Id == defaultCapture.Id);
-                if (deviceInList != null)
-                    InputDeviceComboBox.SelectedItem = deviceInList;
-                else if (_captureDevices.Count > 0)
-                    InputDeviceComboBox.SelectedIndex = 0;
-            }
-            else if (_captureDevices.Count > 0)
-                InputDeviceComboBox.SelectedIndex = 0;
+            UpdateAudioUiState();
         }
 
         private async void AudioDeviceComboBox_DropDownOpened(object sender, EventArgs e)
@@ -1016,7 +1004,9 @@ namespace DisplayProfileManager.UI.Windows
 
                 WallpaperColorSwatch.Background = backgroundBrush;
 
-                WallpaperFitmentComboBox.ItemsSource = WallpaperModeFormatter.AllPositions.Select(p => new FitmentOption(char.ToUpper(p[0]) + p[1..], backgroundBrush)).ToList();
+                WallpaperFitmentComboBox.ItemsSource = WallpaperModeFormatter.AllPositions
+                    .Select(p => new FitmentOption(char.ToUpper(p[0]) + p[1..], backgroundBrush))
+                    .ToList();
 
                 var intervals = _slideshowIntervals.ToList();
                 var captured = snapshot?.SlideshowConfig?.IntervalSeconds ?? 1800;
@@ -1052,8 +1042,7 @@ namespace DisplayProfileManager.UI.Windows
             if (snapshot != null && snapshot.Mode == WallpaperMode.Solid)
             {
                 var argb = snapshot.SolidColorArgb;
-                WallpaperPreviewSolid.Background = new SolidColorBrush(
-                    Color.FromRgb((byte)argb, (byte)(argb >> 8), (byte)(argb >> 16)));
+                WallpaperPreviewSolid.Background = new SolidColorBrush(Color.FromRgb((byte)argb, (byte)(argb >> 8), (byte)(argb >> 16)));
                 WallpaperPreviewSolid.Visibility = Visibility.Visible;
                 WallpaperPreviewEmptyText.Visibility = Visibility.Collapsed;
                 return;
@@ -1122,10 +1111,10 @@ namespace DisplayProfileManager.UI.Windows
         internal static (bool HasFitment, bool HasColor, bool HasSlideshow) GetWallpaperOptionApplicability(WallpaperMode? mode)
         {
             bool hasSlideshow = mode == WallpaperMode.Slideshow;
-            return (
-                HasFitment: mode == WallpaperMode.Picture || hasSlideshow,
-                HasColor: mode == WallpaperMode.Solid || mode == WallpaperMode.Picture || hasSlideshow,
-                HasSlideshow: hasSlideshow);
+            return (HasFitment: mode == WallpaperMode.Picture ||
+                                hasSlideshow, HasColor: mode == WallpaperMode.Solid ||
+                                                        mode == WallpaperMode.Picture ||
+                                                        hasSlideshow, HasSlideshow: hasSlideshow);
         }
 
         private void UpdateWallpaperOptionsEnabled()
@@ -1262,7 +1251,7 @@ namespace DisplayProfileManager.UI.Windows
 
             if (OutputDeviceComboBox.SelectedItem is AudioDeviceInfo device)
                 if (!string.IsNullOrEmpty(device.Id))
-                    StatusTextBlock.Text = $"Output device: {device.SystemName}";
+                    StatusTextBlock.Text = $"Output device: {device.DisplayName}";
         }
 
         private void InputDeviceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1271,14 +1260,15 @@ namespace DisplayProfileManager.UI.Windows
 
             if (InputDeviceComboBox.SelectedItem is AudioDeviceInfo device)
                 if (!string.IsNullOrEmpty(device.Id))
-                    StatusTextBlock.Text = $"Input device: {device.SystemName}";
+                    StatusTextBlock.Text = $"Input device: {device.DisplayName}";
         }
 
         private void ApplyOutputDeviceCheckBox_Checked(object sender, RoutedEventArgs e)
         {
+            if (_suppressAudioSelection) return;
+
             StatusTextBlock.Text = "Output device enabled";
-            if (!_suppressAudioSelection)
-                EnableAudioSectionForFirstDevice();
+            EnableAudioSectionForFirstDevice();
         }
 
         private void ApplyOutputDeviceCheckBox_Unchecked(object sender, RoutedEventArgs e)
@@ -1289,9 +1279,10 @@ namespace DisplayProfileManager.UI.Windows
 
         private void ApplyInputDeviceCheckBox_Checked(object sender, RoutedEventArgs e)
         {
+            if (_suppressAudioSelection) return;
+
             StatusTextBlock.Text = "Input device enabled";
-            if (!_suppressAudioSelection)
-                EnableAudioSectionForFirstDevice();
+            EnableAudioSectionForFirstDevice();
         }
 
         private void ApplyInputDeviceCheckBox_Unchecked(object sender, RoutedEventArgs e)
@@ -1328,19 +1319,479 @@ namespace DisplayProfileManager.UI.Windows
 
             EnableAudioCheckBox.IsEnabled = !noDevices;
 
-            EnableAudioCheckBox.Opacity = noDevices || !(outputOn || inputOn)
-                ? UiOpacity.Blocked
-                : (sectionOn ? 1.0 : UiOpacity.Inactive);
+            EnableAudioCheckBox.Opacity = noDevices || !(outputOn || inputOn) ? UiOpacity.Blocked : (sectionOn ? 1.0 : UiOpacity.Inactive);
 
             ApplyOutputDeviceCheckBox.Opacity = noDevices ? UiOpacity.Blocked : (sectionOn ? 1.0 : UiOpacity.Inactive);
             ApplyInputDeviceCheckBox.Opacity = noDevices ? UiOpacity.Blocked : (sectionOn ? 1.0 : UiOpacity.Inactive);
 
-            OutputDeviceComboBox.Opacity = outputUnavailable || noDevices || !outputOn
-                ? UiOpacity.Blocked
-                : (sectionOn ? 1.0 : UiOpacity.Inactive);
-            InputDeviceComboBox.Opacity = inputUnavailable || noDevices || !inputOn
-                ? UiOpacity.Blocked
-                : (sectionOn ? 1.0 : UiOpacity.Inactive);
+            OutputDeviceComboBox.Opacity = outputUnavailable || noDevices || !outputOn ? UiOpacity.Blocked : (sectionOn ? 1.0 : UiOpacity.Inactive);
+            InputDeviceComboBox.Opacity = inputUnavailable || noDevices || !inputOn ? UiOpacity.Blocked : (sectionOn ? 1.0 : UiOpacity.Inactive);
+        }
+
+        private void InitializeDeviceSettings()
+        {
+            if (!_isEditMode)
+            {
+                try
+                {
+                    _profile.MouseSettings = _profileEditorService.CaptureCurrentMouseSettings();
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, "Could not read current mouse settings");
+                    _profile.MouseSettings = new MouseSetting();
+                }
+            }
+
+            _profile.MouseSettings ??= new MouseSetting();
+
+            _suppressDeviceSettingEvents = true;
+            try
+            {
+                LoadMouseSettingsIntoUi(_profile.MouseSettings);
+                EnableMouseCheckBox.IsChecked = _profile.MouseSettings.Enabled;
+            }
+            finally
+            {
+                _suppressDeviceSettingEvents = false;
+            }
+
+            UpdateMouseUiState();
+        }
+
+        private void LoadMouseSettingsIntoUi(MouseSetting settings)
+        {
+            ApplySwapButtonsCheckBox.IsChecked = settings.ApplySwapButtons;
+            SelectSegment(PrimaryButtonSelector, settings.SwapButtons.ToString());
+            ApplyDoubleClickTimeCheckBox.IsChecked = settings.ApplyDoubleClickTime;
+            DoubleClickTimeSlider.Value = MouseSetting.ClampDoubleClickTime(settings.DoubleClickTime);
+            ApplyPointerSpeedCheckBox.IsChecked = settings.ApplyPointerSpeed;
+            PointerSpeedSlider.Value = settings.ClampedPointerSpeed();
+            ApplyPointerPrecisionCheckBox.IsChecked = settings.ApplyPointerPrecision;
+            SelectSegment(PointerPrecisionSelector, settings.EnhancePointerPrecision.ToString());
+            ApplyMouseTrailsCheckBox.IsChecked = settings.ApplyMouseTrails;
+            SelectMouseTrails(MouseSetting.NormalizeMouseTrails(settings.MouseTrails));
+            ApplyVerticalScrollCheckBox.IsChecked = settings.ApplyVerticalScroll;
+            VerticalScrollSlider.Value = settings.ClampedVerticalScroll();
+            ApplyHorizontalScrollCheckBox.IsChecked = settings.ApplyHorizontalScroll;
+            HorizontalScrollSlider.Value = settings.ClampedHorizontalScroll();
+
+            foreach (var (slider, box, _) in MouseValueControls())
+                ShowSliderValue(slider, box);
+        }
+
+        private void SelectMouseTrails(int length)
+        {
+            var segments = ((Panel)MouseTrailsSelector.Child).Children;
+            foreach (var extra in Segments(MouseTrailsSelector).Where(segment => segment.Name == "ExtraMouseTrailsSegment").ToList())
+                segments.Remove(extra);
+
+            string tag = length.ToString();
+            if (!Segments(MouseTrailsSelector).Any(segment => segment.Tag as string == tag))
+            {
+                var first = Segments(MouseTrailsSelector).First();
+                var extra = new RadioButton
+                {
+                    Name = "ExtraMouseTrailsSegment",
+                    Content = tag,
+                    Tag = tag,
+                    GroupName = first.GroupName,
+                    Padding = first.Padding,
+                    Style = first.Style
+                };
+                AutomationProperties.SetName(extra, $"Mouse Trails: {tag}");
+                extra.Checked += MouseOptionSegment_Checked;
+                segments.Add(extra);
+            }
+
+            SelectSegment(MouseTrailsSelector, tag);
+        }
+
+        private MouseSetting ReadMouseSettingsFromUi()
+        {
+            var settings = _profile.MouseSettings?.Clone() ?? new MouseSetting();
+
+            foreach (var (slider, box, _) in MouseValueControls())
+                CommitMouseNumber(slider, box);
+
+            settings.ApplySwapButtons = ApplySwapButtonsCheckBox.IsChecked == true;
+            if (GetSelectedSegment(PrimaryButtonSelector) is string swap)
+                settings.SwapButtons = bool.Parse(swap);
+
+            settings.ApplyDoubleClickTime = ApplyDoubleClickTimeCheckBox.IsChecked == true;
+            settings.DoubleClickTime = SliderInt(DoubleClickTimeSlider);
+
+            settings.ApplyPointerSpeed = ApplyPointerSpeedCheckBox.IsChecked == true;
+            settings.PointerSpeed = SliderInt(PointerSpeedSlider);
+
+            settings.ApplyPointerPrecision = ApplyPointerPrecisionCheckBox.IsChecked == true;
+            if (GetSelectedSegment(PointerPrecisionSelector) is string precision)
+                settings.EnhancePointerPrecision = bool.Parse(precision);
+
+            settings.ApplyMouseTrails = ApplyMouseTrailsCheckBox.IsChecked == true;
+            if (GetSelectedSegment(MouseTrailsSelector) is string trails)
+                settings.MouseTrails = int.Parse(trails);
+
+            settings.ApplyVerticalScroll = ApplyVerticalScrollCheckBox.IsChecked == true;
+            settings.VerticalScrollLines = SliderInt(VerticalScrollSlider);
+
+            settings.ApplyHorizontalScroll = ApplyHorizontalScrollCheckBox.IsChecked == true;
+            settings.HorizontalScrollChars = SliderInt(HorizontalScrollSlider);
+
+            settings.Enabled = EnableMouseCheckBox.IsChecked == true && settings.AppliesAny();
+            return settings;
+        }
+
+        private static IEnumerable<RadioButton> Segments(Border selector) => ((Panel)selector.Child).Children.OfType<RadioButton>();
+
+        internal static string GetSelectedSegment(Border selector) => Segments(selector).FirstOrDefault(segment => segment.IsChecked == true)?.Tag as string;
+
+        internal static void SelectSegment(Border selector, string tag)
+        {
+            foreach (var segment in Segments(selector))
+                segment.IsChecked = string.Equals(segment.Tag as string, tag, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void EnableMouseCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_suppressDeviceSettingEvents)
+                StatusTextBlock.Text = EnableMouseCheckBox.IsChecked == true ? "Mouse settings enabled" : "Mouse settings disabled";
+
+            UpdateMouseUiState();
+        }
+
+        private void MouseOptionCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_suppressDeviceSettingEvents && sender is CheckBox { IsChecked: true } && EnableMouseCheckBox.IsChecked != true)
+                EnableMouseCheckBox.IsChecked = true;
+
+            UpdateMouseUiState();
+        }
+
+        private void MouseOptionSegment_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_suppressDeviceSettingEvents) return;
+
+            if (PointerPrecisionSelector.IsAncestorOf((DependencyObject)sender))
+                ApplyPointerPrecisionCheckBox.IsChecked = true;
+            else if (PrimaryButtonSelector.IsAncestorOf((DependencyObject)sender))
+                ApplySwapButtonsCheckBox.IsChecked = true;
+            else
+                ApplyMouseTrailsCheckBox.IsChecked = true;
+        }
+
+        internal static int SliderInt(Slider slider) => (int)Math.Round(slider.Value, MidpointRounding.AwayFromZero);
+
+        private (Slider Slider, TextBox Box, CheckBox Apply)[] MouseValueControls()
+        {
+            return
+            [
+                (PointerSpeedSlider, PointerSpeedTextBox, ApplyPointerSpeedCheckBox),
+                (VerticalScrollSlider, VerticalScrollTextBox, ApplyVerticalScrollCheckBox),
+                (HorizontalScrollSlider, HorizontalScrollTextBox, ApplyHorizontalScrollCheckBox),
+                (DoubleClickTimeSlider, DoubleClickTimeTextBox, ApplyDoubleClickTimeCheckBox),
+            ];
+        }
+
+        private void ShowSliderValue(Slider slider, TextBox box)
+        {
+            _syncingMouseValue = true;
+            try
+            {
+                box.Text = SliderInt(slider).ToString();
+            }
+            finally
+            {
+                _syncingMouseValue = false;
+            }
+        }
+
+        private void CommitMouseNumber(Slider slider, TextBox box)
+        {
+            slider.Value = CommittedMouseNumber(box.Text, (int)slider.Minimum, (int)slider.Maximum, SliderInt(slider));
+            ShowSliderValue(slider, box);
+        }
+
+        internal static int CommittedMouseNumber(string text, int min, int max, int current)
+        {
+            if (string.IsNullOrEmpty(text) || !IsDigitText(text))
+            {
+                return current;
+            }
+
+            string digits = text.TrimStart('0');
+            if (digits.Length > 9)
+            {
+                return max;
+            }
+            return Math.Clamp(digits.Length == 0 ? 0 : int.Parse(digits, CultureInfo.InvariantCulture), min, max);
+        }
+
+        internal static int? LiveMouseNumber(string text, int min, int max)
+        {
+            if (string.IsNullOrEmpty(text) || !IsDigitText(text) || text.TrimStart('0').Length > 9)
+            {
+                return null;
+            }
+
+            int typed = CommittedMouseNumber(text, int.MinValue, int.MaxValue, -1);
+            return typed >= min && typed <= max ? typed : null;
+        }
+
+        internal static bool IsDigitText(string text) => text.All(char.IsAsciiDigit);
+
+        private void MouseSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsInitialized) return;
+
+            foreach (var (slider, box, apply) in MouseValueControls())
+            {
+                if (slider != sender) continue;
+                if (!_syncingMouseValue) ShowSliderValue(slider, box);
+                if (!_suppressDeviceSettingEvents) apply.IsChecked = true;
+            }
+        }
+
+        private void MouseNumberTextBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_syncingMouseValue || !IsInitialized) return;
+
+            foreach (var (slider, box, apply) in MouseValueControls())
+            {
+                if (box != sender) continue;
+                if (!_suppressDeviceSettingEvents) apply.IsChecked = true;
+                if (LiveMouseNumber(box.Text, (int)slider.Minimum, (int)slider.Maximum) is not int typed) continue;
+
+                _syncingMouseValue = true;
+                try
+                {
+                    slider.Value = typed;
+                }
+                finally
+                {
+                    _syncingMouseValue = false;
+                }
+            }
+        }
+
+        private void MouseNumberTextBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => CommitMouseNumberFor(sender);
+
+        private void MouseNumberTextBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            CommitMouseNumberFor(sender);
+            ((TextBox)sender).SelectAll();
+            e.Handled = true;
+        }
+
+        private void CommitMouseNumberFor(object sender)
+        {
+            foreach (var (slider, box, _) in MouseValueControls())
+            {
+                if (box == sender) CommitMouseNumber(slider, box);
+            }
+        }
+
+        private void NumberTextBox_PreviewTextInput(object sender, TextCompositionEventArgs e) => e.Handled = !IsDigitText(e.Text);
+
+        private void NumberTextBox_Pasting(object sender, DataObjectPastingEventArgs e)
+        {
+            if (e.DataObject.GetData(DataFormats.UnicodeText) is not string text || !IsDigitText(text)) e.CancelCommand();
+        }
+
+        internal static (MouseSetting Updated, string StatusMessage) MergeCapturedMouseSettings(MouseSetting stored, MouseCaptureResult captured)
+        {
+            var loaded = stored?.Clone() ?? new MouseSetting();
+            if (captured == null)
+            {
+                return (loaded, "Failed to load current mouse settings");
+            }
+
+            if (captured.SwapButtons.HasValue)
+                loaded.SwapButtons = captured.SwapButtons.Value;
+            if (captured.DoubleClickTime.HasValue)
+                loaded.DoubleClickTime = captured.DoubleClickTime.Value;
+            if (captured.PointerSpeed.HasValue)
+                loaded.PointerSpeed = captured.PointerSpeed.Value;
+            if (captured.EnhancePointerPrecision.HasValue)
+                loaded.EnhancePointerPrecision = captured.EnhancePointerPrecision.Value;
+            if (captured.MouseTrails.HasValue)
+                loaded.MouseTrails = captured.MouseTrails.Value;
+            if (captured.VerticalScrollLines.HasValue)
+                loaded.VerticalScrollLines = captured.VerticalScrollLines.Value;
+            if (captured.HorizontalScrollChars.HasValue)
+                loaded.HorizontalScrollChars = captured.HorizontalScrollChars.Value;
+
+            string status = captured.IsComplete
+                ? "Loaded current mouse settings"
+                : $"Loaded mouse settings (kept existing for unavailable or unsupported: {string.Join(", ", captured.UnavailableOrUnsupportedFields)})";
+            return (loaded, status);
+        }
+
+        private void LoadMouseButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var captured = _profileEditorService.CaptureCurrentMouseSettingsDetailed();
+                var (loaded, statusMessage) = MergeCapturedMouseSettings(ReadMouseSettingsFromUi(), captured);
+
+                _suppressDeviceSettingEvents = true;
+                LoadMouseSettingsIntoUi(loaded);
+                _suppressDeviceSettingEvents = false;
+
+                StatusTextBlock.Text = statusMessage;
+            }
+            catch (Exception ex)
+            {
+                _suppressDeviceSettingEvents = false;
+                _logger.Error(ex, "Error loading current mouse settings");
+                StatusTextBlock.Text = "Failed to load current mouse settings";
+            }
+
+            UpdateMouseUiState();
+        }
+
+        private void UpdateMouseUiState()
+        {
+            bool sectionOn = EnableMouseCheckBox.IsChecked == true;
+            bool anyOn = ApplySwapButtonsCheckBox.IsChecked == true || ApplyDoubleClickTimeCheckBox.IsChecked == true ||
+                         ApplyPointerSpeedCheckBox.IsChecked == true || ApplyPointerPrecisionCheckBox.IsChecked == true ||
+                         ApplyMouseTrailsCheckBox.IsChecked == true ||
+                         ApplyVerticalScrollCheckBox.IsChecked == true || ApplyHorizontalScrollCheckBox.IsChecked == true;
+
+            EnableMouseCheckBox.Opacity = !anyOn ? UiOpacity.Blocked : (sectionOn ? 1.0 : UiOpacity.Inactive);
+
+            foreach (var (check, control) in new (CheckBox, FrameworkElement)[]
+            {
+                (ApplySwapButtonsCheckBox, PrimaryButtonSelector),
+                (ApplyDoubleClickTimeCheckBox, DoubleClickTimePanel),
+                (ApplyPointerSpeedCheckBox, PointerSpeedPanel),
+                (ApplyPointerPrecisionCheckBox, PointerPrecisionSelector),
+                (ApplyMouseTrailsCheckBox, MouseTrailsSelector),
+                (ApplyVerticalScrollCheckBox, VerticalScrollPanel),
+                (ApplyHorizontalScrollCheckBox, HorizontalScrollPanel)
+            })
+            {
+                check.Opacity = sectionOn ? 1.0 : UiOpacity.Inactive;
+                control.Opacity = check.IsChecked != true ? UiOpacity.Blocked : (sectionOn ? 1.0 : UiOpacity.Inactive);
+            }
+        }
+
+        private void InitializeVrrSettings()
+        {
+            _profile.VrrSettings ??= new VrrSetting();
+            _vrrStoredEnabled = _profile.VrrSettings.Enabled;
+
+            _suppressVrrEvents = true;
+            try
+            {
+                SelectVrrMode(_profile.VrrSettings.Enabled ? _profile.VrrSettings.Mode : null);
+            }
+            finally
+            {
+                _suppressVrrEvents = false;
+            }
+
+            NvidiaGsyncPanel.Visibility = _vrrStoredEnabled ? Visibility.Visible : Visibility.Collapsed;
+            _ = RefreshVrrCapabilityAsync();
+            _ = RefreshFreeSyncCapabilityAsync();
+        }
+
+        internal static string FormatVrrStatusNote(VrrCapability capability, bool modelAvailable)
+        {
+            if (modelAvailable && !capability.HasNvidia)
+            {
+                return $"{VrrSetting.NvidiaScopeNote} Global G-SYNC mode is unavailable, but per-model G-SYNC is available.";
+            }
+
+            return VrrSetting.FormatNvidiaScopeNote(capability);
+        }
+
+        private async Task RefreshVrrCapabilityAsync()
+        {
+            int refreshId = ++_vrrCapabilityRefreshId;
+            SetVrrModeHelp(VrrSetting.NvidiaScopeNote);
+            var capability = VrrCapability.Unavailable;
+            try
+            {
+                capability = await Task.Run(_profileEditorService.GetVrrCapability);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Variable refresh rate capability check failed");
+            }
+
+            if (_closed || refreshId != _vrrCapabilityRefreshId) return;
+
+            bool modelAvailable = capability.HasNvidia;
+            if (!modelAvailable)
+            {
+                try
+                {
+                    modelAvailable = await Task.Run(() => _profileEditorService.IsVrrModelAvailable(capability));
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, "Per-model variable refresh rate capability check failed");
+                }
+            }
+
+            if (_closed || refreshId != _vrrCapabilityRefreshId) return;
+
+            _hasNvidiaVrr = modelAvailable;
+            foreach (var control in _displayControls)
+                control.SetVrrModelAvailability(_hasNvidiaVrr);
+
+            bool showGlobal = capability.HasNvidia || _vrrStoredEnabled || GetSelectedVrrMode().HasValue;
+            NvidiaGsyncPanel.Visibility = showGlobal ? Visibility.Visible : Visibility.Collapsed;
+            SetVrrModeHelp(FormatVrrStatusNote(capability, modelAvailable));
+        }
+
+        private async Task RefreshFreeSyncCapabilityAsync()
+        {
+            if (_closed) return;
+            int refreshId = ++_freeSyncCapabilityRefreshId;
+            var members = _displayControls.SelectMany(c => c.CloneGroupMembers).ToArray();
+            IReadOnlyCollection<DisplaySetting> freeSyncSupported = [];
+            try
+            {
+                freeSyncSupported = await Task.Run(() => _profileEditorService.GetFreeSyncStates(members).Keys.ToArray());
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "FreeSync capability probe failed");
+            }
+
+            if (_closed || refreshId != _freeSyncCapabilityRefreshId) return;
+
+            _freeSyncSupported = freeSyncSupported;
+            foreach (var control in _displayControls)
+                control.SetFreeSyncAvailability(_freeSyncSupported);
+        }
+
+        private void SelectVrrMode(VrrMode? mode)
+        {
+            bool previous = _suppressVrrEvents;
+            _suppressVrrEvents = true;
+            SelectSegment(VrrModeSelector, mode.HasValue ? mode.Value.ToString() : "DontChange");
+            _suppressVrrEvents = previous;
+        }
+
+        private void SetVrrModeHelp(string note)
+        {
+            VrrModeSelector.ToolTip = note;
+            foreach (var segment in Segments(VrrModeSelector))
+                segment.ToolTip = segment.Tag as string == "DontChange" ? $"Leaves the current mode alone. {note}" : note;
+        }
+
+        private VrrMode? GetSelectedVrrMode() => Enum.TryParse(GetSelectedSegment(VrrModeSelector), out VrrMode mode) ? mode : null;
+
+        private void VrrModeSegment_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_suppressVrrEvents) return;
+
+            VrrMode? selected = GetSelectedVrrMode();
+            StatusTextBlock.Text = selected.HasValue ? $"Global G-SYNC: {VrrSetting.GetModeLabel(selected.Value)}" : "Global G-SYNC: Skip";
         }
 
         private async void AddScriptButton_Click(object sender, RoutedEventArgs e)
@@ -1351,10 +1802,12 @@ namespace DisplayProfileManager.UI.Windows
 
             if (!System.IO.Directory.Exists(scriptsPath))
             {
-                try {
+                try
+                {
                     System.IO.Directory.CreateDirectory(scriptsPath);
                 }
-                catch {
+                catch
+                {
                     scriptsPath = profileManagerPath;
                 }
             }
@@ -1404,9 +1857,7 @@ namespace DisplayProfileManager.UI.Windows
                 return;
             }
 
-            var failedNames = batch.Results
-                .Where(result => !result.Success)
-                .Select(result => $"- {System.IO.Path.GetFileName(result.SourcePath)}");
+            var failedNames = batch.Results.Where(result => !result.Success).Select(result => $"- {System.IO.Path.GetFileName(result.SourcePath)}");
             string failedList = string.Join(Environment.NewLine, failedNames);
 
             StatusTextBlock.Text = batch.ImportedCount == 0
@@ -1446,10 +1897,7 @@ namespace DisplayProfileManager.UI.Windows
             StatusTextBlock.Text = $"{TextFormat.Plural(_scriptList.Count, "script")} marked for deletion";
         }
 
-        private void ScriptEnabledCheckBox_Changed(object sender, RoutedEventArgs e)
-        {
-            UpdateScriptControlsState();
-        }
+        private void ScriptEnabledCheckBox_Changed(object sender, RoutedEventArgs e) => UpdateScriptControlsState();
 
         private void EnableScriptsCheckBox_Checked(object sender, RoutedEventArgs e)
         {
@@ -1474,21 +1922,17 @@ namespace DisplayProfileManager.UI.Windows
             ScriptsItemsControl.Opacity = scriptsOn ? 1.0 : UiOpacity.Inactive;
 
             EnableScriptsCheckBox.IsEnabled = anyEnabled;
-            EnableScriptsCheckBox.Opacity = !anyEnabled
-                ? UiOpacity.Blocked
-                : (scriptsOn ? 1.0 : UiOpacity.Inactive);
+            EnableScriptsCheckBox.Opacity = !anyEnabled ? UiOpacity.Blocked : (scriptsOn ? 1.0 : UiOpacity.Inactive);
 
             ClearAllScriptsButton.IsEnabled = anyActive;
             ClearAllScriptsButton.Opacity = anyActive ? 1.0 : UiOpacity.Blocked;
         }
 
-        internal static (bool EnableChecked, bool EnableInteractive, double EnableOpacity, bool ClearEnabled) ResolveHotkeyPresentation(bool hasKey, bool enableChecked)
+        internal static (bool EnableChecked, bool EnableInteractive, double EnableOpacity, bool ClearEnabled) ResolveHotkeyPresentation(
+            bool hasKey,
+            bool enableChecked)
         {
-            return (
-                EnableChecked: hasKey && enableChecked,
-                EnableInteractive: hasKey,
-                EnableOpacity: hasKey ? 1.0 : UiOpacity.Inactive,
-                ClearEnabled: hasKey);
+            return (EnableChecked: hasKey && enableChecked, EnableInteractive: hasKey, EnableOpacity: hasKey ? 1.0 : UiOpacity.Inactive, ClearEnabled: hasKey);
         }
 
         private void UpdateHotkeyControlsState()
@@ -1501,6 +1945,22 @@ namespace DisplayProfileManager.UI.Windows
             EnableHotkeyCheckBox.Opacity = enableOpacity;
             ClearHotkeyButton.IsEnabled = clearEnabled;
 
+            CheckForHotkeyConflicts();
+        }
+
+        private void OnSettingsChanged(object sender, AppSettings settings)
+        {
+            if (Dispatcher.CheckAccess())
+                RefreshHotkeyPolicy();
+            else
+                Dispatcher.BeginInvoke(new Action(RefreshHotkeyPolicy));
+        }
+
+        private void RefreshHotkeyPolicy()
+        {
+            if (_closed) return;
+
+            HotkeyEditor.DataContext = _settingsService.Settings;
             CheckForHotkeyConflicts();
         }
 
@@ -1530,6 +1990,12 @@ namespace DisplayProfileManager.UI.Windows
                 ConflictWarning.Visibility = Visibility.Visible;
                 HotkeyEditor.ConflictingProfile = conflictingProfile.Name;
             }
+            else if (SettingsWindow.IsHotkeyUnavailable(HotkeyEditor.HotkeyConfig, _settingsService.AreLockKeysAsHotkeysAllowed()))
+            {
+                ConflictWarning.Text = "⚠ Unavailable while \"Allow lock keys as hotkeys\" is off";
+                ConflictWarning.Visibility = Visibility.Visible;
+                HotkeyEditor.ConflictingProfile = null;
+            }
             else
             {
                 ConflictWarning.Visibility = Visibility.Collapsed;
@@ -1537,15 +2003,22 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
-        internal static bool HasQuickSwitchHotkeyConflict(HotkeyConfig profileHotkey, HotkeyConfig quickSwitchHotkey) =>
-            HotkeyConflictPolicy.UsesSameChord(profileHotkey, quickSwitchHotkey);
+        internal static bool CanSaveHotkey(HotkeyConfig candidate, HotkeyConfig original, bool allowLockKeys) => !SettingsWindow.IsHotkeyUnavailable(candidate, allowLockKeys) || HotkeyConflictPolicy.UsesSameChord(candidate, original);
 
-        private Profile FindConflictingProfile(HotkeyConfig hotkey) =>
-            _profileEditorService.FindHotkeyConflict(_profile, hotkey);
+        internal static bool HasQuickSwitchHotkeyConflict(HotkeyConfig profileHotkey, HotkeyConfig quickSwitchHotkey) => HotkeyConflictPolicy.UsesSameChord(profileHotkey, quickSwitchHotkey);
+
+        private Profile FindConflictingProfile(HotkeyConfig hotkey) => _profileEditorService.FindHotkeyConflict(_profile, hotkey);
 
         private void ProfileHotkeyEditor_HotkeyChanged(object sender, HotkeyConfig candidate)
         {
             var accepted = HotkeyEditor.HotkeyConfig?.Clone() ?? new HotkeyConfig();
+            if (SettingsWindow.IsHotkeyUnavailable(candidate, _settingsService.AreLockKeysAsHotkeysAllowed()))
+            {
+                HotkeyEditor.RejectPendingHotkey(accepted);
+                RefreshHotkeyPolicy();
+                return;
+            }
+
             var quickSwitchHotkey = _settingsService.GetQuickSwitchHotkey();
             if (HasQuickSwitchHotkeyConflict(candidate, quickSwitchHotkey))
             {
@@ -1572,18 +2045,13 @@ namespace DisplayProfileManager.UI.Windows
             UpdateHotkeyControlsState();
         }
 
-        private void ClearHotkeyButton_PreviewMouseDown(object sender, MouseButtonEventArgs e)
-        {
-            HotkeyEditor.BeginExternalCommit();
-        }
-
         private void EnableHotkeyCheckBox_Checked(object sender, RoutedEventArgs e) => StatusTextBlock.Text = "Global hotkey enabled";
 
         private void EnableHotkeyCheckBox_Unchecked(object sender, RoutedEventArgs e) => StatusTextBlock.Text = "Global hotkey disabled";
 
         private void ClearHotkeyButton_Click(object sender, RoutedEventArgs e)
         {
-            bool capturePending = HotkeyEditor.IsCommitPending;
+            bool capturePending = HotkeyEditor.TakeExternalCommit();
             var empty = new HotkeyConfig();
             HotkeyEditor.HotkeyConfig = empty;
             if (capturePending)
@@ -1595,6 +2063,8 @@ namespace DisplayProfileManager.UI.Windows
 
         protected override void OnClosed(EventArgs e)
         {
+            _closed = true;
+            _settingsService.SettingsChanged -= OnSettingsChanged;
             _audioLoadCts?.Cancel();
             HotkeyEditor.CancelCapture();
             base.OnClosed(e);
@@ -1602,5 +2072,4 @@ namespace DisplayProfileManager.UI.Windows
     }
 
     #endregion
-
 }

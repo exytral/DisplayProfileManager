@@ -12,11 +12,15 @@ using DisplayProfileManager.Common;
 using DisplayProfileManager.Displays;
 using DisplayProfileManager.Displays.Events;
 using DisplayProfileManager.Displays.Models;
+using DisplayProfileManager.Displays.Policy;
+using DisplayProfileManager.Pointer;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Profiles.Policy;
 using DisplayProfileManager.Scripts;
 using DisplayProfileManager.Settings;
 using DisplayProfileManager.UI.Presentation;
+using DisplayProfileManager.Vrr;
+using DisplayProfileManager.Vrr.Models;
 using DisplayProfileManager.Wallpapers;
 using DisplayProfileManager.Wallpapers.Models;
 
@@ -33,6 +37,8 @@ namespace DisplayProfileManager.Profiles
         IDisplayApplyAdapter displayApply,
         IWallpaperService wallpaperService,
         IAudioDeviceService audioService,
+        IMouseSettingsService mouseService,
+        IVrrService vrrService,
         IScriptRunner scriptRunner,
         SettingsService settingsService,
         Func<string, Profile> getProfile,
@@ -49,6 +55,8 @@ namespace DisplayProfileManager.Profiles
         private readonly IDisplayEventEvidenceScopeProvider _displayEventEvidence = displayEventEvidence;
         private readonly IWallpaperService _wallpaperService = wallpaperService ?? throw new ArgumentNullException(nameof(wallpaperService));
         private readonly IAudioDeviceService _audioService = audioService ?? throw new ArgumentNullException(nameof(audioService));
+        private readonly IMouseSettingsService _mouseService = mouseService ?? throw new ArgumentNullException(nameof(mouseService));
+        private readonly IVrrService _vrrService = vrrService ?? throw new ArgumentNullException(nameof(vrrService));
         private readonly IScriptRunner _scriptRunner = scriptRunner ?? throw new ArgumentNullException(nameof(scriptRunner));
         private readonly SettingsService _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         private readonly Func<string, Profile> _getProfile = getProfile ?? throw new ArgumentNullException(nameof(getProfile));
@@ -61,12 +69,21 @@ namespace DisplayProfileManager.Profiles
 
         public event EventHandler<ProfileAppliedEventArgs> ProfileApplied;
 
-        public Task<ProfileApplyResult> ApplyProfileAsync(Profile profile, ApplySource source = ApplySource.Unknown) => _queue.EnqueueAsync(() => ApplyProfileCoreAsync(profile, source));
+        public event EventHandler<ProfileApplyFailedEventArgs> ProfileApplyFailed;
 
-        internal static Task<bool> ApplyWallpaperOffUiAsync(
-            WallpaperSettings settings,
-            Func<WallpaperSettings, bool> apply = null) =>
-            Task.Run(() => (apply ?? WallpaperApply.Apply)(settings));
+        public async Task<ProfileApplyResult> ApplyProfileAsync(Profile profile, ApplySource source = ApplySource.Unknown)
+        {
+            return await _queue.EnqueueAsync(async () =>
+            {
+                var result = await ApplyProfileCoreAsync(profile, source);
+                if (result is { Success: false })
+                    ProfileApplyFailed?.Invoke(this, new ProfileApplyFailedEventArgs(profile, source, result));
+
+                return result;
+            });
+        }
+
+        internal static Task<bool> ApplyWallpaperOffUiAsync(WallpaperSettings settings, Func<WallpaperSettings, bool> apply = null) => Task.Run(() => (apply ?? WallpaperApply.Apply)(settings));
 
         private async Task<ProfileApplyResult> ApplyProfileCoreAsync(Profile profile, ApplySource source)
         {
@@ -85,41 +102,114 @@ namespace DisplayProfileManager.Profiles
                 if (!_rollingBack && _settingsService.ShouldRollbackAfterApplyFailure())
                     preApplySnapshot = _displayApply.GetActiveDisplays();
 
-                // Map Display Configurations
                 ProfileApplyResult result = new() { AudioSuccess = true, DpiChanged = true };
-                var mapWatch = Stopwatch.StartNew();
+
+                // Map Display Configurations
                 var displayConfigs = new List<DisplayConfigInfo>();
                 var displayAddressAuthorizations = new List<DisplayApplyAddressAuthorization>();
-                bool displayAddressResolutionSafe = true;
-                if (profile.DisplaySettings.Count > 0)
+
+                bool ResolveDisplays()
                 {
-                    var activeDisplayConfigs = _displayApply.GetActiveDisplays();
-                    var addressDisplayConfigs = _displayApply.GetDisplayAddresses();
-                    displayAddressResolutionSafe = DisplayApplyPolicy.TryMapDisplaySettingsForApply(
+                    return profile.DisplaySettings.Count == 0 || DisplayApplyPolicy.TryMapDisplaySettingsForApply(
                         profile.DisplaySettings,
-                        activeDisplayConfigs,
-                        addressDisplayConfigs,
+                        _displayApply.GetActiveDisplays(),
+                        _displayApply.GetDisplayAddresses(),
                         out displayConfigs,
                         out displayAddressAuthorizations,
-                        (setting, resolutionStatus) => _logger.Error(
-                            $"Cannot safely resolve current display address for '{setting.ReadableDeviceName}' ({resolutionStatus}); refusing topology mutation."));
+                        (setting, status) => _logger.Error($"Cannot safely resolve current display address for '{setting.ReadableDeviceName}' ({status})"));
                 }
+
+                var mapWatch = Stopwatch.StartNew();
+                bool displayAddressResolutionSafe = ResolveDisplays();
                 mapWatch.Stop();
+
+                result.DisplaysNotConnected = [.. displayAddressAuthorizations
+                    .Where(a => a.Setting.IsEnabled && a.Status == DisplayAddressResolver.CurrentAddressResolutionStatus.Absent)
+                    .Select(a => a.Setting.ReadableDeviceName)];
+                if (result.DisplaysNotConnected.Count > 0)
+                {
+                    _logger.Warn($"Not applying '{profile.Name}' -> not connected: {string.Join(", ", result.DisplaysNotConnected)}; nothing was changed");
+                    result.Success = false;
+                    result.StoppedAtDisplays = true;
+                    return result;
+                }
 
                 // Apply Display Topology
                 var topologyWatch = Stopwatch.StartNew();
-                bool topologyApplied = displayAddressResolutionSafe && _displayApply.ApplyTopology(displayConfigs);
+                bool topologyApplied = displayAddressResolutionSafe && await _displayApply.ApplyTopologyAsync(displayConfigs);
                 if (!displayAddressResolutionSafe)
-                    _logger.Warn($"Topology apply blocked for '{profile.Name}' because one or more display addresses were unsafe to resolve.");
+                    _logger.Warn($"Topology apply blocked for '{profile.Name}' because one or more display addresses were unsafe to resolve");
                 if (ShouldForceApplyFailureAt(ProfileApplyFailureStage.Topology))
                     topologyApplied = false;
                 if (!topologyApplied)
                     _logger.Warn($"Topology apply failed for '{profile.Name}'");
                 topologyWatch.Stop();
 
+                // Apply Variable Refresh Rate Settings
+                bool globalRequested = profile.VrrSettings?.Enabled == true;
+                bool modelRequested = profile.DisplaySettings.Any(s => s?.VrrModelAllow is VrrModelAllow.Allow or VrrModelAllow.Disallow);
+                bool freeSyncRequested = profile.DisplaySettings.Any(s => s?.IsFreeSyncEnabled.HasValue == true);
+                var vrrWatch = new Stopwatch();
+                if (topologyApplied && (globalRequested || modelRequested || freeSyncRequested))
+                {
+                    vrrWatch.Start();
+                    if (globalRequested)
+                    {
+                        try
+                        {
+                            result.VrrSuccess = _vrrService.ApplyVrrSettings(profile.VrrSettings);
+                        }
+                        catch (Exception ex)
+                        {
+                            result.VrrSuccess = false;
+                            _logger.Warn(ex, "Variable refresh rate apply failed");
+                        }
+                    }
+
+                    if (modelRequested)
+                    {
+                        try
+                        {
+                            result.VrrSuccess &= _vrrService.ApplyModelAllows(profile.DisplaySettings);
+                        }
+                        catch (Exception ex)
+                        {
+                            result.VrrSuccess = false;
+                            _logger.Warn(ex, "Per-model variable refresh rate apply failed");
+                        }
+                    }
+
+                    if (freeSyncRequested)
+                    {
+                        try
+                        {
+                            result.VrrSuccess &= _vrrService.ApplyFreeSync(profile.DisplaySettings);
+                        }
+                        catch (Exception ex)
+                        {
+                            result.VrrSuccess = false;
+                            _logger.Warn(ex, "FreeSync apply failed");
+                        }
+                    }
+                    vrrWatch.Stop();
+
+                    mapWatch.Start();
+                    var prior = displayAddressAuthorizations;
+                    displayAddressResolutionSafe = ResolveDisplays();
+                    if (displayAddressResolutionSafe &&
+                        prior
+                            .Zip(displayAddressAuthorizations)
+                            .Any(pair => pair.First.Setting.IsEnabled && pair.First.AuthorizedTarget.HasValue != pair.Second.AuthorizedTarget.HasValue))
+                    {
+                        _logger.Warn("Skipping layout and DPI -> the set of requested displays changed during variable refresh rate apply");
+                        displayAddressResolutionSafe = false;
+                    }
+                    mapWatch.Stop();
+                }
+
                 // Apply Display Configuration
                 var configWatch = Stopwatch.StartNew();
-                if (topologyApplied)
+                if (topologyApplied && displayAddressResolutionSafe)
                 {
                     var displayResult = await _displayApply.ApplyDisplayConfigDetailed(displayConfigs);
                     result.DisplayConfigApplied = displayResult.Success;
@@ -132,13 +222,14 @@ namespace DisplayProfileManager.Profiles
                     result.DisplayConfigApplied = false;
 
                 // Handle Display-Stage Failure
-                if (!result.DisplayConfigApplied && !_rollingBack && _settingsService.ShouldAbortOnApplyFailure())
+                if (!result.DisplayConfigApplied)
                 {
                     _logger.Warn($"Aborting apply of '{profile.Name}' — display configuration failed");
                     result.Success = false;
+                    result.StoppedAtDisplays = true;
 
-                    if (_settingsService.ShouldRollbackAfterApplyFailure())
-                        await RollbackFailedApplyAsync(previousProfileId, preApplySnapshot, profile.Name);
+                    if (!_rollingBack && _settingsService.ShouldRollbackAfterApplyFailure())
+                        result.RollbackSummary = await RollbackFailedApplyAsync(previousProfileId, preApplySnapshot, profile.Name);
 
                     return result;
                 }
@@ -146,8 +237,9 @@ namespace DisplayProfileManager.Profiles
                 // Apply DPI Settings
                 var dpiWatch = Stopwatch.StartNew();
                 var dpiLiveConfigs = _displayApply.GetActiveDisplays();
-                result.DpiChanged = displayAddressResolutionSafe &&
-                    DisplayApplyPolicy.ApplyDpiSettings(displayAddressAuthorizations, dpiLiveConfigs, _displayApply);
+                result.DpiChanged = topologyApplied &&
+                                    displayAddressResolutionSafe &&
+                                    DisplayApplyPolicy.ApplyDpiSettings(displayAddressAuthorizations, dpiLiveConfigs, _displayApply);
                 dpiWatch.Stop();
 
                 // Apply Wallpaper Settings
@@ -169,8 +261,28 @@ namespace DisplayProfileManager.Profiles
                 // Apply Audio Settings
                 var audioWatch = Stopwatch.StartNew();
                 if (profile.AudioSettings?.Enabled == true)
-                    result.AudioSuccess = _audioService.ApplyAudioSettings(profile.AudioSettings);
+                {
+                    var audioOutcome = _audioService.ApplyAudioSettings(profile.AudioSettings);
+                    result.AudioSuccess = audioOutcome.Success;
+                    result.AudioNotConnected = audioOutcome.NotConnected;
+                }
                 audioWatch.Stop();
+
+                // Apply Mouse Settings
+                var mouseWatch = Stopwatch.StartNew();
+                if (profile.MouseSettings?.Enabled == true)
+                {
+                    try
+                    {
+                        result.MouseSuccess = _mouseService.ApplyMouseSettings(profile.MouseSettings);
+                    }
+                    catch (Exception ex)
+                    {
+                        result.MouseSuccess = false;
+                        _logger.Warn(ex, "Mouse apply failed");
+                    }
+                }
+                mouseWatch.Stop();
 
                 // Finalize Result
                 var finalizeWatch = new Stopwatch();
@@ -198,10 +310,7 @@ namespace DisplayProfileManager.Profiles
                 if (result.Success)
                 {
                     // Log Result and Persist Success
-                    var cloneGroupCount = profile.DisplaySettings
-                        .Where(s => s.IsPartOfCloneGroup())
-                        .GroupBy(s => s.CloneGroupId)
-                        .Count();
+                    var cloneGroupCount = profile.DisplaySettings.Where(s => s.IsPartOfCloneGroup()).GroupBy(s => s.CloneGroupId).Count();
 
                     var activeCount = profile.DisplaySettings.Count(d => d.IsEnabled);
                     var sb = new StringBuilder();
@@ -216,36 +325,25 @@ namespace DisplayProfileManager.Profiles
                     result.CurrentProfilePersisted = await _settingsService.SetCurrentProfileIdAsync(profile.Id);
                     if (!result.CurrentProfilePersisted)
                         _logger.Warn($"Profile '{profile.Name}' applied, but the current-profile marker could not be persisted");
+                    await SelfHealProfilesAsync(profile);
                     finalizeWatch.Stop();
-
-                    // Self-Heal Display Metadata
-                    var postApplyLiveConfigs = _displayApply.GetActiveDisplays();
-                    var allProfiles = _getAllProfiles();
-                    var profilesToPersist = ProfileHardwareReconciler.BackfillHardwareInfoAcrossProfiles(profile, allProfiles, postApplyLiveConfigs);
-                    foreach (var capabilityProfile in ProfileHardwareReconciler.HealAdvancedColorCapabilitiesAcrossProfiles(allProfiles, postApplyLiveConfigs))
-                    {
-                        if (!profilesToPersist.Any(candidate => candidate.Id == capabilityProfile.Id))
-                            profilesToPersist.Add(capabilityProfile);
-                    }
-
-                    foreach (var changedProfile in profilesToPersist)
-                        await _saveProfileAsync(changedProfile);
                 }
 
                 totalWatch.Stop();
 
-                if (result.Success)
+                if (result.Success && !_rollingBack)
                 {
                     string warningSummary = ProfileApplyFormatter.GetApplyWarningSummary(result);
                     if (!string.IsNullOrEmpty(warningSummary))
                         _logger.Warn($"Profile '{profile.Name}' applied with warnings: {warningSummary}");
 
-                    ProfileApplied?.Invoke(this, new ProfileAppliedEventArgs(profile, source, totalWatch.ElapsedMilliseconds, warningSummary));
+                    string noticeSummary = ProfileApplyFormatter.GetApplyNoticeSummary(result);
+                    ProfileApplied?.Invoke(this, new ProfileAppliedEventArgs(profile, source, totalWatch.ElapsedMilliseconds, warningSummary, noticeSummary));
                 }
 
                 // Timing Summary
-                _logger.Info($"[PERF] Map: {mapWatch.ElapsedMilliseconds} ms | Topology: {topologyWatch.ElapsedMilliseconds} ms | Config: {configWatch.ElapsedMilliseconds} ms");
-                _logger.Info($"[PERF] DPI: {dpiWatch.ElapsedMilliseconds} ms | Wallpaper: {wallpaperWatch.ElapsedMilliseconds} ms | Audio: {audioWatch.ElapsedMilliseconds} ms | Scripts: {scriptWatch.ElapsedMilliseconds} ms");
+                _logger.Info($"[PERF] Map: {mapWatch.ElapsedMilliseconds} ms | Topology: {topologyWatch.ElapsedMilliseconds} ms | VRR: {vrrWatch.ElapsedMilliseconds} ms | Config: {configWatch.ElapsedMilliseconds} ms");
+                _logger.Info($"[PERF] DPI: {dpiWatch.ElapsedMilliseconds} ms | Wallpaper: {wallpaperWatch.ElapsedMilliseconds} ms | Audio: {audioWatch.ElapsedMilliseconds} ms | Mouse: {mouseWatch.ElapsedMilliseconds} ms | Scripts: {scriptWatch.ElapsedMilliseconds} ms");
                 _logger.Info($"[PERF] Finalize: {finalizeWatch.ElapsedMilliseconds} ms | TOTAL: {totalWatch.ElapsedMilliseconds} ms");
 
                 return result;
@@ -262,6 +360,32 @@ namespace DisplayProfileManager.Profiles
             }
         }
 
+        private async Task SelfHealProfilesAsync(Profile appliedProfile)
+        {
+            var allProfiles = _getAllProfiles();
+            await SaveHealedProfilesAsync(() =>
+            {
+                var liveConfigs = _displayApply.GetActiveDisplays();
+                return ProfileHardwareReconciler
+                    .BackfillHardwareInfoAcrossProfiles(appliedProfile, allProfiles, liveConfigs)
+                    .UnionBy(ProfileHardwareReconciler.HealAdvancedColorCapabilitiesAcrossProfiles(allProfiles, liveConfigs), p => p.Id);
+            });
+            await SaveHealedProfilesAsync(() => ProfileHardwareReconciler.BackfillAudioDetailsAcrossProfiles(allProfiles, _audioService.GetDevices));
+        }
+
+        private async Task SaveHealedProfilesAsync(Func<IEnumerable<Profile>> heal)
+        {
+            try
+            {
+                foreach (var profile in heal().ToList())
+                    await _saveProfileAsync(profile);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Filling in missing hardware details failed");
+            }
+        }
+
         private bool ShouldForceApplyFailureAt(ProfileApplyFailureStage stage)
         {
             if (_rollingBack || _forceApplyFailureStage != stage)
@@ -273,16 +397,19 @@ namespace DisplayProfileManager.Profiles
             return true;
         }
 
-        private async Task RollbackFailedApplyAsync(string previousProfileId, List<DisplayConfigInfo> preApplySnapshot, string failedProfileName)
+        private async Task<string> RollbackFailedApplyAsync(string previousProfileId, List<DisplayConfigInfo> preApplySnapshot, string failedProfileName)
         {
             if (_rollingBack)
             {
                 _logger.Error("Rollback skipped while rollback already in progress");
-                return;
+                return string.Empty;
             }
 
             var hasPreviousProfile = !string.IsNullOrEmpty(previousProfileId) && _getProfile(previousProfileId) != null;
-            var rollbackTarget = ProfileRollbackPolicy.SelectRollbackTarget(_settingsService.ShouldRollbackAfterApplyFailure(), _settingsService.ShouldRollbackToPreviousProfile(), hasPreviousProfile);
+            var rollbackTarget = ProfileRollbackPolicy.SelectRollbackTarget(
+                _settingsService.ShouldRollbackAfterApplyFailure(),
+                _settingsService.ShouldRollbackToPreviousProfile(),
+                hasPreviousProfile);
             var previous = rollbackTarget == ProfileRollbackPolicy.RollbackTarget.PreviousProfile ? _getProfile(previousProfileId) : null;
 
             try
@@ -295,17 +422,21 @@ namespace DisplayProfileManager.Profiles
 
                     var rollbackResult = await ApplyProfileCoreAsync(previous, ApplySource.Unknown);
                     if (!rollbackResult.Success)
+                    {
                         _logger.Error($"Rollback to '{previous.Name}' failed; leaving current desktop state as is");
+                        return $"rollback to '{previous.Name}' failed";
+                    }
 
-                    return;
+                    return $"rolled back to '{previous.Name}'";
                 }
 
                 _logger.Info($"Previous profile unavailable after '{failedProfileName}' failed; rolling back to pre-apply display snapshot");
-                await RollbackToSnapshotAsync(preApplySnapshot, failedProfileName);
+                return await RollbackToSnapshotAsync(preApplySnapshot, failedProfileName) ? "previous display layout restored" : "rollback failed";
             }
             catch (Exception ex)
             {
                 _logger.Error(ex, $"Rollback after '{failedProfileName}' threw; leaving current desktop state as is");
+                return "rollback failed";
             }
             finally
             {
@@ -313,31 +444,38 @@ namespace DisplayProfileManager.Profiles
             }
         }
 
-        private async Task RollbackToSnapshotAsync(List<DisplayConfigInfo> snapshot, string failedProfileName)
+        private async Task<bool> RollbackToSnapshotAsync(List<DisplayConfigInfo> snapshot, string failedProfileName)
         {
             if (snapshot == null || snapshot.Count == 0)
             {
                 _logger.Warn($"Cannot roll back after '{failedProfileName}' apply failed — no pre-apply snapshot was captured");
-                return;
+                return false;
             }
 
             _logger.Info($"Rolling back display state of ({TextFormat.Plural(snapshot.Count, "display")}) after '{failedProfileName}' apply failed");
 
-            if (!_displayApply.ApplyTopology(snapshot))
+            if (!await _displayApply.ApplyTopologyAsync(snapshot))
             {
                 _logger.Error("Rollback failed at topology -> desktop may be in mixed state");
-                return;
+                return false;
             }
 
             if (!(await _displayApply.ApplyDisplayConfigDetailed(snapshot)).Success)
             {
                 _logger.Error("Rollback failed at layout -> desktop may be in mixed state");
-                return;
+                return false;
             }
 
-            _setCurrentProfileId(null);
-            await _settingsService.SetCurrentProfileIdAsync(string.Empty);
+            await ClearActiveProfileMarkerAsync();
             _logger.Info("Display state rolled back -> no profile is marked active");
+            return true;
+        }
+
+        private async Task ClearActiveProfileMarkerAsync()
+        {
+            _setCurrentProfileId(null);
+            if (!await _settingsService.SetCurrentProfileIdAsync(string.Empty))
+                _logger.Error("Could not save that no profile is active -> the previous profile may show as active after a restart");
         }
     }
 }

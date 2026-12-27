@@ -27,9 +27,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
         public void ClassicSolidBridge_RegistryFailureStopsBeforeShellApply()
         {
             bool shellCalled = false;
-            bool result = WallpaperApply.ApplyClassicSolidOwnershipBridge(
-                () => false,
-                () => { shellCalled = true; return true; });
+            bool result = WallpaperApply.ApplyClassicSolidOwnershipBridge(() => false, () => { shellCalled = true; return true; });
 
             Assert.IsFalse(result);
             Assert.IsFalse(shellCalled);
@@ -41,9 +39,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
         {
             var states = new Queue<bool?>([true, false]);
             int bridgeCalls = 0;
-            var outcome = WallpaperApply.SupersedeSlideshowOwnership(
-                () => states.Dequeue(),
-                () => { bridgeCalls++; return true; });
+            var outcome = WallpaperApply.SupersedeSlideshowOwnership(() => states.Dequeue(), () => { bridgeCalls++; return true; });
 
             Assert.AreEqual(WallpaperApplyOutcome.Success, outcome);
             Assert.AreEqual(1, bridgeCalls);
@@ -54,9 +50,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
         public void SlideshowSupersession_BridgeCannotClearStatus_RemainsFailure()
         {
             var states = new Queue<bool?>([true, true]);
-            var outcome = WallpaperApply.SupersedeSlideshowOwnership(
-                () => states.Dequeue(),
-                () => true);
+            var outcome = WallpaperApply.SupersedeSlideshowOwnership(() => states.Dequeue(), () => true);
 
             Assert.AreEqual(WallpaperApplyOutcome.Failed, outcome);
         }

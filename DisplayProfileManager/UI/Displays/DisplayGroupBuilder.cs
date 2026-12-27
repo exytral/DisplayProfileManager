@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 
 using DisplayProfileManager.Displays.Models;
@@ -7,7 +7,6 @@ namespace DisplayProfileManager.UI.Displays
 {
     public static class DisplayGroupBuilder
     {
-
         public static List<DisplayGroup> GroupDisplaysForUI(List<DisplaySetting> displaySettings)
         {
             var result = new List<DisplayGroup>();

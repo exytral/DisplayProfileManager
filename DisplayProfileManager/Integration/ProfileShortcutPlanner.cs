@@ -44,8 +44,33 @@ namespace DisplayProfileManager.Integration
 
     internal static class ProfileShortcutPlanner
     {
-        private static readonly HashSet<string> ReservedNames = new(
-            [ "CON", "CONIN$", "CONOUT$", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" ],
+        private static readonly HashSet<string> _reservedNames = new(
+            [
+                "CON",
+                "CONIN$",
+                "CONOUT$",
+                "PRN",
+                "AUX",
+                "NUL",
+                "COM1",
+                "COM2",
+                "COM3",
+                "COM4",
+                "COM5",
+                "COM6",
+                "COM7",
+                "COM8",
+                "COM9",
+                "LPT1",
+                "LPT2",
+                "LPT3",
+                "LPT4",
+                "LPT5",
+                "LPT6",
+                "LPT7",
+                "LPT8",
+                "LPT9"
+            ],
             StringComparer.OrdinalIgnoreCase);
 
         public static IReadOnlyList<ProfileShortcutSpec> BuildDesiredShortcuts(
@@ -54,7 +79,7 @@ namespace DisplayProfileManager.Integration
             Func<Profile, string> iconResolver = null)
         {
             if (profiles == null) throw new ArgumentNullException(nameof(profiles));
-            if (string.IsNullOrWhiteSpace(executablePath)) throw new ArgumentException("Executable path is required.", nameof(executablePath));
+            if (string.IsNullOrWhiteSpace(executablePath)) throw new ArgumentException("Executable path is required", nameof(executablePath));
 
             iconResolver ??= ResolveIconPath;
             var usedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -147,14 +172,14 @@ namespace DisplayProfileManager.Integration
         private static bool IsReservedDeviceName(string name)
         {
             string stem = name.Split('.')[0].TrimEnd(' ');
-            if (ReservedNames.Contains(stem))
+            if (_reservedNames.Contains(stem))
             {
                 return true;
             }
 
-            return stem.Length == 4
-                && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
-                && (stem[3] == '¹' || stem[3] == '²' || stem[3] == '³');
+            return stem.Length == 4 &&
+                   (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase)) &&
+                   (stem[3] == '¹' || stem[3] == '²' || stem[3] == '³');
         }
 
         private static bool HasValidSurrogates(string value)
@@ -179,23 +204,24 @@ namespace DisplayProfileManager.Integration
 
         internal static string GetManagedShortcutPath(string folderPath, string fileName)
         {
-            if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 255
-                || !fileName.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
-                || fileName.Length <= 4 || fileName.EndsWith(' ') || fileName.EndsWith('.')
-                || fileName == "." || fileName == ".."
-                || fileName.Any(c => c < 32 || "<>:\"/\\|?*".Contains(c))
-                || !HasValidSurrogates(fileName)
-                || IsReservedDeviceName(fileName))
-                throw new ArgumentException("Invalid managed shortcut filename.", nameof(fileName));
+            if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 255 ||
+                !fileName.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ||
+                fileName.Length <= 4 || fileName.EndsWith(' ') || fileName.EndsWith('.') ||
+                fileName == "." || fileName == ".." ||
+                fileName.Any(c => c < 32 || "<>:\"/\\|?*".Contains(c)) ||
+                !HasValidSurrogates(fileName) ||
+                IsReservedDeviceName(fileName))
+                throw new ArgumentException("Invalid managed shortcut filename", nameof(fileName));
 
             string root = Path.GetFullPath(folderPath);
             string child = Path.GetFullPath(Path.Combine(root, fileName));
-            if (!string.Equals(Path.GetDirectoryName(child), root, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(Path.GetFileName(child), fileName, StringComparison.Ordinal))
-                throw new ArgumentException("Shortcut must be a direct child of the managed folder.", nameof(fileName));
+            if (!string.Equals(Path.GetDirectoryName(child), root, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(Path.GetFileName(child), fileName, StringComparison.Ordinal))
+                throw new ArgumentException("Shortcut must be a direct child of the managed folder", nameof(fileName));
 
             return child;
         }
+
         private static bool Matches(ProfileShortcutSnapshot current, ProfileShortcutSpec desired)
         {
             if (!current.IsReadable)
@@ -203,11 +229,11 @@ namespace DisplayProfileManager.Integration
                 return false;
             }
 
-            return string.Equals(current.TargetPath, desired.TargetPath, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(current.Arguments, desired.Arguments, StringComparison.Ordinal)
-                && string.Equals(current.WorkingDirectory, desired.WorkingDirectory, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(current.Description, desired.Description, StringComparison.Ordinal)
-                && string.Equals(current.IconPath, desired.IconPath, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(current.TargetPath, desired.TargetPath, StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(current.Arguments, desired.Arguments, StringComparison.Ordinal) &&
+                   string.Equals(current.WorkingDirectory, desired.WorkingDirectory, StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(current.Description, desired.Description, StringComparison.Ordinal) &&
+                   string.Equals(current.IconPath, desired.IconPath, StringComparison.OrdinalIgnoreCase);
         }
 
         private static string StableSuffix(string profileId)

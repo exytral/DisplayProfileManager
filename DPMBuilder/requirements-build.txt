@@ -4,8 +4,8 @@ pywin32==312
 
 # Pinned PyInstaller dependencies for reproducible Builder release freezes.
 altgraph==0.17.5
-packaging==26.3
+packaging==26.4
 pefile==2024.8.26
-pyinstaller-hooks-contrib==2026.9
+pyinstaller-hooks-contrib==2026.11
 pywin32-ctypes==0.2.3
 setuptools==84.2.1

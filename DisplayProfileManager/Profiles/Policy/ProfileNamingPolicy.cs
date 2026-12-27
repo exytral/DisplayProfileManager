@@ -10,7 +10,7 @@ namespace DisplayProfileManager.Profiles.Policy
     {
         public const int MaxProfileNameLength = 60;
         private const string CopySuffix = " - Copy";
-        private static readonly Regex MarkerPattern = new(@"(( - Copy)|( \(\d+\)))+$", RegexOptions.Compiled);
+        private static readonly Regex _markerPattern = new(@"(( - Copy)|( \(\d+\)))+$", RegexOptions.Compiled);
 
         public static bool HasProfile(IEnumerable<Profile> profiles, string name)
         {
@@ -30,8 +30,7 @@ namespace DisplayProfileManager.Profiles.Policy
             return false;
         }
 
-        public static string GetDuplicateProfileName(IEnumerable<Profile> profiles, string baseName) =>
-            GetUniqueProfileName(profiles, Compose(baseName, CopySuffix));
+        public static string GetDuplicateProfileName(IEnumerable<Profile> profiles, string baseName) => GetUniqueProfileName(profiles, Compose(baseName, CopySuffix));
 
         public static string GetUniqueProfileName(IEnumerable<Profile> profiles, string baseName)
         {
@@ -70,15 +69,14 @@ namespace DisplayProfileManager.Profiles.Policy
                 }
             }
 
-            throw new InvalidOperationException(
-                $"Cannot generate a unique profile name within {maxAttempts} attempts.");
+            throw new InvalidOperationException($"Cannot generate a unique profile name within {maxAttempts} attempts");
         }
 
         private static string CompactCandidate(string name, string marker)
         {
             var chain = MarkerChain(name);
             var root = name[..^chain.Length].TrimEnd();
-            // A fully occupied marker chain has no root. Retain a visible anchor.
+            // Keep a visible name when every part is a copy marker
             if (root.Length == 0)
             {
                 root = "…";
@@ -87,7 +85,7 @@ namespace DisplayProfileManager.Profiles.Policy
             var room = MaxProfileNameLength - marker.Length;
             if (room < 1)
             {
-                throw new InvalidOperationException("Profile name counter exceeds the length limit.");
+                throw new InvalidOperationException("Profile name counter exceeds the length limit");
             }
 
             if (root.Length > room)
@@ -100,8 +98,7 @@ namespace DisplayProfileManager.Profiles.Policy
 
         private static string SafePrefix(string value, int length)
         {
-            if (length > 0 && length < value.Length &&
-                char.IsHighSurrogate(value[length - 1]) && char.IsLowSurrogate(value[length]))
+            if (length > 0 && length < value.Length && char.IsHighSurrogate(value[length - 1]) && char.IsLowSurrogate(value[length]))
             {
                 length--;
             }
@@ -131,7 +128,7 @@ namespace DisplayProfileManager.Profiles.Policy
 
         internal static string MarkerChain(string name)
         {
-            var m = MarkerPattern.Match(name);
+            var m = _markerPattern.Match(name);
             return m.Success ? m.Value : string.Empty;
         }
     }

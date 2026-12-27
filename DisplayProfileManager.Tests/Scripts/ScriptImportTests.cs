@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -53,13 +54,42 @@ namespace DisplayProfileManager.Tests.Scripts
         {
             var batch = await ScriptLibrary.ImportScriptsAsync(
                 ["first.ps1", "throws.ps1", "last.ps1"],
-                path => path == "throws.ps1"
-                    ? Task.FromException<string>(new InvalidOperationException("test failure"))
-                    : Task.FromResult(path));
+                path => path == "throws.ps1" ? Task.FromException<string>(new InvalidOperationException("test failure")) : Task.FromResult(path));
 
             Assert.AreEqual(2, batch.ImportedCount);
             Assert.AreEqual(1, batch.FailedCount);
             Assert.AreEqual("last.ps1", batch.Results[2].ImportedFileName);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public async Task ImportScriptAsync_CopiesIntoLibraryUnderFreeName()
+        {
+            string folder = Directory.CreateTempSubdirectory("DPM-Scripts-").FullName;
+            try
+            {
+                var library = new ScriptLibrary(folder);
+                string script = Path.Combine(folder, "script.ps1");
+                string program = Path.Combine(folder, "app.exe");
+                File.WriteAllText(script, "1");
+                File.WriteAllText(program, string.Empty);
+
+                Assert.AreEqual("script.ps1", await library.ImportScriptAsync(script));
+                Assert.AreEqual("script (1).ps1", await library.ImportScriptAsync(script));
+                Assert.AreEqual("app.lnk", await library.ImportScriptAsync(program));
+                Assert.AreEqual("app (1).lnk", await library.ImportScriptAsync(program));
+                Assert.AreEqual("script.ps1", await library.ImportScriptAsync(Path.Combine(library.ScriptsFolderPath, "script.ps1")));
+                Assert.IsNull(await library.ImportScriptAsync(Path.Combine(folder, "missing.ps1")));
+
+                CollectionAssert.AreEquivalent(
+                    new[] { "script.ps1", "script (1).ps1", "app.lnk", "app (1).lnk" },
+                    Directory.GetFiles(library.ScriptsFolderPath).Select(Path.GetFileName).ToArray());
+                Assert.AreEqual("1", File.ReadAllText(Path.Combine(library.ScriptsFolderPath, "script (1).ps1")));
+            }
+            finally
+            {
+                Directory.Delete(folder, recursive: true);
+            }
         }
     }
 }

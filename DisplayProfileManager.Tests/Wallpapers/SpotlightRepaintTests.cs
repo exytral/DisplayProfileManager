@@ -10,7 +10,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
     [TestClass]
     public class SpotlightRepaintTests
     {
-        private static readonly string BuiltIn = System.IO.Path.Combine(
+        private static readonly string _builtIn = System.IO.Path.Combine(
             Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows",
             "SystemApps",
             "MicrosoftWindows.Client.CBS_cw5n1h2txyewy",
@@ -18,7 +18,8 @@ namespace DisplayProfileManager.Tests.Wallpapers
             "Assets",
             "Images",
             "image_0.jpg");
-        private static readonly string Iris = System.IO.Path.Combine(
+
+        private static readonly string _iris = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Packages",
             "MicrosoftWindows.Client.CBS_cw5n1h2txyewy",
@@ -31,37 +32,25 @@ namespace DisplayProfileManager.Tests.Wallpapers
         [TestCategory("Unit")]
         public void RepaintSelection_PrefersCurrentProviderOwnedRendering()
         {
-            string selected = SpotlightProvider.SelectSpotlightRepaintPath(
-                [BuiltIn],
-                [Iris],
-                [],
-                _ => true);
+            string selected = SpotlightProvider.SelectSpotlightRepaintPath([_builtIn], [_iris], [], _ => true);
 
-            Assert.AreEqual(BuiltIn, selected);
+            Assert.AreEqual(_builtIn, selected);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void RepaintSelection_UsesBuiltInProviderFallbackWhenIrisIsUnavailable()
         {
-            string selected = SpotlightProvider.SelectSpotlightRepaintPath(
-                [@"C:\Pictures\user.jpg"],
-                [Iris],
-                [BuiltIn],
-                path => path == BuiltIn);
+            string selected = SpotlightProvider.SelectSpotlightRepaintPath([@"C:\Pictures\user.jpg"], [_iris], [_builtIn], path => path == _builtIn);
 
-            Assert.AreEqual(BuiltIn, selected);
+            Assert.AreEqual(_builtIn, selected);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void RepaintSelection_NeverAcceptsArbitraryUserContent()
         {
-            string selected = SpotlightProvider.SelectSpotlightRepaintPath(
-                [@"C:\Pictures\user.jpg"],
-                [@"C:\Temp\cached.jpg"],
-                [],
-                _ => true);
+            string selected = SpotlightProvider.SelectSpotlightRepaintPath([@"C:\Pictures\user.jpg"], [@"C:\Temp\cached.jpg"], [], _ => true);
 
             Assert.IsNull(selected);
         }
@@ -88,7 +77,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 () => { calls.Add("mode"); return true; },
                 () => { calls.Add("refresh"); return true; },
                 () => { calls.Add("verify"); return true; },
-                () => { calls.Add("select"); return BuiltIn; },
+                () => { calls.Add("select"); return _builtIn; },
                 _ => { calls.Add("paint"); return true; });
 
             Assert.AreEqual(WallpaperApplyOutcome.Success, outcome);
@@ -108,11 +97,13 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 () => { calls.Add("mode"); return true; },
                 () => { calls.Add("refresh"); return true; },
                 () => { calls.Add("verify"); return verifies.Dequeue(); },
-                () => { calls.Add("select"); return BuiltIn; },
-                path => { calls.Add("paint"); return path == BuiltIn; });
+                () => { calls.Add("select"); return _builtIn; },
+                path => { calls.Add("paint"); return path == _builtIn; });
 
             Assert.AreEqual(WallpaperApplyOutcome.Success, outcome);
-            CollectionAssert.AreEqual(new[] { "enable-desktop", "relinquish", "provider", "mode", "refresh", "verify", "select", "paint", "provider", "mode", "refresh", "verify" }, calls);
+            CollectionAssert.AreEqual(
+                new[] { "enable-desktop", "relinquish", "provider", "mode", "refresh", "verify", "select", "paint", "provider", "mode", "refresh", "verify" },
+                calls);
         }
 
         [TestMethod]
@@ -148,7 +139,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 () => true,
                 () => true,
                 () => { verifies++; return false; },
-                () => BuiltIn,
+                () => _builtIn,
                 _ => true);
 
             Assert.AreEqual(WallpaperApplyOutcome.Failed, outcome);
@@ -159,8 +150,8 @@ namespace DisplayProfileManager.Tests.Wallpapers
         [TestCategory("Unit")]
         public void DestinationVerification_CanRequireProviderImageToStillExist()
         {
-            Assert.IsTrue(WallpaperApply.IsSpotlightDestinationEstablished(3, 1, false, [BuiltIn], path => path == BuiltIn));
-            Assert.IsFalse(WallpaperApply.IsSpotlightDestinationEstablished(3, 1, false, [BuiltIn], _ => false));
+            Assert.IsTrue(WallpaperApply.IsSpotlightDestinationEstablished(3, 1, false, [_builtIn], path => path == _builtIn));
+            Assert.IsFalse(WallpaperApply.IsSpotlightDestinationEstablished(3, 1, false, [_builtIn], _ => false));
             Assert.IsFalse(WallpaperApply.IsSpotlightDestinationEstablished(3, 1, false, [@"C:\Pictures\user.jpg"], _ => true));
         }
 
@@ -169,9 +160,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
         public void RefreshSelection_UsesSpiBeforeSettingsBroadcast()
         {
             var calls = new List<string>();
-            bool result = WallpaperApply.RefreshSpotlightSelection(
-                () => { calls.Add("spi"); return true; },
-                () => calls.Add("notify"));
+            bool result = WallpaperApply.RefreshSpotlightSelection(() => { calls.Add("spi"); return true; }, () => calls.Add("notify"));
 
             Assert.IsTrue(result);
             CollectionAssert.AreEqual(new[] { "spi", "notify" }, calls);

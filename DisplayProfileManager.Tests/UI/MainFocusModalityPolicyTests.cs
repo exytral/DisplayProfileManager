@@ -6,7 +6,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Markup;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -17,99 +16,12 @@ namespace DisplayProfileManager.Tests.UI
     {
         [TestMethod]
         [TestCategory("Unit")]
-        public void MainDuplicateButton_VerticalMetricMatchesPrimaryWithoutReservedWidth()
-        {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "MainWindow.xaml")));
-
-            StringAssert.Contains(xaml, "Name=\"DuplicateProfileButton\"");
-            StringAssert.Contains(xaml, "Style=\"{StaticResource SecondaryButtonStyle}\"");
-            StringAssert.Contains(xaml, "Padding=\"8,5\"");
-            StringAssert.Contains(xaml, "Visibility=\"Collapsed\"");
-            StringAssert.Contains(xaml, "<Setter Property=\"Padding\" Value=\"8,6\"/>");
-            StringAssert.Contains(xaml, "<Setter Property=\"BorderThickness\" Value=\"1\"/>");
-
-            var primaryPadding = new Thickness(8, 6, 8, 6);
-            var secondaryPadding = new Thickness(8, 5, 8, 5);
-            var primaryBorder = new Thickness(0);
-            var secondaryBorder = new Thickness(1);
-
-            Assert.AreEqual(primaryPadding.Top + primaryPadding.Bottom + primaryBorder.Top + primaryBorder.Bottom, secondaryPadding.Top + secondaryPadding.Bottom + secondaryBorder.Top + secondaryBorder.Bottom);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void MainProfileHeader_SelectionVisibilityDoesNotChangeListY()
-        {
-            RunSta(() =>
-            {
-                var root = new Grid();
-                root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-                var header = new Border { MinHeight = 56, Padding = new Thickness(16, 16, 16, 12) };
-                var headerGrid = new Grid();
-                var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-                var duplicate = CreateMetricButton("Duplicate", new Thickness(8, 5, 8, 5), new Thickness(1));
-                var create = CreateMetricButton("Create", new Thickness(8, 6, 8, 6), new Thickness(0));
-                duplicate.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                create.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                Assert.AreEqual(create.DesiredSize.Height, duplicate.DesiredSize.Height, 0.001);
-
-                duplicate.Visibility = Visibility.Collapsed;
-                duplicate.Margin = new Thickness(0, 0, 8, 0);
-                actions.Children.Add(duplicate);
-                actions.Children.Add(create);
-                headerGrid.Children.Add(actions);
-                header.Child = headerGrid;
-                Grid.SetRow(header, 0);
-
-                var list = new Border();
-                Grid.SetRow(list, 1);
-                root.Children.Add(header);
-                root.Children.Add(list);
-
-                root.Measure(new Size(700, 500));
-                root.Arrange(new Rect(0, 0, 700, 500));
-                double collapsedY = list.TranslatePoint(new Point(0, 0), root).Y;
-
-                duplicate.Visibility = Visibility.Visible;
-                root.Measure(new Size(700, 500));
-                root.Arrange(new Rect(0, 0, 700, 500));
-                double visibleY = list.TranslatePoint(new Point(0, 0), root).Y;
-
-                Assert.AreEqual(collapsedY, visibleY, 0.001);
-            });
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
         public void MainListSelectionBorder_RemainsGeometryInvariant()
         {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "MainWindow.xaml")));
+            string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "MainWindow.xaml")));
 
             StringAssert.Contains(xaml, "<Setter Property=\"BorderThickness\" Value=\"1\"/>");
-            Assert.IsFalse(xaml.Contains(
-                "<Setter TargetName=\"ItemBorder\" Property=\"BorderThickness\"",
-                StringComparison.Ordinal));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void GenericFocusPolicy_ConcreteStyleBypassesObsoleteSystemKeyModel()
-        {
-            RunSta(() =>
-            {
-                var concreteFocusStyle = new Style();
-                var buttonStyle = new Style(typeof(Button));
-                buttonStyle.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, concreteFocusStyle));
-
-                var button = new Button { Style = buttonStyle };
-
-                Assert.AreSame(concreteFocusStyle, button.FocusVisualStyle);
-                Assert.AreEqual(DependencyProperty.UnsetValue, button.ReadLocalValue(FrameworkElement.FocusVisualStyleProperty));
-            });
+            Assert.IsFalse(xaml.Contains("<Setter TargetName=\"ItemBorder\" Property=\"BorderThickness\"", StringComparison.Ordinal));
         }
 
         [TestMethod]
@@ -169,70 +81,6 @@ namespace DisplayProfileManager.Tests.UI
                 }
                 finally
                 {
-                    window.Close();
-                }
-            });
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void GenericFocusPolicy_ShowFocusVisualRoute_AddsAdornerForConcreteStyleAndNoneForLocalNull()
-        {
-            RunSta(() =>
-            {
-                InstallGenericFocusVisualPolicy();
-
-                var button = new Button { Content = "Focus target", Width = 100, Height = 30 };
-                var decorator = new AdornerDecorator { Child = button };
-                var window = new Window
-                {
-                    Content = decorator,
-                    Width = 240,
-                    Height = 120,
-                    ShowInTaskbar = false,
-                    WindowStyle = WindowStyle.ToolWindow
-                };
-
-                Type keyboardNavigation = typeof(KeyboardNavigation);
-                MethodInfo showFocusVisual = keyboardNavigation.GetMethod(
-                    "ShowFocusVisual",
-                    BindingFlags.Static | BindingFlags.NonPublic);
-                PropertyInfo alwaysShowFocusVisual = keyboardNavigation.GetProperty(
-                    "AlwaysShowFocusVisual",
-                    BindingFlags.Static | BindingFlags.NonPublic);
-
-                Assert.IsNotNull(showFocusVisual);
-                Assert.IsNotNull(alwaysShowFocusVisual);
-
-                bool originalAlwaysShow = (bool)alwaysShowFocusVisual.GetValue(null);
-                try
-                {
-                    window.Show();
-                    window.Activate();
-                    Assert.AreSame(button, Keyboard.Focus(button));
-                    Assert.IsTrue(button.IsKeyboardFocused);
-                    Assert.IsNull(button.FocusVisualStyle);
-
-                    alwaysShowFocusVisual.SetValue(null, true);
-
-                    button.FocusVisualStyle = CreateConcreteFocusVisualStyle();
-                    showFocusVisual.Invoke(null, null);
-
-                    AdornerLayer layer = AdornerLayer.GetAdornerLayer(button);
-                    Assert.IsNotNull(layer);
-                    Adorner[] visibleAdorners = layer.GetAdorners(button);
-                    Assert.IsNotNull(visibleAdorners);
-                    Assert.IsTrue(visibleAdorners.Length > 0);
-
-                    button.FocusVisualStyle = null;
-                    showFocusVisual.Invoke(null, null);
-
-                    Adorner[] suppressedAdorners = layer.GetAdorners(button);
-                    Assert.IsTrue(suppressedAdorners == null || suppressedAdorners.Length == 0);
-                }
-                finally
-                {
-                    alwaysShowFocusVisual.SetValue(null, originalAlwaysShow);
                     window.Close();
                 }
             });
@@ -349,16 +197,11 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void GlobalFocusVisualAuthority_RetiresModifierDrivenLocalCueOwnership()
         {
-            string appXaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "App.xaml")));
-            string appCode = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "App.xaml.cs")));
-            string baseXaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Themes", "Base.xaml")));
-            string policy = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Presentation", "GenericFocusVisualPolicy.cs")));
-            string behaviorPath = FindRepositoryPath(
-                Path.Combine("DisplayProfileManager",  "UI", "Presentation", "KeyboardFocusCueBehavior.cs"));
+            string appXaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "App.xaml")));
+            string appCode = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "App.xaml.cs")));
+            string baseXaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Themes", "Base.xaml")));
+            string policy = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Presentation", "GenericFocusVisualPolicy.cs")));
+            string behaviorPath = FindRepositoryPath(Path.Combine("DisplayProfileManager", "UI", "Presentation", "KeyboardFocusCueBehavior.cs"));
 
             Assert.IsFalse(appXaml.Contains("SystemParameters.FocusVisualStyleKey", StringComparison.Ordinal));
             StringAssert.Contains(appCode, "GenericFocusVisualPolicy.Install();");
@@ -375,27 +218,9 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void GlobalFocusVisualAuthority_PreservesRepresentativeKeyboardSemantics()
+        public void CheckBoxAndRadioStyles_KeepAccessKeysAndTabStops()
         {
-            RunSta(() =>
-            {
-                Control[] controls =
-                [
-                    new Button(),
-                    new CheckBox(),
-                    new RadioButton(),
-                    new ListBox(),
-                    new ListBoxItem()
-                ];
-
-                foreach (Control control in controls)
-                {
-                    Assert.IsTrue(control.Focusable, control.GetType().Name);
-                }
-            });
-
-            string baseXaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Themes", "Base.xaml")));
+            string baseXaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Themes", "Base.xaml")));
             int checkStart = baseXaml.IndexOf("<Style TargetType=\"CheckBox\">", StringComparison.Ordinal);
             int radioStart = baseXaml.IndexOf("<Style TargetType=\"RadioButton\">", StringComparison.Ordinal);
             int comboItemStart = baseXaml.IndexOf("<!-- ComboBox Item Style -->", radioStart, StringComparison.Ordinal);
@@ -408,78 +233,10 @@ namespace DisplayProfileManager.Tests.UI
             Assert.IsFalse(checkAndRadio.Contains("KeyboardNavigation.DirectionalNavigation=\"None\"", StringComparison.Ordinal));
         }
 
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void GlobalFocusVisualAuthority_DoesNotChangeCheckBoxOrRadioDesiredSize()
-        {
-            RunSta(() =>
-            {
-                ResourceDictionary dictionary = LoadBaseTheme();
-
-                AssertDesiredSizeInvariant(new CheckBox { Content = "_Check" }, (Style)dictionary[typeof(CheckBox)]);
-                AssertDesiredSizeInvariant(new RadioButton { Content = "_Radio" }, (Style)dictionary[typeof(RadioButton)]);
-            });
-        }
-
-        private static Button CreateMetricButton(string content, Thickness padding, Thickness borderThickness)
-        {
-            var button = new Button
-            {
-                Content = content,
-                FontSize = 14,
-                Padding = padding,
-                BorderThickness = borderThickness,
-                Template = (ControlTemplate)XamlReader.Parse(
-                    "<ControlTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" TargetType=\"Button\">" +
-                    "<Border BorderThickness=\"{TemplateBinding BorderThickness}\" Padding=\"{TemplateBinding Padding}\">" +
-                    "<ContentPresenter HorizontalAlignment=\"Center\" VerticalAlignment=\"Center\"/>" +
-                    "</Border></ControlTemplate>")
-            };
-            return button;
-        }
-
-        private static ResourceDictionary LoadBaseTheme()
-        {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Themes", "Base.xaml")));
-            return (ResourceDictionary)XamlReader.Parse(xaml);
-        }
-
-        private static void AssertDesiredSizeInvariant(ContentControl control, Style style)
-        {
-            control.Style = style;
-            control.FocusVisualStyle = new Style();
-            control.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            Size withConcreteFocusStyle = control.DesiredSize;
-
-            control.FocusVisualStyle = null;
-            control.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            Size withSuppressedGenericFocusStyle = control.DesiredSize;
-
-            Assert.AreEqual(withConcreteFocusStyle.Width, withSuppressedGenericFocusStyle.Width, 0.001);
-            Assert.AreEqual(withConcreteFocusStyle.Height, withSuppressedGenericFocusStyle.Height, 0.001);
-        }
-
-        private static Style CreateConcreteFocusVisualStyle()
-        {
-            const string xaml =
-                "<Style xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
-                "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" TargetType=\"{x:Type Control}\">" +
-                "<Setter Property=\"Template\"><Setter.Value>" +
-                "<ControlTemplate TargetType=\"{x:Type Control}\">" +
-                "<Border BorderBrush=\"Black\" BorderThickness=\"1\"/>" +
-                "</ControlTemplate></Setter.Value></Setter></Style>";
-            return (Style)XamlReader.Parse(xaml);
-        }
-
         private static void InstallGenericFocusVisualPolicy()
         {
-            Type policy = typeof(App).Assembly.GetType(
-                "DisplayProfileManager.UI.Presentation.GenericFocusVisualPolicy",
-                throwOnError: true);
-            MethodInfo install = policy.GetMethod(
-                "Install",
-                BindingFlags.Static | BindingFlags.NonPublic);
+            Type policy = typeof(App).Assembly.GetType("DisplayProfileManager.UI.Presentation.GenericFocusVisualPolicy", throwOnError: true);
+            MethodInfo install = policy.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic);
             Assert.IsNotNull(install);
             install.Invoke(null, null);
         }

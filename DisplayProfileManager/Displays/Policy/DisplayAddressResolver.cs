@@ -25,7 +25,8 @@ namespace DisplayProfileManager.Displays.Policy
                 return false;
             }
 
-            return setting.ManufacturerName.Equals(config.ManufacturerName, StringComparison.OrdinalIgnoreCase) && setting.ProductCodeID.Equals(config.ProductCodeID, StringComparison.OrdinalIgnoreCase);
+            return setting.ManufacturerName.Equals(config.ManufacturerName, StringComparison.OrdinalIgnoreCase) &&
+                   setting.ProductCodeID.Equals(config.ProductCodeID, StringComparison.OrdinalIgnoreCase);
         }
 
         public static void ResolveDeviceName(DisplaySetting setting, List<DisplayConfigInfo> displayConfigs = null)
@@ -70,7 +71,10 @@ namespace DisplayProfileManager.Displays.Policy
 
         internal static DisplayConfigInfo ResolveCurrentApplyAddress(DisplaySetting setting, List<DisplayConfigInfo> currentEndpoints) => ResolveCurrentApplyAddressDetailed(setting, currentEndpoints, out _);
 
-        internal static DisplayConfigInfo ResolveCurrentApplyAddressDetailed(DisplaySetting setting, List<DisplayConfigInfo> currentEndpoints, out CurrentAddressResolutionStatus status)
+        internal static DisplayConfigInfo ResolveCurrentApplyAddressDetailed(
+            DisplaySetting setting,
+            List<DisplayConfigInfo> currentEndpoints,
+            out CurrentAddressResolutionStatus status)
         {
             status = CurrentAddressResolutionStatus.Absent;
             if (setting == null || currentEndpoints == null || currentEndpoints.Count == 0)
@@ -83,14 +87,37 @@ namespace DisplayProfileManager.Displays.Policy
             var targetMatches = endpoints.Where(c => (c.TargetId & 0xFFFF) == maskedTargetId).ToList();
             var savedPort = targetMatches.Count == 1 ? targetMatches[0] : null;
 
-            if (savedPort != null && (!setting.HasEdidIdentity || MatchesEdid(setting, savedPort)))
+            // Leftover IDs on an empty port are not a match
+            int edidCandidates = setting.HasEdidIdentity ? endpoints.Count(c => !IsConfirmedEmpty(c) && MatchesEdid(setting, c)) : 0;
+            if (savedPort != null && IsConfirmedEmpty(savedPort) && edidCandidates != 1)
+            {
+                if (edidCandidates > 1)
+                {
+                    _logger.Warn($"Saved target {maskedTargetId} is empty and '{setting.ReadableDeviceName}' matches {edidCandidates} other ports -> refusing address selection");
+                    status = CurrentAddressResolutionStatus.Ambiguous;
+                    return null;
+                }
+
+                if (setting.HasEdidIdentity && HasUnidentifiedEndpoint(endpoints, savedPort))
+                {
+                    _logger.Warn($"Saved target {maskedTargetId} is empty, but another port could not be read -> '{setting.ReadableDeviceName}' may have moved there; refusing address selection");
+                    status = CurrentAddressResolutionStatus.Ambiguous;
+                    return null;
+                }
+
+                _logger.Warn($"'{setting.ReadableDeviceName}' is not connected -> saved target {maskedTargetId} has no monitor");
+                status = CurrentAddressResolutionStatus.Absent;
+                return null;
+            }
+
+            if (savedPort != null && !IsConfirmedEmpty(savedPort) && (!setting.HasEdidIdentity || MatchesEdid(setting, savedPort)))
             {
                 status = CurrentAddressResolutionStatus.Resolved;
                 return savedPort;
             }
 
             var edidMatches = setting.HasEdidIdentity
-                ? [.. endpoints.Where(c => MatchesEdid(setting, c))]
+                ? [.. endpoints.Where(c => !IsConfirmedEmpty(c) && MatchesEdid(setting, c))]
                 : new List<DisplayConfigInfo>();
 
             if (edidMatches.Count == 1)
@@ -119,9 +146,22 @@ namespace DisplayProfileManager.Displays.Policy
                 return null;
             }
 
+            if (setting.HasEdidIdentity && HasUnidentifiedEndpoint(endpoints, null))
+            {
+                _logger.Warn($"'{setting.ReadableDeviceName}' was not found, but a port could not be read -> refusing address selection");
+                status = CurrentAddressResolutionStatus.Ambiguous;
+                return null;
+            }
+
             status = CurrentAddressResolutionStatus.Absent;
             return null;
         }
+
+        private static bool HasUnidentifiedEndpoint(List<DisplayConfigInfo> endpoints, DisplayConfigInfo except) => endpoints.Any(c => !ReferenceEquals(c, except) && !IsConfirmedEmpty(c) && HasNoIdentity(c));
+
+        internal static bool IsConfirmedEmpty(DisplayConfigInfo endpoint) => endpoint.MonitorQuerySucceeded && !endpoint.TargetAvailable && string.IsNullOrEmpty(endpoint.MonitorDevicePath) && HasNoIdentity(endpoint);
+
+        private static bool HasNoIdentity(DisplayConfigInfo endpoint) => string.IsNullOrEmpty(endpoint.ManufacturerName) || string.IsNullOrEmpty(endpoint.ProductCodeID) || endpoint.ProductCodeID == "0000";
 
         public static DisplayConfigInfo ResolveLiveDisplay(DisplaySetting setting, List<DisplayConfigInfo> liveConfigs) => ResolveCurrentApplyAddressDetailed(setting, liveConfigs, out _);
     }

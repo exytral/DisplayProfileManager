@@ -1,14 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Globalization;
-using System.Xml;
-using System.Xml.Linq;
-using System.Windows.Media;
-using System.Windows.Media.Effects;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Xml;
+using System.Xml.Linq;
 
 using NLog;
 
@@ -23,11 +23,17 @@ namespace DisplayProfileManager.UI.Themes
 
         public ThemeStore() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DisplayProfileManager", "Themes")) { }
 
-        internal ThemeStore(string themesFolderPath)
-        {
-            _themesFolderPath = themesFolderPath;
-        }
-        private static readonly string[] RequiredThemeKeys = ["WindowBackgroundBrush", "PrimaryTextBrush", "ContentBackgroundBrush", "BorderBrush", "ButtonBackgroundBrush", "ButtonForegroundBrush"];
+        internal ThemeStore(string themesFolderPath) => _themesFolderPath = themesFolderPath;
+
+        private static readonly string[] _requiredThemeKeys =
+        [
+            "WindowBackgroundBrush",
+            "PrimaryTextBrush",
+            "ContentBackgroundBrush",
+            "BorderBrush",
+            "ButtonBackgroundBrush",
+            "ButtonForegroundBrush"
+        ];
 
         internal void EnsureThemesFolderExists()
         {
@@ -51,7 +57,7 @@ namespace DisplayProfileManager.UI.Themes
 
                     var dict = ReadDeclarativeTheme(validatedPath);
 
-                    var missingKeys = RequiredThemeKeys.Where(k => !dict.Contains(k)).ToList();
+                    var missingKeys = GetMissingKeys(dict);
                     if (missingKeys.Any())
                     {
                         _logger.Warn($"Theme missing required keys ({string.Join(", ", missingKeys)}), skipping: {Path.GetFileName(file)}");
@@ -84,7 +90,7 @@ namespace DisplayProfileManager.UI.Themes
             {
                 importedBytes = ReadThemeBytes(sourcePath);
                 var dict = ReadDeclarativeThemeBytes(importedBytes);
-                var missingKeys = RequiredThemeKeys.Where(k => !dict.Contains(k)).ToList();
+                var missingKeys = GetMissingKeys(dict);
                 if (missingKeys.Any())
                 {
                     _logger.Warn($"Theme file missing required keys: {string.Join(", ", missingKeys)}");
@@ -145,13 +151,18 @@ namespace DisplayProfileManager.UI.Themes
             }
         }
 
-        public bool IsUserTheme(string theme) =>
-            TryResolveUserThemePath(_themesFolderPath, theme, out string path) && File.Exists(path);
+        public bool IsUserTheme(string theme) => TryResolveUserThemePath(_themesFolderPath, theme, out string path) && File.Exists(path);
+
+        private static List<string> GetMissingKeys(ResourceDictionary theme) => [.. _requiredThemeKeys.Where(k => !theme.Contains(k))];
+
+        internal bool IsUsableUserTheme(string theme) => LoadUserTheme(theme) is { } dict && !GetMissingKeys(dict).Any();
 
         internal ResourceDictionary LoadUserTheme(string theme)
         {
             if (!TryResolveUserThemePath(_themesFolderPath, theme, out string path) || !File.Exists(path))
+            {
                 return null;
+            }
 
             try
             {
@@ -164,20 +175,18 @@ namespace DisplayProfileManager.UI.Themes
             }
         }
 
-        private static readonly XNamespace PresentationNs = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
-        private static readonly XNamespace XamlNs = "http://schemas.microsoft.com/winfx/2006/xaml";
+        private static readonly XNamespace _presentationNs = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        private static readonly XNamespace _xamlNs = "http://schemas.microsoft.com/winfx/2006/xaml";
         private const int MaxThemeBytes = 131072;
 
-        internal static ResourceDictionary ReadDeclarativeTheme(string path) =>
-            ReadDeclarativeThemeBytes(ReadThemeBytes(path));
+        internal static ResourceDictionary ReadDeclarativeTheme(string path) => ReadDeclarativeThemeBytes(ReadThemeBytes(path));
 
         private static byte[] ReadThemeBytes(string path)
         {
             byte[] bytes;
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                if (stream.Length > MaxThemeBytes)
-                    throw new InvalidDataException("Theme exceeds the size limit");
+                if (stream.Length > MaxThemeBytes) throw new InvalidDataException("Theme exceeds the size limit");
 
                 bytes = new byte[checked((int)stream.Length)];
                 stream.ReadExactly(bytes);
@@ -200,8 +209,7 @@ namespace DisplayProfileManager.UI.Themes
             });
             while (reader.Read())
             {
-                if (reader.Depth > 3)
-                    throw new InvalidDataException("Theme nesting depth exceeded");
+                if (reader.Depth > 3) throw new InvalidDataException("Theme nesting depth exceeded");
             }
             using var validatedReader = XmlReader.Create(new MemoryStream(bytes), new XmlReaderSettings
             {
@@ -212,23 +220,22 @@ namespace DisplayProfileManager.UI.Themes
             });
             var document = XDocument.Load(validatedReader, LoadOptions.None);
             XElement root = document.Root;
-            if (root == null || root.Name != PresentationNs + "ResourceDictionary" || root.Attributes().Any(a => !a.IsNamespaceDeclaration))
+            if (root == null || root.Name != _presentationNs + "ResourceDictionary" || root.Attributes().Any(a => !a.IsNamespaceDeclaration))
                 throw new InvalidDataException("Unsupported theme root");
 
             var result = new ResourceDictionary();
-            if (root.Elements().Count() > 128)
-                throw new InvalidDataException("Too many theme resources");
+            if (root.Elements().Count() > 128) throw new InvalidDataException("Too many theme resources");
 
             foreach (XElement element in root.Elements())
             {
                 if (element.Elements().Any() || element.HasAttributes && element.Attributes().Any(a => a.IsNamespaceDeclaration))
                     throw new InvalidDataException("Nested resources and namespace overrides are unsupported");
 
-                string key = (string)element.Attribute(XamlNs + "Key");
+                string key = (string)element.Attribute(_xamlNs + "Key");
                 if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || result.Contains(key))
                     throw new InvalidDataException("Invalid or duplicate resource key");
 
-                string type = element.Name.Namespace == PresentationNs ? element.Name.LocalName : "";
+                string type = element.Name.Namespace == _presentationNs ? element.Name.LocalName : "";
                 string[] attributes = type switch
                 {
                     "Color" => [],
@@ -236,12 +243,10 @@ namespace DisplayProfileManager.UI.Themes
                     "DropShadowEffect" => ["Color", "Opacity", "BlurRadius", "ShadowDepth", "Direction"],
                     _ => throw new InvalidDataException("Unsupported theme object type")
                 };
-                if (element.Attributes().Any(a => a.Name != XamlNs + "Key" &&
-                    (a.Name.Namespace != XNamespace.None || !attributes.Contains(a.Name.LocalName))))
+                if (element.Attributes().Any(a => a.Name != _xamlNs + "Key" && (a.Name.Namespace != XNamespace.None || !attributes.Contains(a.Name.LocalName))))
                     throw new InvalidDataException("Unsupported theme attribute");
 
-                if (type != "Color" && !string.IsNullOrWhiteSpace(element.Value))
-                    throw new InvalidDataException("Unexpected theme content");
+                if (type != "Color" && !string.IsNullOrWhiteSpace(element.Value)) throw new InvalidDataException("Unexpected theme content");
 
                 object resource;
                 if (type == "Color")
@@ -271,8 +276,7 @@ namespace DisplayProfileManager.UI.Themes
                 result.Add(key, resource);
             }
 
-            if (RequiredThemeKeys.Any(k => !result.Contains(k)))
-                throw new InvalidDataException("Theme is missing required resources");
+            if (_requiredThemeKeys.Any(k => !result.Contains(k))) throw new InvalidDataException("Theme is missing required resources");
 
             return result;
         }
@@ -281,11 +285,14 @@ namespace DisplayProfileManager.UI.Themes
         {
             string text = (string)element.Attribute(name);
             if (text == null)
+            {
                 return fallback;
+            }
 
             if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ||
-                !double.IsFinite(value) || value < min || value > max)
-                throw new InvalidDataException("Invalid numeric theme value");
+                !double.IsFinite(value) ||
+                value < min ||
+                value > max) throw new InvalidDataException("Invalid numeric theme value");
 
             return value;
         }
@@ -296,16 +303,17 @@ namespace DisplayProfileManager.UI.Themes
             {
                 string reference = value[16..^1].Trim();
                 if (resources.Contains(reference) && resources[reference] is Color color)
+                {
                     return color;
+                }
                 throw new InvalidDataException("Unresolved color resource");
             }
 
-            // Only known inert system accent references are accepted, not general markup extensions.
+            // Only known inert system accent references are accepted, not general markup extensions
             if (value.StartsWith("{DynamicResource {x:Static SystemColors.", StringComparison.Ordinal) && value.EndsWith("Key}}", StringComparison.Ordinal))
             {
                 string name = value[40..^5];
-                return name is "AccentColor" or "AccentColorDark1" or "AccentColorDark2" or
-                    "AccentColorLight1" or "AccentColorLight2"
+                return name is "AccentColor" or "AccentColorDark1" or "AccentColorDark2" or "AccentColorLight1" or "AccentColorLight2"
                     ? accentPalette(name)
                     : throw new InvalidDataException("Unsupported system color");
             }
@@ -324,15 +332,18 @@ namespace DisplayProfileManager.UI.Themes
             }
         }
 
-        private static Color ResolveSystemAccentColor(string name) => name switch
+        private static Color ResolveSystemAccentColor(string name)
         {
-            "AccentColor" => SystemColors.AccentColor,
-            "AccentColorDark1" => SystemColors.AccentColorDark1,
-            "AccentColorDark2" => SystemColors.AccentColorDark2,
-            "AccentColorLight1" => SystemColors.AccentColorLight1,
-            "AccentColorLight2" => SystemColors.AccentColorLight2,
-            _ => throw new InvalidDataException("Unsupported system color")
-        };
+            return name switch
+            {
+                "AccentColor" => SystemColors.AccentColor,
+                "AccentColorDark1" => SystemColors.AccentColorDark1,
+                "AccentColorDark2" => SystemColors.AccentColorDark2,
+                "AccentColorLight1" => SystemColors.AccentColorLight1,
+                "AccentColorLight2" => SystemColors.AccentColorLight2,
+                _ => throw new InvalidDataException("Unsupported system color")
+            };
+        }
 
         internal static bool TryResolveUserThemeFileName(string root, string fileName, out string name, out string path)
         {
@@ -341,9 +352,9 @@ namespace DisplayProfileManager.UI.Themes
             if (string.IsNullOrWhiteSpace(fileName) ||
                 !string.Equals(Path.GetExtension(fileName), ".xaml", StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal))
-                {
+            {
                 return false;
-                }
+            }
 
             string stem = Path.GetFileNameWithoutExtension(fileName);
             if (!TryResolveUserThemePath(root, stem, out string candidate) ||
@@ -365,14 +376,13 @@ namespace DisplayProfileManager.UI.Themes
                 theme is "." or ".." || theme.EndsWith(' ') || theme.EndsWith('.') ||
                 theme.IndexOfAny(['/', '\\', ':', '<', '>', '"', '|', '?', '*']) >= 0 ||
                 theme.Any(c => char.IsControl(c)) || Path.IsPathRooted(theme))
-                {
+            {
                 return false;
-                }
+            }
 
             for (int i = 0; i < theme.Length; i++)
             {
-                if (char.IsSurrogate(theme[i]) &&
-                    !(char.IsHighSurrogate(theme[i]) && i + 1 < theme.Length && char.IsLowSurrogate(theme[++i])))
+                if (char.IsSurrogate(theme[i]) && !(char.IsHighSurrogate(theme[i]) && i + 1 < theme.Length && char.IsLowSurrogate(theme[++i])))
                 {
                     return false;
                 }
@@ -389,9 +399,9 @@ namespace DisplayProfileManager.UI.Themes
                  (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) ||
                   stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase)) &&
                  ("123456789\u00B9\u00B2\u00B3".Contains(stem[3]))))
-                  {
+            {
                 return false;
-                  }
+            }
 
             try
             {

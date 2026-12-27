@@ -5,7 +5,6 @@ namespace DisplayProfileManager.Wallpapers.Interop
 {
     internal static class DesktopWallpaperNative
     {
-
         [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         internal interface IShellItem
         {
@@ -82,6 +81,7 @@ namespace DisplayProfileManager.Wallpapers.Interop
         {
             public int Left, Top, Right, Bottom;
         }
+
         internal const string ClsidDesktopWallpaper = "C2CF3110-460E-4FC1-B9D0-8A1C0C9CC4BD";
 
         internal const uint SigdnFileSysPath = 0x80058000;
@@ -100,12 +100,15 @@ namespace DisplayProfileManager.Wallpapers.Interop
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         internal static extern void SHCreateItemFromParsingName(
-            [MarshalAs(UnmanagedType.LPWStr)] string pszPath, IntPtr pbc, ref Guid riid,
+            [MarshalAs(UnmanagedType.LPWStr)] string pszPath,
+            IntPtr pbc,
+            ref Guid riid,
             [MarshalAs(UnmanagedType.Interface)] out IShellItem ppv);
 
         [DllImport("shell32.dll", PreserveSig = false)]
         internal static extern void SHCreateShellItemArrayFromShellItem(
-            IShellItem psi, ref Guid riid,
+            IShellItem psi,
+            ref Guid riid,
             [MarshalAs(UnmanagedType.Interface)] out IShellItemArray ppv);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -125,6 +128,5 @@ namespace DisplayProfileManager.Wallpapers.Interop
             uint uiParam,
             [MarshalAs(UnmanagedType.LPWStr)] string pvParam,
             uint fWinIni);
-
     }
 }

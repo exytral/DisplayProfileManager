@@ -20,7 +20,7 @@ namespace DisplayProfileManager.Profiles.Persistence
 
         public ProfileStore(string appDataFolder)
         {
-            if (string.IsNullOrWhiteSpace(appDataFolder)) throw new ArgumentException("Profile storage folder is required.", nameof(appDataFolder));
+            if (string.IsNullOrWhiteSpace(appDataFolder)) throw new ArgumentException("Profile storage folder is required", nameof(appDataFolder));
 
             AppDataFolder = appDataFolder;
             _profilesFolderPath = Path.Combine(appDataFolder, "Profiles");
@@ -86,11 +86,7 @@ namespace DisplayProfileManager.Profiles.Persistence
             return false;
         }
 
-        internal static bool TryValidateManagedProfileIdentity(
-            string filePath,
-            Profile profile,
-            ISet<string> acceptedProfileIds,
-            out string failureReason)
+        internal static bool TryValidateManagedProfileIdentity(string filePath, Profile profile, ISet<string> acceptedProfileIds, out string failureReason)
         {
             failureReason = string.Empty;
             if (profile == null || acceptedProfileIds == null)

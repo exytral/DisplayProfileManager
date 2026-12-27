@@ -14,7 +14,9 @@ using NLog;
 
 using DisplayProfileManager.Application;
 using DisplayProfileManager.Audio;
+using DisplayProfileManager.Audio.Models;
 using DisplayProfileManager.Common;
+using DisplayProfileManager.Hotkeys;
 using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Scripts;
@@ -42,6 +44,8 @@ namespace DisplayProfileManager.UI.Windows
         private readonly ProfileEditorService _profileEditorService;
         private readonly SettingsCoordinator _settingsCoordinator;
         private readonly Func<IDisposable> _suspendAppHotkeysForCapture;
+        private readonly Func<HotkeyCoordinator> _getHotkeyCoordinator;
+        private StatusPresenter _status;
 
         private Profile _selectedProfile;
         private List<ProfileViewModel> _profileViewModels;
@@ -56,7 +60,8 @@ namespace DisplayProfileManager.UI.Windows
             IAudioDeviceService audioService,
             ProfileEditorService profileEditorService,
             SettingsCoordinator settingsCoordinator,
-            Func<IDisposable> suspendAppHotkeysForCapture)
+            Func<IDisposable> suspendAppHotkeysForCapture,
+            Func<HotkeyCoordinator> getHotkeyCoordinator)
         {
             _profileService = profileService ?? throw new ArgumentNullException(nameof(profileService));
             _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
@@ -66,6 +71,7 @@ namespace DisplayProfileManager.UI.Windows
             _profileEditorService = profileEditorService ?? throw new ArgumentNullException(nameof(profileEditorService));
             _settingsCoordinator = settingsCoordinator ?? throw new ArgumentNullException(nameof(settingsCoordinator));
             _suspendAppHotkeysForCapture = suspendAppHotkeysForCapture ?? throw new ArgumentNullException(nameof(suspendAppHotkeysForCapture));
+            _getHotkeyCoordinator = getHotkeyCoordinator ?? throw new ArgumentNullException(nameof(getHotkeyCoordinator));
 
             InitializeComponent();
             SetupEventHandlers();
@@ -80,25 +86,38 @@ namespace DisplayProfileManager.UI.Windows
             _profileService.ProfileDeleted += OnProfileDeleted;
             _profileService.ProfilesLoaded += OnProfilesLoaded;
             _profileService.ProfileApplied += OnProfileApplied;
+            _profileService.ProfileApplyFailed += OnProfileApplyFailed;
             _settingsService.SettingsChanged += OnSettingsChanged;
             _themeService.ThemeChanged += OnThemeChanged;
         }
 
-        private void OnSettingsChanged(object sender, DisplayProfileManager.Settings.Models.AppSettings settings)
+        private void OnSettingsChanged(object sender, Settings.Models.AppSettings settings)
         {
-            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
-                return;
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
 
-            // Settings notifications may originate off-thread while the persistence lock is held.
-            // Defer UI work and read the latest committed default when it actually executes.
+            // Settings can notify off-thread while the save lock is held, so read the saved values when this runs
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
-                    return;
+                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
 
-                ProfileDefaultBadgePolicy.Synchronize(
-                    _profileViewModels,
-                    _profileService.GetDefaultProfile()?.Id);
+                ProfileDefaultBadgePolicy.Synchronize(_profileViewModels, _profileService.GetDefaultProfile()?.Id);
+
+                bool allowLockKeys = _settingsService.AreLockKeysAsHotkeysAllowed();
+                if (_profileViewModels != null)
+                {
+                    foreach (var viewModel in _profileViewModels)
+                    {
+                        if (viewModel != null)
+                        {
+                            viewModel.AllowLockKeysAsHotkeys = allowLockKeys;
+                        }
+                    }
+                }
+
+                if (_selectedProfile != null)
+                {
+                    UpdateProfileDetails(_selectedProfile);
+                }
             }));
         }
 
@@ -110,7 +129,7 @@ namespace DisplayProfileManager.UI.Windows
                 return;
             }
 
-            if (StatusTextBlock.Inlines.FirstInline is System.Windows.Documents.Hyperlink updateLink)
+            if (Status.CurrentInline is System.Windows.Documents.Hyperlink updateLink)
                 ApplyUpdateNoticeForeground(updateLink);
 
             RefreshGeneratedProfileIcons();
@@ -118,8 +137,7 @@ namespace DisplayProfileManager.UI.Windows
 
         private void RefreshGeneratedProfileIcons()
         {
-            if (_profileViewModels == null)
-                return;
+            if (_profileViewModels == null) return;
 
             foreach (var viewModel in _profileViewModels)
             {
@@ -160,17 +178,10 @@ namespace DisplayProfileManager.UI.Windows
         {
             if (tryFindResource == null) throw new ArgumentNullException(nameof(tryFindResource));
 
-            return tryFindResource("SuccessButtonBackgroundBrush") != null
-                ? "SuccessButtonBackgroundBrush"
-                : "PrimaryTextBrush";
+            return tryFindResource("SuccessButtonBackgroundBrush") != null ? "SuccessButtonBackgroundBrush" : "PrimaryTextBrush";
         }
 
-        private static void ApplyUpdateNoticeForeground(System.Windows.Documents.Hyperlink link)
-        {
-            link.SetResourceReference(
-                System.Windows.Documents.TextElement.ForegroundProperty,
-                ResolveUpdateNoticeForegroundResourceKey(link.TryFindResource));
-        }
+        private static void ApplyUpdateNoticeForeground(System.Windows.Documents.Hyperlink link) => link.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, ResolveUpdateNoticeForegroundResourceKey(link.TryFindResource));
 
         public void ShowUpdateAvailableNotice(UpdateCheckResult result)
         {
@@ -190,16 +201,15 @@ namespace DisplayProfileManager.UI.Windows
                     e.Handled = true;
                 };
 
-                StatusTextBlock.Inlines.Clear();
-                StatusTextBlock.Inlines.Add(link);
+                Status.ShowInline(link);
                 ApplyUpdateNoticeForeground(link);
             });
         }
 
         public void ClearUpdateNotice()
         {
-            if (StatusTextBlock.Inlines.FirstInline is System.Windows.Documents.Hyperlink)
-                StatusTextBlock.Text = "Ready";
+            if (Status.CurrentInline is System.Windows.Documents.Hyperlink)
+                Status.Show("Ready");
         }
 
         private void LoadProfiles()
@@ -207,11 +217,11 @@ namespace DisplayProfileManager.UI.Windows
             try
             {
                 RefreshProfilesList();
-                StatusTextBlock.Text = "Ready";
+                Status.Show("Ready");
             }
             catch (Exception ex)
             {
-                StatusTextBlock.Text = $"Error loading profiles: {ex.Message}";
+                Status.Show($"Error loading profiles: {ex.Message}");
                 MessageBox.Show($"Error loading profiles: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -222,13 +232,15 @@ namespace DisplayProfileManager.UI.Windows
             _profileViewModels = [];
 
             var defaultProfileId = _profileService.GetDefaultProfile()?.Id;
+            bool allowLockKeys = _settingsService.AreLockKeysAsHotkeysAllowed();
 
             foreach (var profile in profiles)
             {
                 var viewModel = new ProfileViewModel(profile)
                 {
                     IsActive = profile.Id == _profileService.CurrentProfileId,
-                    IsDefault = profile.Id == defaultProfileId
+                    IsDefault = profile.Id == defaultProfileId,
+                    AllowLockKeysAsHotkeys = allowLockKeys
                 };
                 _profileViewModels.Add(viewModel);
             }
@@ -236,7 +248,41 @@ namespace DisplayProfileManager.UI.Windows
             ProfilesListBox.ItemsSource = _profileViewModels;
 
             if (profiles.Count == 0)
-                StatusTextBlock.Text = "No profiles found. Create your first profile to get started.";
+                Status.Show("No profiles found. Create your first profile to get started.");
+        }
+
+        private void AddAudioDetail(StackPanel panel, string label, AudioDeviceInfo saved, bool applies, double bottomMargin)
+        {
+            if (saved == null) return;
+
+            bool available = !applies || AudioDeviceMatcher.Resolve(saved, _audioService.GetDevices(saved.Type)).Device != null;
+            panel.Children.Add(SetThemeResourceReference(new TextBlock
+            {
+                Text = applies ? $"{label}: {saved.DisplayName}{(available ? "" : " (Unavailable)")}" : $"{label}: Not Applied",
+                Style = (Style)FindResource("PrimaryTextBlockStyle"),
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 0, bottomMargin)
+            }, TextBlock.ForegroundProperty, applies && available ? "SecondaryTextBrush" : "TertiaryTextBrush"));
+        }
+
+        internal static IEnumerable<string> GetDisplayVrrDetails(DisplayGroup group)
+        {
+            foreach (var member in group.AllMembers)
+            {
+                if (member.IsFreeSyncEnabled is bool enabled)
+                {
+                    yield return $"{DisplaySettingControl.FreeSyncLabel(member, group.AllMembers)}: {(enabled ? "On" : "Off")}";
+                }
+
+                if (member.VrrModelAllow != Vrr.Models.VrrModelAllow.DontChange)
+                {
+                    string name = !string.IsNullOrEmpty(member.ReadableDeviceName)
+                        ? member.ReadableDeviceName
+                        : (!string.IsNullOrEmpty(member.DeviceString) ? member.DeviceString : member.DeviceName);
+                    string label = group.IsCloneGroup ? $"G-SYNC ({name})" : "G-SYNC";
+                    yield return $"{label}: {Vrr.Models.VrrSetting.GetModelAllowLabel(member.VrrModelAllow)}";
+                }
+            }
         }
 
         private void UpdateProfileDetails(Profile profile)
@@ -363,8 +409,9 @@ namespace DisplayProfileManager.UI.Windows
                         string deviceText = displayMembers.Count > 1
                             ? string.Join("\n", displayMembers.Select(m =>
                             {
-                                var name = !string.IsNullOrEmpty(m.ReadableDeviceName) ? m.ReadableDeviceName
-                                        : (!string.IsNullOrEmpty(m.DeviceString) ? m.DeviceString : m.DeviceName);
+                                var name = !string.IsNullOrEmpty(m.ReadableDeviceName)
+                                    ? m.ReadableDeviceName
+                                    : (!string.IsNullOrEmpty(m.DeviceString) ? m.DeviceString : m.DeviceName);
                                 return m.IsCloneSource ? $"{name}  (Source)" : $"{name}  (Clone)";
                             }))
                             : (!string.IsNullOrEmpty(setting.ReadableDeviceName) ? setting.ReadableDeviceName
@@ -440,6 +487,19 @@ namespace DisplayProfileManager.UI.Windows
                             innerPanel.Children.Add(colorProfile);
                         }
 
+                        foreach (string vrrDetail in GetDisplayVrrDetails(group))
+                        {
+                            var vrrModel = SetThemeResourceReference(new TextBlock
+                            {
+                                Text = vrrDetail,
+                                TextWrapping = TextWrapping.Wrap,
+                                Style = (Style)FindResource("PrimaryTextBlockStyle"),
+                                FontSize = 12,
+                                Opacity = DisabledDisplayDetailOpacity
+                            }, TextBlock.ForegroundProperty, "SecondaryTextBrush");
+                            innerPanel.Children.Add(vrrModel);
+                        }
+
                         var dpi = SetThemeResourceReference(new TextBlock
                         {
                             Text = $"DPI: {setting.DpiString()}",
@@ -480,8 +540,9 @@ namespace DisplayProfileManager.UI.Windows
                         string deviceTextEnabled = displayMembers.Count > 1
                             ? string.Join("\n", displayMembers.Select(m =>
                             {
-                                var name = !string.IsNullOrEmpty(m.ReadableDeviceName) ? m.ReadableDeviceName
-                                        : (!string.IsNullOrEmpty(m.DeviceString) ? m.DeviceString : m.DeviceName);
+                                var name = !string.IsNullOrEmpty(m.ReadableDeviceName)
+                                    ? m.ReadableDeviceName
+                                    : (!string.IsNullOrEmpty(m.DeviceString) ? m.DeviceString : m.DeviceName);
                                 return m.IsCloneSource ? $"{name}  (Source)" : $"{name}  (Clone)";
                             }))
                             : (!string.IsNullOrEmpty(setting.ReadableDeviceName) ? setting.ReadableDeviceName
@@ -563,6 +624,18 @@ namespace DisplayProfileManager.UI.Windows
                             innerPanel.Children.Add(colorProfile);
                         }
 
+                        foreach (string vrrDetail in GetDisplayVrrDetails(group))
+                        {
+                            var vrrModel = SetThemeResourceReference(new TextBlock
+                            {
+                                Text = vrrDetail,
+                                TextWrapping = TextWrapping.Wrap,
+                                Style = (Style)FindResource("PrimaryTextBlockStyle"),
+                                FontSize = 12,
+                            }, TextBlock.ForegroundProperty, "SecondaryTextBrush");
+                            innerPanel.Children.Add(vrrModel);
+                        }
+
                         var dpi = SetThemeResourceReference(new TextBlock
                         {
                             Text = $"DPI: {setting.DpiString()}",
@@ -591,6 +664,18 @@ namespace DisplayProfileManager.UI.Windows
                     ProfileDetailsPanel.Children.Add(settingPanel);
                 }
             }
+
+            if (profile.VrrSettings?.Enabled == true)
+            {
+                ProfileDetailsPanel.Children.Add(SetThemeResourceReference(new TextBlock
+                {
+                    Text = $"Global G-SYNC: {profile.VrrSettings}",
+                    Style = (Style)FindResource("PrimaryTextBlockStyle"),
+                    FontSize = 12,
+                    Margin = new Thickness(0, 0, 0, 12)
+                }, TextBlock.ForegroundProperty, "SecondaryTextBrush"));
+            }
+
             SetManagementButtonsEnabled(true);
             DuplicateProfileButton.Visibility = Visibility.Visible;
 
@@ -638,9 +723,9 @@ namespace DisplayProfileManager.UI.Windows
             }
 
             // Audio Section
-            bool anyAudioApplies = profile.AudioSettings != null
-                && ((profile.AudioSettings.HasPlaybackDevice() && profile.AudioSettings.ApplyPlaybackDevice)
-                 || (profile.AudioSettings.HasCaptureDevice() && profile.AudioSettings.ApplyCaptureDevice));
+            bool anyAudioApplies = profile.AudioSettings != null &&
+                                   ((profile.AudioSettings.HasPlaybackDevice() && profile.AudioSettings.ApplyPlaybackDevice) ||
+                                    (profile.AudioSettings.HasCaptureDevice() && profile.AudioSettings.ApplyCaptureDevice));
 
             if (anyAudioApplies)
             {
@@ -655,44 +740,30 @@ namespace DisplayProfileManager.UI.Windows
 
                 var audioPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
 
-                if (profile.AudioSettings.HasPlaybackDevice())
-                {
-                    bool outputAvailable = !profile.AudioSettings.ApplyPlaybackDevice
-                        || _audioService.GetPlaybackDevices().Any(d => d.Id == profile.AudioSettings.DefaultPlaybackDeviceId);
-                    string outputText = profile.AudioSettings.ApplyPlaybackDevice
-                        ? $"Output: {profile.AudioSettings.PlaybackDeviceName}{(outputAvailable ? "" : " (Unavailable)")}"
-                        : "Output: Not Applied";
-                    var playbackDevice = SetThemeResourceReference(new TextBlock
-                    {
-                        Text = outputText,
-                        Style = (Style)FindResource("PrimaryTextBlockStyle"),
-                        FontSize = 12,
-                        Margin = new Thickness(0, 0, 0, 2)
-                    }, TextBlock.ForegroundProperty, profile.AudioSettings.ApplyPlaybackDevice && outputAvailable
-                        ? "SecondaryTextBrush"
-                        : "TertiaryTextBrush");
-                    audioPanel.Children.Add(playbackDevice);
-                }
-
-                if (profile.AudioSettings.HasCaptureDevice())
-                {
-                    bool inputAvailable = !profile.AudioSettings.ApplyCaptureDevice
-                        || _audioService.GetCaptureDevices().Any(d => d.Id == profile.AudioSettings.DefaultCaptureDeviceId);
-                    string inputText = profile.AudioSettings.ApplyCaptureDevice
-                        ? $"Input: {profile.AudioSettings.CaptureDeviceName}{(inputAvailable ? "" : " (Unavailable)")}"
-                        : "Input: Not Applied";
-                    var captureDevice = SetThemeResourceReference(new TextBlock
-                    {
-                        Text = inputText,
-                        Style = (Style)FindResource("PrimaryTextBlockStyle"),
-                        FontSize = 12
-                    }, TextBlock.ForegroundProperty, profile.AudioSettings.ApplyCaptureDevice && inputAvailable
-                        ? "SecondaryTextBrush"
-                        : "TertiaryTextBrush");
-                    audioPanel.Children.Add(captureDevice);
-                }
+                AddAudioDetail(audioPanel, "Output", profile.AudioSettings.GetSavedDevice(DeviceType.Playback), profile.AudioSettings.ApplyPlaybackDevice, 2);
+                AddAudioDetail(audioPanel, "Input", profile.AudioSettings.GetSavedDevice(DeviceType.Capture), profile.AudioSettings.ApplyCaptureDevice, 0);
 
                 ProfileDetailsPanel.Children.Add(audioPanel);
+            }
+
+            // Mouse Section
+            if (profile.MouseSettings?.AppliesAny() == true)
+            {
+                ProfileDetailsPanel.Children.Add(new TextBlock
+                {
+                    Text = profile.MouseSettings.Enabled ? "Mouse" : "Mouse (Disabled)",
+                    Style = (Style)FindResource("PrimaryTextBlockStyle"),
+                    FontWeight = FontWeights.Medium,
+                    Margin = new Thickness(0, 8, 0, 8)
+                });
+                ProfileDetailsPanel.Children.Add(SetThemeResourceReference(new TextBlock
+                {
+                    Text = profile.MouseSettings.ToString(),
+                    Style = (Style)FindResource("PrimaryTextBlockStyle"),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 12)
+                }, TextBlock.ForegroundProperty, profile.MouseSettings.Enabled ? "SecondaryTextBrush" : "TertiaryTextBrush"));
             }
 
             // Script Section
@@ -770,16 +841,15 @@ namespace DisplayProfileManager.UI.Windows
                 }, TextBlock.ForegroundProperty, "SecondaryTextBrush");
                 hotkeyPanel.Children.Add(hotkeyText);
 
-                var statusText = profile.HotkeyConfig.IsEnabled ? "Enabled" : "Disabled";
+                bool unavailable = SettingsWindow.IsHotkeyUnavailable(profile.HotkeyConfig, _settingsService.AreLockKeysAsHotkeysAllowed());
+                var statusText = unavailable ? "Unavailable" : (profile.HotkeyConfig.IsEnabled ? "Enabled" : "Disabled");
                 var hotkeyStatus = SetThemeResourceReference(new TextBlock
                 {
                     Text = $"{statusText}",
                     Style = (Style)FindResource("PrimaryTextBlockStyle"),
                     FontSize = 12,
                     FontWeight = FontWeights.Medium
-                }, TextBlock.ForegroundProperty, profile.HotkeyConfig.IsEnabled
-                    ? "SuccessButtonBackgroundBrush"
-                    : "TertiaryTextBrush");
+                }, TextBlock.ForegroundProperty, profile.HotkeyConfig.IsEnabled && !unavailable ? "SuccessButtonBackgroundBrush" : "TertiaryTextBrush");
                 hotkeyPanel.Children.Add(hotkeyStatus);
 
                 ProfileDetailsPanel.Children.Add(hotkeyPanel);
@@ -795,8 +865,7 @@ namespace DisplayProfileManager.UI.Windows
             ProfileDetailsPanel.Children.Add(metaInfo);
         }
 
-        private static T SetThemeResourceReference<T>(T element, DependencyProperty property, object resourceKey)
-            where T : FrameworkElement
+        private static T SetThemeResourceReference<T>(T element, DependencyProperty property, object resourceKey) where T : FrameworkElement
         {
             element.SetResourceReference(property, resourceKey);
             return element;
@@ -874,30 +943,32 @@ namespace DisplayProfileManager.UI.Windows
             {
                 try
                 {
-                    StatusTextBlock.Text = $"Applying '{profile.Name}'...";
+                    Status.Show($"Applying '{profile.Name}'...");
                     var applyWatch = Stopwatch.StartNew();
                     var applyResult = await _profileService.ApplyProfileAsync(profile, ApplySource.Window);
                     applyWatch.Stop();
 
                     if (!applyResult.Success)
                     {
-                        StatusTextBlock.Text = "Failed to apply profile";
+                        Status.Show(ProfileApplyFormatter.GetApplyFailureStatusVariants(profile.Name, ApplySource.Window, applyResult));
                         string errorDetails = ProfileApplyFormatter.GetApplyResultErrorMessage(profile.Name, applyResult);
                         _logger.Warn(errorDetails);
                         MessageBox.Show(errorDetails, "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
                     }
                     else
                     {
-                        string elapsed = $"{(applyWatch.Elapsed.TotalSeconds == 0 ? "0"
-                            : $"{Math.Ceiling(applyWatch.Elapsed.TotalSeconds * 10) / 10:0.#}")} {(Math.Ceiling(applyWatch.Elapsed.TotalSeconds * 10) / 10 == 1 ? "second" : "seconds")}";
+                        double seconds = Math.Ceiling(applyWatch.Elapsed.TotalSeconds * 10) / 10;
+                        string elapsed = $"{seconds:0.#} {(seconds == 1 ? "second" : "seconds")}";
 
-                        string warningSummary = ProfileApplyFormatter.GetApplyWarningSummary(applyResult);
-                        StatusTextBlock.Text = ProfileApplyFormatter.AppendApplyWarnings($"'{profile.Name}' applied in {elapsed}", warningSummary);
+                        Status.Show(ProfileApplyFormatter.AppendApplySummaries(
+                            $"'{profile.Name}' applied in {elapsed}",
+                            ProfileApplyFormatter.GetApplyWarningSummary(applyResult),
+                            ProfileApplyFormatter.GetApplyNoticeSummary(applyResult)));
                     }
                 }
                 catch (Exception ex)
                 {
-                    StatusTextBlock.Text = "Error applying profile";
+                    Status.Show("Error applying profile");
                     MessageBox.Show($"Exception: Error applying profile: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                     _logger.Error(ex, "Exception while applying profile");
                 }
@@ -958,7 +1029,7 @@ namespace DisplayProfileManager.UI.Windows
                 var duplicatedProfile = await _profileService.DuplicateProfileAsync(_selectedProfile.Id);
                 if (duplicatedProfile != null)
                 {
-                    StatusTextBlock.Text = $"Duplicated '{duplicatedProfile.Name}'";
+                    Status.Show($"Duplicated '{duplicatedProfile.Name}'");
 
                     RefreshProfilesList();
 
@@ -974,13 +1045,13 @@ namespace DisplayProfileManager.UI.Windows
                 }
                 else
                 {
-                    StatusTextBlock.Text = "Error duplicating profile";
+                    Status.Show("Error duplicating profile");
                     MessageBox.Show("Failed to duplicate profile. Please try again.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
             catch (Exception ex)
             {
-                StatusTextBlock.Text = "Error duplicating profile";
+                Status.Show("Error duplicating profile");
                 MessageBox.Show($"Error duplicating profile: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
@@ -994,13 +1065,17 @@ namespace DisplayProfileManager.UI.Windows
             if (_selectedProfile == null) return;
 
             var profileName = _selectedProfile.Name;
-            var result = MessageBox.Show($"Are you sure you want to delete '{profileName}'?\n\nThis action cannot be undone.", "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            var result = MessageBox.Show(
+                $"Are you sure you want to delete '{profileName}'?\n\nThis action cannot be undone.",
+                "Confirm Delete",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
             if (result == MessageBoxResult.Yes)
             {
                 try
                 {
                     await _profileService.DeleteProfileAsync(_selectedProfile.Id);
-                    StatusTextBlock.Text = $"Deleted '{profileName}'";
+                    Status.Show($"Deleted '{profileName}'");
                 }
                 catch (Exception ex)
                 {
@@ -1031,11 +1106,11 @@ namespace DisplayProfileManager.UI.Windows
 
                 var currentTheme = _settingsService.Settings.Theme;
                 _themeService.ApplyTheme(currentTheme);
-                StatusTextBlock.Text = "Refreshed";
+                Status.Show("Refreshed");
             }
             catch (Exception ex)
             {
-                StatusTextBlock.Text = "Error refreshing";
+                Status.Show("Error refreshing");
                 MessageBox.Show($"Error refreshing: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
@@ -1044,10 +1119,7 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
-        private void SettingsButton_Click(object sender, RoutedEventArgs e)
-        {
-            OpenSettingsWindow();
-        }
+        private void SettingsButton_Click(object sender, RoutedEventArgs e) => OpenSettingsWindow();
 
         public void OpenSettingsWindow()
         {
@@ -1056,17 +1128,15 @@ namespace DisplayProfileManager.UI.Windows
                 _settingsCoordinator,
                 _themeService,
                 _profileService,
-                _suspendAppHotkeysForCapture)
+                _suspendAppHotkeysForCapture,
+                _getHotkeyCoordinator)
             {
                 Owner = this
             };
             settingsWindow.ShowDialog();
         }
 
-        private void MinimizeButton_Click(object sender, RoutedEventArgs e)
-        {
-            WindowState = WindowState.Minimized;
-        }
+        private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
         private void MaximizeRestoreButton_Click(object sender, RoutedEventArgs e)
         {
@@ -1098,14 +1168,13 @@ namespace DisplayProfileManager.UI.Windows
                     Verb = "open"
                 };
                 Process.Start(startInfo);
-                StatusTextBlock.Text = "Opened data folder";
+                Status.Show("Opened data folder");
             }
             catch (Exception ex)
             {
-                StatusTextBlock.Text = "Error opening folder";
+                Status.Show("Error opening folder");
                 MessageBox.Show($"Error opening data folder: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
-
         }
 
         private async void MainWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
@@ -1227,7 +1296,7 @@ namespace DisplayProfileManager.UI.Windows
                     UpdateProfileDetails(_selectedProfile);
                 }
 
-                StatusTextBlock.Text = isNew ? $"'{profile.Name}' created" : $"'{profile.Name}' updated";
+                Status.Show(isNew ? $"'{profile.Name}' created" : $"'{profile.Name}' updated");
             });
         }
 
@@ -1265,6 +1334,19 @@ namespace DisplayProfileManager.UI.Windows
             };
         }
 
+        private StatusPresenter Status => _status ??= new StatusPresenter(StatusTextBlock);
+
+        private void OnProfileApplyFailed(object sender, ProfileApplyFailedEventArgs e)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                RefreshProfilesList();
+                // The window reports its own applies
+                if (e.Source != ApplySource.Window)
+                    Status.Show(ProfileApplyFormatter.GetApplyFailureStatusVariants(e.Profile.Name, e.Source, e.Result));
+            });
+        }
+
         private void OnProfileApplied(object sender, ProfileAppliedEventArgs e)
         {
             Dispatcher.Invoke(() =>
@@ -1288,10 +1370,9 @@ namespace DisplayProfileManager.UI.Windows
                 if (!appliedFromThisWindow)
                 {
                     string status = $"'{e.Profile.Name}' {GetApplySource(e.Source)} in {(e.DurationMilliseconds / 1000.0):0.0} seconds";
-                    StatusTextBlock.Text = ProfileApplyFormatter.AppendApplyWarnings(status, e.WarningSummary);
+                    Status.Show(ProfileApplyFormatter.AppendApplySummaries(status, e.WarningSummary, e.NoticeSummary));
                 }
             });
         }
-
     }
 }

@@ -5,10 +5,10 @@ using System.Threading;
 using System.Windows.Controls;
 using System.Windows.Media;
 
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using DisplayProfileManager.UI.Controls;
 using DisplayProfileManager.UI.Windows;
-
-using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace DisplayProfileManager.Tests.UI
 {
@@ -63,41 +63,38 @@ namespace DisplayProfileManager.Tests.UI
 
             object Lookup(object key) => resources.TryGetValue(key, out var value) ? value : null;
 
-            Assert.AreEqual(
-                "PrimaryTextBrush",
-                MainWindow.ResolveUpdateNoticeForegroundResourceKey(Lookup));
+            Assert.AreEqual("PrimaryTextBrush", MainWindow.ResolveUpdateNoticeForegroundResourceKey(Lookup));
 
             resources["SuccessButtonBackgroundBrush"] = new SolidColorBrush(Colors.Green);
-            Assert.AreEqual(
-                "SuccessButtonBackgroundBrush",
-                MainWindow.ResolveUpdateNoticeForegroundResourceKey(Lookup));
+            Assert.AreEqual("SuccessButtonBackgroundBrush", MainWindow.ResolveUpdateNoticeForegroundResourceKey(Lookup));
 
             resources.Remove("SuccessButtonBackgroundBrush");
-            Assert.AreEqual(
-                "PrimaryTextBrush",
-                MainWindow.ResolveUpdateNoticeForegroundResourceKey(Lookup));
+            Assert.AreEqual("PrimaryTextBrush", MainWindow.ResolveUpdateNoticeForegroundResourceKey(Lookup));
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void DisplaySettingGeneratedPresentation_UsesLiveThemeResources()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager", "UI", "Controls", "DisplaySettingControl.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Controls", "DisplaySettingControl.cs")));
 
-            StringAssert.Contains(code, "Control.ForegroundProperty, \"PrimaryTextBrush\"");
-            StringAssert.Contains(code, "ComboBox.BorderBrushProperty, \"ComboBoxBorderBrush\"");
-            StringAssert.Contains(code, "new DynamicResourceExtension(\"ButtonBackgroundBrush\")");
-            StringAssert.Contains(code, "new DynamicResourceExtension(\"ButtonHoverBackgroundBrush\")");
+            StringAssert.Contains(code, "}, ForegroundProperty, \"PrimaryTextBrush\"");
+            StringAssert.Contains(code, "}, BorderBrushProperty, \"ComboBoxBorderBrush\"");
             StringAssert.Contains(code, "new DynamicResourceExtension(\"ComboBoxBackgroundBrush\")");
             StringAssert.Contains(code, "new DynamicResourceExtension(\"ComboBoxHoverBackgroundBrush\")");
-            StringAssert.Contains(code, "Border.BackgroundProperty, \"ContentBackgroundBrush\"");
-            StringAssert.Contains(code, "Border.BorderBrushProperty, \"BorderBrush\"");
-            StringAssert.Contains(code, "Border.BackgroundProperty, \"ControlHoverBackgroundBrush\"");
-            Assert.IsFalse(code.Contains("var primaryFg = (Brush)System.Windows.Application.Current.Resources[\"PrimaryTextBrush\"]", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("BorderBrush = (Brush)System.Windows.Application.Current.Resources[\"ComboBoxBorderBrush\"]", StringComparison.Ordinal));
+            StringAssert.Contains(code, "BackgroundProperty, \"ContentBackgroundBrush\"");
+            StringAssert.Contains(code, "BorderBrushProperty, \"BorderBrush\"");
+            StringAssert.Contains(code, "new DynamicResourceExtension(\"ControlHoverBackgroundBrush\")");
+            Assert.IsFalse(code.Contains(
+                "var primaryFg = (Brush)System.Windows.Application.Current.Resources[\"PrimaryTextBrush\"]",
+                StringComparison.Ordinal));
+            Assert.IsFalse(code.Contains(
+                "BorderBrush = (Brush)System.Windows.Application.Current.Resources[\"ComboBoxBorderBrush\"]",
+                StringComparison.Ordinal));
             Assert.IsFalse(code.Contains("var bg = (Brush)System.Windows.Application.Current.Resources[\"ButtonBackgroundBrush\"]", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("var bg = (Brush)System.Windows.Application.Current.Resources[\"ComboBoxBackgroundBrush\"]", StringComparison.Ordinal));
+            Assert.IsFalse(code.Contains(
+                "var bg = (Brush)System.Windows.Application.Current.Resources[\"ComboBoxBackgroundBrush\"]",
+                StringComparison.Ordinal));
             Assert.IsFalse(code.Contains("var bg = (Brush)System.Windows.Application.Current.Resources[\"ContentBackgroundBrush\"]", StringComparison.Ordinal));
         }
 

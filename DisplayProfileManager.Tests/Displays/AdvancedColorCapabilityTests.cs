@@ -122,7 +122,7 @@ namespace DisplayProfileManager.Tests.Displays
                 IsEnabled = true,
                 IsHdrEnabled = false,
                 IsWcgEnabled = true,
-                TargetId = 9,
+                TargetId = 11,
             };
             var live = new DisplayConfigInfo
             {
@@ -131,8 +131,8 @@ namespace DisplayProfileManager.Tests.Displays
                 IsWcgSupported = true,
                 IsHdrEnabled = false,
                 IsWcgEnabled = false,
-                TargetId = 9,
-                RawTargetId = 9,
+                TargetId = 11,
+                RawTargetId = 11,
                 FriendlyName = "WCG-only",
             };
 

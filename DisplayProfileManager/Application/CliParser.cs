@@ -31,6 +31,10 @@ namespace DisplayProfileManager.Application
 
         public List<string> CommandQueue { get; } = [];
 
+        public bool WantsProfile => IsProfile || IsHeadless;
+
+        public bool OnlyActsOnRunningInstance => !WantsProfile && (IsRefresh || (IsTheme && string.IsNullOrEmpty(Theme)));
+
         public bool WantsExistingInstance => IsRefresh || IsTheme || IsProfile || IsHeadless || IsExit;
     }
 
@@ -126,10 +130,7 @@ namespace DisplayProfileManager.Application
             return arg.ToLowerInvariant().TrimStart('-', '/');
         }
 
-        public static bool IsRefresh(string normalized) =>
-            normalized.StartsWith("ref", StringComparison.Ordinal)
-            || normalized.StartsWith("rel", StringComparison.Ordinal)
-            || normalized == "r";
+        public static bool IsRefresh(string normalized) => normalized.StartsWith("ref", StringComparison.Ordinal) || normalized.StartsWith("rel", StringComparison.Ordinal) || normalized == "r";
 
         public static bool Matches(string normalized, string flag)
         {
@@ -145,10 +146,7 @@ namespace DisplayProfileManager.Application
 
         public static bool IsValueFor(string nextArg) => !string.IsNullOrEmpty(nextArg) && !IsOptionToken(nextArg);
 
-        internal static string BuildProfileCommand(string profile, ApplySource source) =>
-            source == ApplySource.DesktopContextMenu || source == ApplySource.StartMenuShortcut
-                ? $"PROFILE-SOURCE:{source}:{profile ?? ""}"
-                : $"PROFILE:{profile ?? ""}";
+        internal static string BuildProfileCommand(string profile, ApplySource source) => source == ApplySource.DesktopContextMenu || source == ApplySource.StartMenuShortcut ? $"PROFILE-SOURCE:{source}:{profile ?? ""}" : $"PROFILE:{profile ?? ""}";
 
         internal static bool TryParseProfileCommand(string value, out string profile, out ApplySource source)
         {

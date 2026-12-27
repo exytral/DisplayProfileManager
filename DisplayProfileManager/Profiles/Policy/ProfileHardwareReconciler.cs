@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using DisplayProfileManager.Audio.Models;
 using DisplayProfileManager.Displays.Models;
 using DisplayProfileManager.Displays.Policy;
 using DisplayProfileManager.Profiles.Models;
@@ -15,10 +17,10 @@ namespace DisplayProfileManager.Profiles.Policy
             {
                 return false;
             }
-            return setting.NativeWidth == 0
-                || setting.NativeHeight == 0
-                || string.IsNullOrEmpty(setting.ManufacturerName)
-                || string.IsNullOrEmpty(setting.ProductCodeID);
+            return setting.NativeWidth == 0 ||
+                   setting.NativeHeight == 0 ||
+                   string.IsNullOrEmpty(setting.ManufacturerName) ||
+                   string.IsNullOrEmpty(setting.ProductCodeID);
         }
 
         public static bool BackfillHardwareInfoFromLive(DisplaySetting setting, DisplayConfigInfo live)
@@ -112,6 +114,30 @@ namespace DisplayProfileManager.Profiles.Policy
             return changedProfiles;
         }
 
+        public static List<Profile> BackfillAudioDetailsAcrossProfiles(IEnumerable<Profile> profiles, Func<DeviceType, AudioDeviceList> getDevices)
+        {
+            var changedProfiles = new List<Profile>();
+
+            foreach (var type in new[] { DeviceType.Playback, DeviceType.Capture })
+            {
+                var incomplete = (profiles ?? [])
+                    .Where(p => p?.AudioSettings?.GetSavedDevice(type) is { } saved && string.IsNullOrEmpty(saved.HardwareId))
+                    .ToList();
+                if (incomplete.Count == 0) continue;
+
+                var devices = getDevices(type).Devices;
+                foreach (var profile in incomplete)
+                {
+                    string savedId = profile.AudioSettings.GetSavedDevice(type).Id;
+                    var device = devices.FirstOrDefault(d => string.Equals(d.Id, savedId, StringComparison.OrdinalIgnoreCase));
+                    if (device != null && profile.AudioSettings.FillMissingDetails(device) && !changedProfiles.Contains(profile))
+                        changedProfiles.Add(profile);
+                }
+            }
+
+            return changedProfiles;
+        }
+
         private static DisplaySetting ResolveSavedDisplaySetting(DisplaySetting source, IReadOnlyList<DisplaySetting> candidates)
         {
             if (source == null || candidates == null || candidates.Count == 0)
@@ -125,8 +151,8 @@ namespace DisplayProfileManager.Profiles.Policy
                     .Where(candidate =>
                         candidate != null &&
                         candidate.HasEdidIdentity &&
-                        string.Equals(candidate.ManufacturerName, source.ManufacturerName, System.StringComparison.OrdinalIgnoreCase) &&
-                        string.Equals(candidate.ProductCodeID, source.ProductCodeID, System.StringComparison.OrdinalIgnoreCase))
+                        string.Equals(candidate.ManufacturerName, source.ManufacturerName, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(candidate.ProductCodeID, source.ProductCodeID, StringComparison.OrdinalIgnoreCase))
                     .ToList();
 
                 if (edidMatches.Count == 1)
@@ -141,9 +167,7 @@ namespace DisplayProfileManager.Profiles.Policy
             }
 
             uint sourceTarget = source.TargetId & 0xFFFFu;
-            var targetMatches = candidates
-                .Where(candidate => candidate != null && (candidate.TargetId & 0xFFFFu) == sourceTarget)
-                .ToList();
+            var targetMatches = candidates.Where(candidate => candidate != null && (candidate.TargetId & 0xFFFFu) == sourceTarget).ToList();
 
             return targetMatches.Count == 1 ? targetMatches[0] : null;
         }
@@ -192,8 +216,8 @@ namespace DisplayProfileManager.Profiles.Policy
                 return false;
             }
 
-            var leftToRightCloneGroups = new Dictionary<string, string>(System.StringComparer.Ordinal);
-            var rightToLeftCloneGroups = new Dictionary<string, string>(System.StringComparer.Ordinal);
+            var leftToRightCloneGroups = new Dictionary<string, string>(StringComparer.Ordinal);
+            var rightToLeftCloneGroups = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (source, candidate) in associations)
             {
                 bool sourceCloned = !string.IsNullOrEmpty(source.CloneGroupId);
@@ -204,11 +228,13 @@ namespace DisplayProfileManager.Profiles.Policy
                 }
                 if (!sourceCloned) continue;
 
-                if (leftToRightCloneGroups.TryGetValue(source.CloneGroupId, out string mappedRight) && !string.Equals(mappedRight, candidate.CloneGroupId, System.StringComparison.Ordinal))
+                if (leftToRightCloneGroups.TryGetValue(source.CloneGroupId, out string mappedRight) &&
+                    !string.Equals(mappedRight, candidate.CloneGroupId, StringComparison.Ordinal))
                 {
                     return false;
                 }
-                if (rightToLeftCloneGroups.TryGetValue(candidate.CloneGroupId, out string mappedLeft) && !string.Equals(mappedLeft, source.CloneGroupId, System.StringComparison.Ordinal))
+                if (rightToLeftCloneGroups.TryGetValue(candidate.CloneGroupId, out string mappedLeft) &&
+                    !string.Equals(mappedLeft, source.CloneGroupId, StringComparison.Ordinal))
                 {
                     return false;
                 }
@@ -241,8 +267,8 @@ namespace DisplayProfileManager.Profiles.Policy
                         .Where(item =>
                             item != null &&
                             item.HasEdidIdentity &&
-                            string.Equals(item.ManufacturerName, source.ManufacturerName, System.StringComparison.OrdinalIgnoreCase) &&
-                            string.Equals(item.ProductCodeID, source.ProductCodeID, System.StringComparison.OrdinalIgnoreCase))
+                            string.Equals(item.ManufacturerName, source.ManufacturerName, StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(item.ProductCodeID, source.ProductCodeID, StringComparison.OrdinalIgnoreCase))
                         .ToList();
 
                     if (edidMatches.Count == 1)
@@ -252,9 +278,7 @@ namespace DisplayProfileManager.Profiles.Policy
                     else if (edidMatches.Count > 1)
                     {
                         uint sourceTarget = source.TargetId & 0xFFFFu;
-                        var targetMatches = edidMatches
-                            .Where(item => (item.TargetId & 0xFFFFu) == sourceTarget)
-                            .ToList();
+                        var targetMatches = edidMatches.Where(item => (item.TargetId & 0xFFFFu) == sourceTarget).ToList();
                         if (targetMatches.Count != 1)
                         {
                             return false;
@@ -266,9 +290,7 @@ namespace DisplayProfileManager.Profiles.Policy
                 if (candidate == null)
                 {
                     uint sourceTarget = source.TargetId & 0xFFFFu;
-                    var targetMatches = candidates
-                        .Where(item => item != null && (item.TargetId & 0xFFFFu) == sourceTarget)
-                        .ToList();
+                    var targetMatches = candidates.Where(item => item != null && (item.TargetId & 0xFFFFu) == sourceTarget).ToList();
                     if (targetMatches.Count != 1)
                     {
                         return false;
@@ -292,20 +314,25 @@ namespace DisplayProfileManager.Profiles.Policy
             return associations.Count == sources.Count;
         }
 
-        private static bool DisplayIntentEquals(DisplaySetting left, DisplaySetting right) =>
-            left.IsEnabled == right.IsEnabled &&
-            left.IsPrimary == right.IsPrimary &&
-            left.DisplayPositionX == right.DisplayPositionX &&
-            left.DisplayPositionY == right.DisplayPositionY &&
-            left.Width == right.Width &&
-            left.Height == right.Height &&
-            left.Frequency == right.Frequency &&
-            left.Rotation == right.Rotation &&
-            left.DpiScaling == right.DpiScaling &&
-            left.IsHdrEnabled == right.IsHdrEnabled &&
-            left.IsWcgEnabled == right.IsWcgEnabled &&
-            string.Equals(left.ColorProfile, right.ColorProfile, System.StringComparison.OrdinalIgnoreCase) &&
-            left.IsCloneSource == right.IsCloneSource;
+        private static bool DisplayIntentEquals(DisplaySetting left, DisplaySetting right)
+        {
+            return left.IsEnabled == right.IsEnabled &&
+                   left.IsPrimary == right.IsPrimary &&
+                   left.DisplayPositionX == right.DisplayPositionX &&
+                   left.DisplayPositionY == right.DisplayPositionY &&
+                   left.Width == right.Width &&
+                   left.Height == right.Height &&
+                   left.Frequency == right.Frequency &&
+                   left.Rotation == right.Rotation &&
+                   left.DpiScaling == right.DpiScaling &&
+                   left.IsHdrEnabled == right.IsHdrEnabled &&
+                   left.IsWcgEnabled == right.IsWcgEnabled &&
+                   string.Equals(left.ColorProfile, right.ColorProfile, StringComparison.OrdinalIgnoreCase) &&
+                   left.VrrModelAllow == right.VrrModelAllow &&
+                   left.IsFreeSyncEnabled == right.IsFreeSyncEnabled &&
+                   left.EdidSerialNumber == right.EdidSerialNumber &&
+                   left.IsCloneSource == right.IsCloneSource;
+        }
 
         public static bool MergeCanonicalHardwareSelfHealMetadata(Profile targetProfile, Profile canonicalProfile)
         {
@@ -362,10 +389,7 @@ namespace DisplayProfileManager.Profiles.Policy
                 if (string.IsNullOrEmpty(canonical.ProductCodeID) && !string.IsNullOrEmpty(metadata.ProductCodeID))
                     canonical.ProductCodeID = metadata.ProductCodeID;
 
-                MergeDurableCapabilityEvidence(
-                    canonical,
-                    metadata.LastKnownHdrSupported,
-                    metadata.LastKnownWcgSupported);
+                MergeDurableCapabilityEvidence(canonical, metadata.LastKnownHdrSupported, metadata.LastKnownWcgSupported);
             }
 
             return true;

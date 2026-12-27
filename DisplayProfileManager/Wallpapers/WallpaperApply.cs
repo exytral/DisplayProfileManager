@@ -74,7 +74,10 @@ namespace DisplayProfileManager.Wallpapers
             }
         }
 
-        internal static PicturePreflightResult PreflightPictureAssignments(WallpaperSettings snapshot, IReadOnlyDictionary<string, string> monitorMap, Func<string, bool> fileExists)
+        internal static PicturePreflightResult PreflightPictureAssignments(
+            WallpaperSettings snapshot,
+            IReadOnlyDictionary<string, string> monitorMap,
+            Func<string, bool> fileExists)
         {
             var result = new PicturePreflightResult();
             if (snapshot?.PerMonitor == null || monitorMap == null || fileExists == null)
@@ -155,12 +158,13 @@ namespace DisplayProfileManager.Wallpapers
                 return WallpaperApplyOutcome.Failed;
             }
 
-            return setterFailures > 0 || preflight.HasUnavailableLiveAssignments
-                ? WallpaperApplyOutcome.Partial
-                : WallpaperApplyOutcome.Success;
+            return setterFailures > 0 || preflight.HasUnavailableLiveAssignments ? WallpaperApplyOutcome.Partial : WallpaperApplyOutcome.Success;
         }
 
-        internal static bool TryCapturePictureRollbackSnapshot(IEnumerable<string> monitorIds, Func<string, string> getWallpaper, out PictureRollbackSnapshot snapshot)
+        internal static bool TryCapturePictureRollbackSnapshot(
+            IEnumerable<string> monitorIds,
+            Func<string, string> getWallpaper,
+            out PictureRollbackSnapshot snapshot)
         {
             snapshot = null;
             if (monitorIds == null || getWallpaper == null)
@@ -170,9 +174,7 @@ namespace DisplayProfileManager.Wallpapers
 
             var ids = monitorIds.ToList();
             var normalizedIds = ids.Select(NormalizeMonitorDevicePath).ToList();
-            if (ids.Count == 0 ||
-                normalizedIds.Any(string.IsNullOrEmpty) ||
-                normalizedIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != ids.Count)
+            if (ids.Count == 0 || normalizedIds.Any(string.IsNullOrEmpty) || normalizedIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != ids.Count)
             {
                 return false;
             }
@@ -241,8 +243,7 @@ namespace DisplayProfileManager.Wallpapers
                 return true;
             }
 
-            if (rememberPictureRollback == null ||
-                !TryCapturePictureRollbackSnapshot(monitorIds, getWallpaper, out PictureRollbackSnapshot snapshot))
+            if (rememberPictureRollback == null || !TryCapturePictureRollbackSnapshot(monitorIds, getWallpaper, out PictureRollbackSnapshot snapshot))
             {
                 _logger.Warn("Picture source recovery state could not be captured before mutation");
                 return false;
@@ -295,14 +296,14 @@ namespace DisplayProfileManager.Wallpapers
             Func<IReadOnlyList<string>, WallpaperApplyOutcome> activateSpotlight)
         {
             if (activateSpotlight == null ||
-                !WallpaperMonitorMapper.TryResolveCurrentActiveSpotlightMonitorIds(
+                !TryResolveCurrentActiveSpotlightMonitorIds(
                     currentDisplays,
                     getMonitorCount,
                     getMonitorDevicePathAt,
                     getMonitorRect,
                     out List<string> currentActiveMonitorIds))
             {
-                _logger.Warn("Spotlight apply aborted before mutation: the current-active wallpaper monitor domain could not be established authoritatively.");
+                _logger.Warn("Spotlight apply aborted before mutation: the current-active wallpaper monitor domain could not be established authoritatively");
                 return WallpaperApplyOutcome.Failed;
             }
 
@@ -324,14 +325,10 @@ namespace DisplayProfileManager.Wallpapers
             Func<IReadOnlyList<string>, WallpaperApplyOutcome> activateSpotlight)
         {
             if (activateSpotlight == null ||
-                !TryGetAttachedDesktopMonitorIdsStrict(
-                    getMonitorCount,
-                    getMonitorDevicePathAt,
-                    getMonitorRect,
-                    out List<string> attachedMonitorIds) ||
+                !TryGetAttachedDesktopMonitorIdsStrict(getMonitorCount, getMonitorDevicePathAt, getMonitorRect, out List<string> attachedMonitorIds) ||
                 attachedMonitorIds.Count == 0)
             {
-                _logger.Warn("Spotlight apply aborted before mutation: the attached wallpaper monitor domain could not be established authoritatively.");
+                _logger.Warn("Spotlight apply aborted before mutation: the attached wallpaper monitor domain could not be established authoritatively");
                 return WallpaperApplyOutcome.Failed;
             }
 
@@ -421,36 +418,32 @@ namespace DisplayProfileManager.Wallpapers
 
             try
             {
-                dw = WindowsWallpaperPlatform.CreateDesktopWallpaper();
-                if (!WindowsWallpaperPlatform.TryDetectCurrentModeForApply(dw, out sourceMode))
+                dw = CreateDesktopWallpaper();
+                if (!TryDetectCurrentModeForApply(dw, out sourceMode))
                 {
                     _logger.Warn("Wallpaper apply aborted before mutation: Slideshow ownership status could not be established");
                     return false;
                 }
                 if (sourceMode == WallpaperMode.Picture)
                 {
-                    if (!TryCapturePictureSharedRollbackState(
-                        () => dw.GetBackgroundColor(),
-                        () => dw.GetPosition(),
-                        out priorColor,
-                        out priorPosition))
+                    if (!TryCapturePictureSharedRollbackState(() => dw.GetBackgroundColor(), () => dw.GetPosition(), out priorColor, out priorPosition))
                     {
-                        _logger.Warn("Wallpaper transition from Picture aborted before mutation: prior background color or position could not be captured exactly.");
+                        _logger.Warn("Wallpaper transition from Picture aborted before mutation: prior background color or position could not be captured exactly");
                         return false;
                     }
                 }
                 else
                 {
-                    priorColor = WindowsWallpaperPlatform.SafeGetBackgroundColor(dw);
-                    priorPosition = WindowsWallpaperPlatform.SafeGetPosition(dw);
+                    priorColor = SafeGetBackgroundColor(dw);
+                    priorPosition = SafeGetPosition(dw);
                 }
 
                 if ((snapshot.Mode == WallpaperMode.Spotlight && sourceMode != WallpaperMode.Spotlight) ||
                     (sourceMode == WallpaperMode.Slideshow && snapshot.Mode == WallpaperMode.Solid))
                 {
-                    if (!WindowsWallpaperPlatform.TryGetHkcuString(ControlPanelDesktopSubkey, WallpaperValue, out priorLegacyWallpaperExists, out priorLegacyWallpaper))
+                    if (!TryGetHkcuString(ControlPanelDesktopSubkey, WallpaperValue, out priorLegacyWallpaperExists, out priorLegacyWallpaper))
                     {
-                        _logger.Warn($"Wallpaper transition {sourceMode} -> {snapshot.Mode} aborted before mutation: prior legacy wallpaper registration could not be captured for rollback.");
+                        _logger.Warn($"Wallpaper transition {sourceMode} -> {snapshot.Mode} aborted before mutation: prior legacy wallpaper registration could not be captured for rollback");
                         return false;
                     }
                     legacyWallpaperCaptured = true;
@@ -471,7 +464,7 @@ namespace DisplayProfileManager.Wallpapers
 
                     if ((snapshot.Mode == WallpaperMode.Solid || snapshot.Mode == WallpaperMode.Spotlight) && priorSlideshowSource == null)
                     {
-                        _logger.Warn($"Wallpaper transition {sourceMode} -> {snapshot.Mode} aborted before mutation: prior Slideshow ownership could not be captured for rollback.");
+                        _logger.Warn($"Wallpaper transition {sourceMode} -> {snapshot.Mode} aborted before mutation: prior Slideshow ownership could not be captured for rollback");
                         return false;
                     }
                 }
@@ -479,11 +472,11 @@ namespace DisplayProfileManager.Wallpapers
                 PicturePreflightResult picturePreflight = null;
                 if (snapshot.Mode == WallpaperMode.Picture)
                 {
-                    var monitorMap = WallpaperMonitorMapper.BuildMonitorMap();
+                    var monitorMap = BuildMonitorMap();
                     picturePreflight = PreflightPictureAssignments(snapshot, monitorMap, System.IO.File.Exists);
                     if (!picturePreflight.HasViableAssignments)
                     {
-                        _logger.Warn($"Wallpaper transition {sourceMode} -> Picture aborted before mutation: no viable live picture assignments ({picturePreflight.DisconnectedCount} disconnected, {picturePreflight.MissingCount} missing).");
+                        _logger.Warn($"Wallpaper transition {sourceMode} -> Picture aborted before mutation: no viable live picture assignments ({picturePreflight.DisconnectedCount} disconnected, {picturePreflight.MissingCount} missing)");
                         return false;
                     }
                 }
@@ -491,7 +484,7 @@ namespace DisplayProfileManager.Wallpapers
                 {
                     if (!TryPrepareSlideshowSource(snapshot.SlideshowConfig?.SourcePaths, out slideshowSource))
                     {
-                        _logger.Warn($"Wallpaper transition {sourceMode} -> Slideshow aborted before mutation: no resolvable slideshow source.");
+                        _logger.Warn($"Wallpaper transition {sourceMode} -> Slideshow aborted before mutation: no resolvable slideshow source");
                         return false;
                     }
                 }
@@ -505,7 +498,7 @@ namespace DisplayProfileManager.Wallpapers
                             monitorId => dw.GetWallpaper(monitorId),
                             captured => priorPictureRollback = captured))
                     {
-                        _logger.Warn($"Wallpaper transition {sourceMode} -> {snapshot.Mode} aborted before mutation: exact per-monitor Picture rollback state could not be captured.");
+                        _logger.Warn($"Wallpaper transition {sourceMode} -> {snapshot.Mode} aborted before mutation: exact per-monitor Picture rollback state could not be captured");
                         return false;
                     }
                 }
@@ -538,29 +531,24 @@ namespace DisplayProfileManager.Wallpapers
                         case WallpaperTransitionStep.SetPictureWallpapers:
                             return ApplyPictureWallpapers(dw, picturePreflight);
                         case WallpaperTransitionStep.SetSlideshowSource:
-                            return ApplySlideshowSource(dw, slideshowSource)
-                                ? WallpaperApplyOutcome.Success
-                                : WallpaperApplyOutcome.Failed;
+                            return ApplySlideshowSource(dw, slideshowSource) ? WallpaperApplyOutcome.Success : WallpaperApplyOutcome.Failed;
                         case WallpaperTransitionStep.SetSlideshowOptions:
                             return ApplySlideshowOptions(dw, snapshot.SlideshowConfig);
                         case WallpaperTransitionStep.EstablishDestinationMode:
                             return EstablishDestinationMode(snapshot.Mode);
                         case WallpaperTransitionStep.NotifySettings:
-                            WindowsWallpaperPlatform.NotifyWallpaperSettingsChanged();
+                            NotifyWallpaperSettingsChanged();
                             return WallpaperApplyOutcome.Success;
                         case WallpaperTransitionStep.VerifyDestinationMode:
                             if (snapshot.Mode == WallpaperMode.Slideshow)
                             {
                                 return VerifySlideshowOwnershipSettled(
-                                    () => WindowsWallpaperPlatform.HkcuDword(WallpapersSubkey, BackgroundTypeValue),
-                                    () => WindowsWallpaperPlatform.GetSlideshowActiveForOwnership(dw),
+                                    () => HkcuDword(WallpapersSubkey, BackgroundTypeValue),
+                                    () => GetSlideshowActiveForOwnership(dw),
                                     milliseconds => System.Threading.Thread.Sleep(milliseconds));
                             }
 
-                            return VerifyDestinationOwnership(
-                                snapshot.Mode,
-                                () => WindowsWallpaperPlatform.DetectCurrentMode(dw),
-                                () => WindowsWallpaperPlatform.GetSlideshowActiveForOwnership(dw));
+                            return VerifyDestinationOwnership(snapshot.Mode, () => DetectCurrentMode(dw), () => GetSlideshowActiveForOwnership(dw));
                         case WallpaperTransitionStep.ActivateSpotlight:
                             return PrepareSpotlightDestinationApply(
                                 sourceMode,
@@ -584,17 +572,28 @@ namespace DisplayProfileManager.Wallpapers
                     sourceMode,
                     outcome,
                     mutationStarted,
-                    () => RestorePriorOwner(dw, sourceMode, priorColor, priorPosition, priorSlideshowSource, priorSlideshowOptions, priorSlideshowTick, legacyWallpaperCaptured, priorLegacyWallpaperExists, priorLegacyWallpaper, priorPictureRollback));
+                    () => RestorePriorOwner(
+                        dw,
+                        sourceMode,
+                        priorColor,
+                        priorPosition,
+                        priorSlideshowSource,
+                        priorSlideshowOptions,
+                        priorSlideshowTick,
+                        legacyWallpaperCaptured,
+                        priorLegacyWallpaperExists,
+                        priorLegacyWallpaper,
+                        priorPictureRollback));
 
                 if (outcome == WallpaperApplyOutcome.Failed)
                 {
-                    _logger.Error($"Wallpaper transition {sourceMode} -> {snapshot.Mode} failed before the destination was fully established.");
+                    _logger.Error($"Wallpaper transition {sourceMode} -> {snapshot.Mode} failed before the destination was fully established");
                     return false;
                 }
 
                 if (outcome == WallpaperApplyOutcome.Partial)
                 {
-                    _logger.Warn($"Wallpaper transition {sourceMode} -> {snapshot.Mode} partially applied; one or more represented destination properties could not be established.");
+                    _logger.Warn($"Wallpaper transition {sourceMode} -> {snapshot.Mode} partially applied; one or more represented destination properties could not be established");
                     return false;
                 }
 
@@ -609,7 +608,18 @@ namespace DisplayProfileManager.Wallpapers
                         sourceMode,
                         WallpaperApplyOutcome.Failed,
                         mutationStarted,
-                        () => RestorePriorOwner(dw, sourceMode, priorColor, priorPosition, priorSlideshowSource, priorSlideshowOptions, priorSlideshowTick, legacyWallpaperCaptured, priorLegacyWallpaperExists, priorLegacyWallpaper, priorPictureRollback));
+                        () => RestorePriorOwner(
+                            dw,
+                            sourceMode,
+                            priorColor,
+                            priorPosition,
+                            priorSlideshowSource,
+                            priorSlideshowOptions,
+                            priorSlideshowTick,
+                            legacyWallpaperCaptured,
+                            priorLegacyWallpaperExists,
+                            priorLegacyWallpaper,
+                            priorPictureRollback));
                 }
                 _logger.Error(ex, "Wallpaper apply failed");
                 return false;
@@ -641,10 +651,7 @@ namespace DisplayProfileManager.Wallpapers
             }
         }
 
-        internal static WallpaperApplyOutcome ApplyBackgroundColor(IDesktopWallpaper dw, uint color)
-        {
-            return ApplyBackgroundColor(() => dw.SetBackgroundColor(color));
-        }
+        internal static WallpaperApplyOutcome ApplyBackgroundColor(IDesktopWallpaper dw, uint color) => ApplyBackgroundColor(() => dw.SetBackgroundColor(color));
 
         internal static WallpaperApplyOutcome ApplyPosition(Action setPosition)
         {
@@ -667,14 +674,13 @@ namespace DisplayProfileManager.Wallpapers
 
         internal static WallpaperApplyOutcome ApplyPosition(IDesktopWallpaper dw, string position)
         {
-            var outcome = ApplyPosition(() => dw.SetPosition(WindowsWallpaperPlatform.StringToPosition(position)));
+            var outcome = ApplyPosition(() => dw.SetPosition(StringToPosition(position)));
             if (outcome == WallpaperApplyOutcome.Success)
                 _logger.Debug($"Wallpaper position set to '{position}'");
             return outcome;
         }
 
-        internal static WallpaperApplyOutcome ApplyPictureWallpapers(IDesktopWallpaper dw, PicturePreflightResult preflight) =>
-            ApplyPictureWallpapers(preflight, (monitorId, path) => dw.SetWallpaper(monitorId, path));
+        internal static WallpaperApplyOutcome ApplyPictureWallpapers(IDesktopWallpaper dw, PicturePreflightResult preflight) => ApplyPictureWallpapers(preflight, (monitorId, path) => dw.SetWallpaper(monitorId, path));
 
         internal static WallpaperApplyOutcome ApplyPictureWallpapers(PicturePreflightResult preflight, Action<string, string> setWallpaper)
         {
@@ -702,6 +708,7 @@ namespace DisplayProfileManager.Wallpapers
             _logger.Info($"Picture wallpaper assignment: {applied} applied, {setterFailures} setter failures, {preflight.DisconnectedCount} disconnected, {preflight.MissingCount} missing");
             return ClassifyPictureApplyOutcome(preflight, applied, setterFailures);
         }
+
         internal static bool TryPrepareSlideshowSource(List<string> paths, out SlideshowSourceHandle handle)
         {
             handle = null;
@@ -730,6 +737,7 @@ namespace DisplayProfileManager.Wallpapers
                 return false;
             }
         }
+
         internal static bool ApplySlideshowSource(IDesktopWallpaper dw, SlideshowSourceHandle source)
         {
             if (source?.Array == null)
@@ -777,19 +785,14 @@ namespace DisplayProfileManager.Wallpapers
                 return WallpaperApplyOutcome.Failed;
             }
 
-            var options = config.Shuffle
-                ? DesktopSlideshowOptions.ShuffleImages
-                : DesktopSlideshowOptions.None;
-            var outcome = ApplySlideshowOptions(() =>
-                dw.SetSlideshowOptions(options, config.IntervalSeconds * 1000));
+            var options = config.Shuffle ? DesktopSlideshowOptions.ShuffleImages : DesktopSlideshowOptions.None;
+            var outcome = ApplySlideshowOptions(() => dw.SetSlideshowOptions(options, config.IntervalSeconds * 1000));
             if (outcome == WallpaperApplyOutcome.Success)
                 _logger.Debug($"Slideshow options: {config.IntervalSeconds}s, shuffle {config.Shuffle}");
             return outcome;
         }
 
-        internal static WallpaperApplyOutcome SupersedeSlideshowOwnership(
-            Func<bool?> readSlideshowActive,
-            Func<bool> establishSolidOwnership)
+        internal static WallpaperApplyOutcome SupersedeSlideshowOwnership(Func<bool?> readSlideshowActive, Func<bool> establishSolidOwnership)
         {
             if (readSlideshowActive == null || establishSolidOwnership == null)
             {
@@ -831,14 +834,10 @@ namespace DisplayProfileManager.Wallpapers
                 return WallpaperApplyOutcome.Failed;
             }
         }
-        internal static WallpaperApplyOutcome SupersedeSlideshowOwnership(IDesktopWallpaper dw) =>
-            SupersedeSlideshowOwnership(
-                () => WindowsWallpaperPlatform.GetSlideshowActiveForOwnership(dw),
-                ApplyClassicSolidOwnershipBridge);
 
-        internal static bool ApplyClassicSolidOwnershipBridge(
-            Func<bool> writeEmptyLegacyWallpaper,
-            Func<bool> applyEmptyLegacyWallpaper)
+        internal static WallpaperApplyOutcome SupersedeSlideshowOwnership(IDesktopWallpaper dw) => SupersedeSlideshowOwnership(() => GetSlideshowActiveForOwnership(dw), ApplyClassicSolidOwnershipBridge);
+
+        internal static bool ApplyClassicSolidOwnershipBridge(Func<bool> writeEmptyLegacyWallpaper, Func<bool> applyEmptyLegacyWallpaper)
         {
             if (writeEmptyLegacyWallpaper == null || applyEmptyLegacyWallpaper == null)
             {
@@ -859,12 +858,8 @@ namespace DisplayProfileManager.Wallpapers
         internal static bool ApplyClassicSolidOwnershipBridge()
         {
             return ApplyClassicSolidOwnershipBridge(
-                () => WindowsWallpaperPlatform.SetHkcuString(ControlPanelDesktopSubkey, WallpaperValue, string.Empty),
-                () => SystemParametersInfo(
-                    SpiSetDeskWallpaper,
-                    0,
-                    string.Empty,
-                    SpifUpdateIniFile | SpifSendChange));
+                () => SetHkcuString(ControlPanelDesktopSubkey, WallpaperValue, string.Empty),
+                () => SystemParametersInfo(SpiSetDeskWallpaper, 0, string.Empty, SpifUpdateIniFile | SpifSendChange));
         }
 
         internal static bool RecoverPriorOwnerAfterFailure(Func<bool> restorePriorOwner)
@@ -891,10 +886,9 @@ namespace DisplayProfileManager.Wallpapers
             bool mutationStarted,
             Func<bool> restorePriorOwner)
         {
-            bool requiresRecovery =
-                mutationStarted &&
-                (outcome == WallpaperApplyOutcome.Failed ||
-                 (sourceMode == WallpaperMode.Picture && outcome == WallpaperApplyOutcome.Partial));
+            bool requiresRecovery = mutationStarted &&
+                                    (outcome == WallpaperApplyOutcome.Failed ||
+                                     (sourceMode == WallpaperMode.Picture && outcome == WallpaperApplyOutcome.Partial));
 
             return !requiresRecovery || RecoverPriorOwnerAfterFailure(restorePriorOwner);
         }
@@ -964,6 +958,7 @@ namespace DisplayProfileManager.Wallpapers
 
             return complete;
         }
+
         internal static bool RestorePriorOwner(
             IDesktopWallpaper dw,
             WallpaperMode sourceMode,
@@ -985,8 +980,8 @@ namespace DisplayProfileManager.Wallpapers
                 () => RestoreSharedWallpaperState(dw, priorColor, priorPosition),
                 () => ActivateSpotlightDestination(dw, normalizePresentation: false) == WallpaperApplyOutcome.Success,
                 () => DeactivateSpotlight() == WallpaperApplyOutcome.Success,
-                value => WindowsWallpaperPlatform.SetHkcuString(ControlPanelDesktopSubkey, WallpaperValue, value),
-                () => WindowsWallpaperPlatform.DeleteHkcuValue(ControlPanelDesktopSubkey, WallpaperValue),
+                value => SetHkcuString(ControlPanelDesktopSubkey, WallpaperValue, value),
+                () => DeleteHkcuValue(ControlPanelDesktopSubkey, WallpaperValue),
                 () => RestoreSourceWallpaperOwnership(dw, sourceMode, priorSlideshowSource, priorSlideshowOptions, priorSlideshowTick),
                 () => EstablishDestinationMode(sourceMode) == WallpaperApplyOutcome.Success,
                 NotifyWallpaperSettingsChanged,
@@ -994,10 +989,9 @@ namespace DisplayProfileManager.Wallpapers
                 message => _logger.Error(message),
                 priorPictureRollback == null
                     ? null
-                    : () => RestorePictureRollbackSnapshot(
-                        priorPictureRollback,
-                        (monitorId, path) => dw.SetWallpaper(monitorId, path)));
+                    : () => RestorePictureRollbackSnapshot(priorPictureRollback, (monitorId, path) => dw.SetWallpaper(monitorId, path)));
         }
+
         internal static bool RestoreSharedWallpaperState(IDesktopWallpaper dw, uint priorColor, DesktopWallpaperPosition priorPosition)
         {
             try
@@ -1051,11 +1045,7 @@ namespace DisplayProfileManager.Wallpapers
             }
         }
 
-        internal static bool RestoreLegacyWallpaperRegistration(
-            bool priorValueExisted,
-            string priorValue,
-            Func<string, bool> setValue,
-            Func<bool> deleteValue)
+        internal static bool RestoreLegacyWallpaperRegistration(bool priorValueExisted, string priorValue, Func<string, bool> setValue, Func<bool> deleteValue)
         {
             if (priorValueExisted)
             {
@@ -1065,11 +1055,7 @@ namespace DisplayProfileManager.Wallpapers
             return deleteValue != null && deleteValue();
         }
 
-        internal static WallpaperApplyOutcome DeactivateSpotlight(
-            bool modeIsSpotlight,
-            bool providerEnabled,
-            Func<bool> resetMode,
-            Func<bool> disableProvider)
+        internal static WallpaperApplyOutcome DeactivateSpotlight(bool modeIsSpotlight, bool providerEnabled, Func<bool> resetMode, Func<bool> disableProvider)
         {
             try
             {
@@ -1111,13 +1097,13 @@ namespace DisplayProfileManager.Wallpapers
 
         internal static WallpaperApplyOutcome DeactivateSpotlight()
         {
-            bool modeIsSpotlight = WindowsWallpaperPlatform.HkcuDword(WallpapersSubkey, BackgroundTypeValue) == BackgroundTypeSpotlight;
-            bool providerEnabled = WindowsWallpaperPlatform.HkcuDword(DesktopSpotlightSubkey, DesktopSpotlightValue) == 1;
+            bool modeIsSpotlight = HkcuDword(WallpapersSubkey, BackgroundTypeValue) == BackgroundTypeSpotlight;
+            bool providerEnabled = HkcuDword(DesktopSpotlightSubkey, DesktopSpotlightValue) == 1;
             return DeactivateSpotlight(
                 modeIsSpotlight,
                 providerEnabled,
-                () => WindowsWallpaperPlatform.SetHkcuDword(WallpapersSubkey, BackgroundTypeValue, BackgroundTypePicture, create: true),
-                () => WindowsWallpaperPlatform.SetHkcuDword(DesktopSpotlightSubkey, DesktopSpotlightValue, 0, create: false));
+                () => SetHkcuDword(WallpapersSubkey, BackgroundTypeValue, BackgroundTypePicture, create: true),
+                () => SetHkcuDword(DesktopSpotlightSubkey, DesktopSpotlightValue, 0, create: false));
         }
 
         internal static WallpaperApplyOutcome ActivateSpotlight(Func<bool> enableProvider, Func<bool> selectMode)
@@ -1158,10 +1144,7 @@ namespace DisplayProfileManager.Wallpapers
             };
         }
 
-        internal static WallpaperApplyOutcome EstablishDestinationMode(
-            WallpaperMode mode,
-            Func<int, bool> writeMode,
-            Func<int?> readMode)
+        internal static WallpaperApplyOutcome EstablishDestinationMode(WallpaperMode mode, Func<int, bool> writeMode, Func<int?> readMode)
         {
             int? backgroundType = BackgroundTypeForMode(mode);
             if (!backgroundType.HasValue || writeMode == null || readMode == null)
@@ -1185,12 +1168,13 @@ namespace DisplayProfileManager.Wallpapers
                 return WallpaperApplyOutcome.Failed;
             }
         }
+
         internal static WallpaperApplyOutcome EstablishDestinationMode(WallpaperMode mode)
         {
             return EstablishDestinationMode(
                 mode,
-                value => WindowsWallpaperPlatform.SetHkcuDword(WallpapersSubkey, BackgroundTypeValue, value, create: true),
-                () => WindowsWallpaperPlatform.HkcuDword(WallpapersSubkey, BackgroundTypeValue));
+                value => SetHkcuDword(WallpapersSubkey, BackgroundTypeValue, value, create: true),
+                () => HkcuDword(WallpapersSubkey, BackgroundTypeValue));
         }
 
         internal static WallpaperApplyOutcome VerifyDestinationMode(WallpaperMode expectedMode, Func<WallpaperMode> detectMode)
@@ -1327,14 +1311,16 @@ namespace DisplayProfileManager.Wallpapers
             int? providerEnabled,
             bool? slideshowActive,
             IEnumerable<string> renderedWallpaperPaths,
-            Func<string, bool> fileExists = null) =>
-            IsSpotlightDestinationEstablished(
+            Func<string, bool> fileExists = null)
+        {
+            return IsSpotlightDestinationEstablished(
                 backgroundType,
                 providerEnabled,
                 slideshowActive,
                 positionIsFill: true,
                 renderedWallpaperPaths,
                 fileExists);
+        }
 
         internal static bool IsSpotlightDestinationEstablished(
             int? backgroundType,
@@ -1344,17 +1330,14 @@ namespace DisplayProfileManager.Wallpapers
             IEnumerable<string> renderedWallpaperPaths,
             Func<string, bool> fileExists = null)
         {
-            if (backgroundType != BackgroundTypeSpotlight || providerEnabled != 1 ||
-                !slideshowActive.HasValue || slideshowActive.Value || !positionIsFill)
+            if (backgroundType != BackgroundTypeSpotlight || providerEnabled != 1 || !slideshowActive.HasValue || slideshowActive.Value || !positionIsFill)
             {
                 return false;
             }
 
             var paths = renderedWallpaperPaths?.ToList() ?? [];
-            return paths.Count > 0 && paths.All(path =>
-                !string.IsNullOrWhiteSpace(path) &&
-                SpotlightProvider.IsSpotlightProviderPath(path) &&
-                (fileExists == null || fileExists(path)));
+            return paths.Count > 0 &&
+                   paths.All(path => !string.IsNullOrWhiteSpace(path) && IsSpotlightProviderPath(path) && (fileExists == null || fileExists(path)));
         }
 
         internal static List<string> GetRenderedWallpaperPaths(IDesktopWallpaper dw, IEnumerable<string> monitorIds)
@@ -1412,12 +1395,9 @@ namespace DisplayProfileManager.Wallpapers
             }
         }
 
-        internal static bool PaintSpotlightProviderImage(
-            string path,
-            Func<string, bool> isUsableImage,
-            Action<string> paint)
+        internal static bool PaintSpotlightProviderImage(string path, Func<string, bool> isUsableImage, Action<string> paint)
         {
-            if (string.IsNullOrWhiteSpace(path) || !SpotlightProvider.IsVerifiedSpotlightProviderPath(path) || isUsableImage == null || paint == null)
+            if (string.IsNullOrWhiteSpace(path) || !IsVerifiedSpotlightProviderPath(path) || isUsableImage == null || paint == null)
             {
                 return false;
             }
@@ -1445,15 +1425,13 @@ namespace DisplayProfileManager.Wallpapers
             Func<string, bool> isUsableImage,
             Action<string, string> paint)
         {
-            if (string.IsNullOrWhiteSpace(path) || !SpotlightProvider.IsVerifiedSpotlightProviderPath(path) ||
-                monitorIds == null || isUsableImage == null || paint == null)
+            if (string.IsNullOrWhiteSpace(path) || !IsVerifiedSpotlightProviderPath(path) || monitorIds == null || isUsableImage == null || paint == null)
             {
                 return false;
             }
 
             List<string> ids = [.. monitorIds];
-            if (ids.Count == 0 || ids.Any(string.IsNullOrWhiteSpace) ||
-                ids.Distinct(StringComparer.OrdinalIgnoreCase).Count() != ids.Count)
+            if (ids.Count == 0 || ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct(StringComparer.OrdinalIgnoreCase).Count() != ids.Count)
             {
                 return false;
             }
@@ -1515,8 +1493,9 @@ namespace DisplayProfileManager.Wallpapers
             Func<bool> refreshSelection,
             Func<bool> verifyDestination,
             Func<string> selectRepaintPath,
-            Func<string, bool> paintProviderImage) =>
-            ActivateSpotlightDestination(
+            Func<string, bool> paintProviderImage)
+        {
+            return ActivateSpotlightDestination(
                 enableDesktopBackground,
                 relinquishPreviousOwner,
                 enableProvider,
@@ -1526,6 +1505,7 @@ namespace DisplayProfileManager.Wallpapers
                 verifyDestination,
                 selectRepaintPath,
                 paintProviderImage);
+        }
 
         internal static WallpaperApplyOutcome ActivateSpotlightDestination(
             Func<bool> enableDesktopBackground,
@@ -1538,8 +1518,14 @@ namespace DisplayProfileManager.Wallpapers
             Func<string> selectRepaintPath,
             Func<string, bool> paintProviderImage)
         {
-            if (enableDesktopBackground == null || relinquishPreviousOwner == null || enableProvider == null || selectMode == null ||
-                refreshSelection == null || verifyDestination == null || selectRepaintPath == null || paintProviderImage == null)
+            if (enableDesktopBackground == null ||
+                relinquishPreviousOwner == null ||
+                enableProvider == null ||
+                selectMode == null ||
+                refreshSelection == null ||
+                verifyDestination == null ||
+                selectRepaintPath == null ||
+                paintProviderImage == null)
             {
                 return WallpaperApplyOutcome.Failed;
             }
@@ -1577,7 +1563,7 @@ namespace DisplayProfileManager.Wallpapers
                 }
 
                 string repaintPath = selectRepaintPath();
-                if (string.IsNullOrWhiteSpace(repaintPath) || !SpotlightProvider.IsVerifiedSpotlightProviderPath(repaintPath))
+                if (string.IsNullOrWhiteSpace(repaintPath) || !IsVerifiedSpotlightProviderPath(repaintPath))
                 {
                     _logger.Warn("Desktop Spotlight mode/provider was selected, but no verified provider-owned repaint image is available");
                     return WallpaperApplyOutcome.Failed;
@@ -1608,12 +1594,13 @@ namespace DisplayProfileManager.Wallpapers
                 return WallpaperApplyOutcome.Failed;
             }
         }
+
         internal static WallpaperApplyOutcome ActivateSpotlightDestination(
             IDesktopWallpaper dw,
             IReadOnlyList<string> attachedMonitorIds = null,
             bool normalizePresentation = true)
         {
-            if (WindowsWallpaperPlatform.HkcuDword(BackgroundAppsSubkey, BackgroundAppsDisabled) == 1)
+            if (HkcuDword(BackgroundAppsSubkey, BackgroundAppsDisabled) == 1)
             {
                 _logger.Warn("Desktop Spotlight destination cannot be established while background apps are disabled globally");
                 return WallpaperApplyOutcome.Failed;
@@ -1624,7 +1611,7 @@ namespace DisplayProfileManager.Wallpapers
             {
                 monitorIds = [.. attachedMonitorIds];
             }
-            else if (!WallpaperMonitorMapper.TryResolveCurrentActiveSpotlightMonitorIds(
+            else if (!TryResolveCurrentActiveSpotlightMonitorIds(
                 DisplayConfigService.GetDisplayConfigs(),
                 () => dw.GetMonitorDevicePathCount(),
                 index => dw.GetMonitorDevicePathAt(index),
@@ -1641,20 +1628,26 @@ namespace DisplayProfileManager.Wallpapers
                 return WallpaperApplyOutcome.Failed;
             }
 
-            bool VerifyDestination() => IsSpotlightDestinationEstablished(
-                WindowsWallpaperPlatform.HkcuDword(WallpapersSubkey, BackgroundTypeValue),
-                WindowsWallpaperPlatform.HkcuDword(DesktopSpotlightSubkey, DesktopSpotlightValue),
-                WindowsWallpaperPlatform.GetSlideshowActiveForOwnership(dw),
-                !normalizePresentation || dw.GetPosition() == DesktopWallpaperPosition.Fill,
-                GetRenderedWallpaperPaths(dw, monitorIds),
-                IsUsableSpotlightProviderImage);
+            bool VerifyDestination()
+            {
+                return IsSpotlightDestinationEstablished(
+                    HkcuDword(WallpapersSubkey, BackgroundTypeValue),
+                    HkcuDword(DesktopSpotlightSubkey, DesktopSpotlightValue),
+                    GetSlideshowActiveForOwnership(dw),
+                    !normalizePresentation || dw.GetPosition() == DesktopWallpaperPosition.Fill,
+                    GetRenderedWallpaperPaths(dw, monitorIds),
+                    IsUsableSpotlightProviderImage);
+            }
 
-            string SelectRepaintPath() => SpotlightProvider.SelectSpotlightRepaintPath(
-                GetRenderedWallpaperPaths(dw, monitorIds),
-                EnumerateSpotlightProviderImages(SpotlightIrisRoot, newestFirst: true),
-                EnumerateSpotlightProviderImages(SpotlightBuiltInRoot, newestFirst: false),
-                IsUsableSpotlightProviderImage,
-                IsLandscapeSpotlightProviderImage);
+            string SelectRepaintPath()
+            {
+                return SelectSpotlightRepaintPath(
+                    GetRenderedWallpaperPaths(dw, monitorIds),
+                    EnumerateSpotlightProviderImages(SpotlightIrisRoot, newestFirst: true),
+                    EnumerateSpotlightProviderImages(SpotlightBuiltInRoot, newestFirst: false),
+                    IsUsableSpotlightProviderImage,
+                    IsLandscapeSpotlightProviderImage);
+            }
 
             Func<bool> normalizeSpotlightPresentation = normalizePresentation
                 ? () => NormalizeSpotlightPositionToFill(() => dw.SetPosition(DesktopWallpaperPosition.Fill))
@@ -1663,14 +1656,10 @@ namespace DisplayProfileManager.Wallpapers
             return ActivateSpotlightDestination(
                 () => TryEnableDesktopBackground(dw),
                 () => RelinquishWallpaperForSpotlight(dw),
-                () => WindowsWallpaperPlatform.SetHkcuDword(DesktopSpotlightSubkey, DesktopSpotlightValue, 1, create: true),
-                () => WindowsWallpaperPlatform.SetHkcuDword(WallpapersSubkey, BackgroundTypeValue, BackgroundTypeSpotlight, create: true),
+                () => SetHkcuDword(DesktopSpotlightSubkey, DesktopSpotlightValue, 1, create: true),
+                () => SetHkcuDword(WallpapersSubkey, BackgroundTypeValue, BackgroundTypeSpotlight, create: true),
                 () => RefreshSpotlightSelection(
-                    () => SystemParametersInfo(
-                        SpiSetDeskWallpaper,
-                        0,
-                        null,
-                        SpifUpdateIniFile | SpifSendChange),
+                    () => SystemParametersInfo(SpiSetDeskWallpaper, 0, null, SpifUpdateIniFile | SpifSendChange),
                     NotifyWallpaperSettingsChanged),
                 normalizeSpotlightPresentation,
                 VerifyDestination,
@@ -1714,13 +1703,14 @@ namespace DisplayProfileManager.Wallpapers
                 return false;
             }
         }
+
         internal static bool RelinquishWallpaperForSpotlight(IDesktopWallpaper dw)
         {
             // Current Settings clears legacy wallpaper ownership before Spotlight provider selection; keep that OS-coupled handoff isolated here
             return RelinquishWallpaperForSpotlight(
-                () => WindowsWallpaperPlatform.GetSlideshowActiveForOwnership(dw),
+                () => GetSlideshowActiveForOwnership(dw),
                 () => SupersedeSlideshowOwnership(dw),
-                () => WindowsWallpaperPlatform.DeleteHkcuValue(ControlPanelDesktopSubkey, WallpaperValue));
+                () => DeleteHkcuValue(ControlPanelDesktopSubkey, WallpaperValue));
         }
     }
 }

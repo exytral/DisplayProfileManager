@@ -10,6 +10,8 @@ namespace DisplayProfileManager.Displays.Models
         public string ManufacturerName { get; set; } = string.Empty;
         public string ProductCodeID { get; set; } = string.Empty;
         public string MonitorDevicePath { get; set; } = string.Empty;
+        public bool MonitorQuerySucceeded { get; set; }
+        public bool TargetAvailable { get; set; } = true;
         public AdapterLuid AdapterId { get; set; }
         public uint TargetId { get; set; }
         public uint RawTargetId { get; set; }

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -41,10 +42,7 @@ namespace DisplayProfileManager.Tests.Profiles
                 Directory.Delete(_appDataFolder, true);
         }
 
-        private static ProfileService CreateService(
-            string appDataFolder,
-            Func<List<DisplayConfigInfo>> getDisplays,
-            IProfileStore profileStore = null)
+        private static ProfileService CreateService(string appDataFolder, Func<List<DisplayConfigInfo>> getDisplays, IProfileStore profileStore = null)
         {
             var settings = new SettingsService(new SettingsStore(appDataFolder));
             return new ProfileService(
@@ -59,13 +57,14 @@ namespace DisplayProfileManager.Tests.Profiles
 
         private sealed class BlockingProfileStore(string appDataFolder) : IProfileStore
         {
-            private readonly TaskCompletionSource<bool> _releaseFirstWrite =
-                new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly TaskCompletionSource<bool> _releaseFirstWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
             private int _writeCount;
 
             public string AppDataFolder { get; } = appDataFolder;
-            public TaskCompletionSource<bool> FirstWriteStarted { get; } =
-                new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public TaskCompletionSource<bool> FirstWriteStarted { get; } = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
             public string LastWrittenJson { get; private set; }
 
             public string[] EnumerateProfileFiles() => [];
@@ -96,8 +95,7 @@ namespace DisplayProfileManager.Tests.Profiles
 
         private Profile MakeProfile(string name) => new(name);
 
-        private Profile ProfileWithHotkey(string name, System.Windows.Input.Key key,
-            System.Windows.Input.ModifierKeys mods, bool enabled = true)
+        private Profile ProfileWithHotkey(string name, System.Windows.Input.Key key, System.Windows.Input.ModifierKeys mods, bool enabled = true)
         {
             var p = MakeProfile(name);
             p.HotkeyConfig = new HotkeyConfig(key, mods, enabled);
@@ -252,8 +250,8 @@ namespace DisplayProfileManager.Tests.Profiles
             var metadataSnapshot = ProfileDraftFactory.CreateWorkingCopy(canonical);
             metadataSnapshot.DisplaySettings[0].NativeWidth = 3840;
             metadataSnapshot.DisplaySettings[0].NativeHeight = 2160;
-            metadataSnapshot.DisplaySettings[0].ManufacturerName = "SAM";
-            metadataSnapshot.DisplaySettings[0].ProductCodeID = "1234";
+            metadataSnapshot.DisplaySettings[0].ManufacturerName = "MAN";
+            metadataSnapshot.DisplaySettings[0].ProductCodeID = "1001";
             metadataSnapshot.DisplaySettings[0].LastKnownHdrSupported = true;
             metadataSnapshot.DisplaySettings[0].LastKnownWcgSupported = false;
 
@@ -273,8 +271,8 @@ namespace DisplayProfileManager.Tests.Profiles
             Assert.AreEqual("newer user edit", final.Description);
             Assert.AreEqual(3840, final.DisplaySettings[0].NativeWidth);
             Assert.AreEqual(2160, final.DisplaySettings[0].NativeHeight);
-            Assert.AreEqual("SAM", final.DisplaySettings[0].ManufacturerName);
-            Assert.AreEqual("1234", final.DisplaySettings[0].ProductCodeID);
+            Assert.AreEqual("MAN", final.DisplaySettings[0].ManufacturerName);
+            Assert.AreEqual("1001", final.DisplaySettings[0].ProductCodeID);
             Assert.AreEqual(true, final.DisplaySettings[0].LastKnownHdrSupported);
             Assert.AreEqual(false, final.DisplaySettings[0].LastKnownWcgSupported);
 
@@ -282,8 +280,8 @@ namespace DisplayProfileManager.Tests.Profiles
             Assert.AreEqual("newer user edit", persisted.Description);
             Assert.AreEqual(3840, persisted.DisplaySettings[0].NativeWidth);
             Assert.AreEqual(2160, persisted.DisplaySettings[0].NativeHeight);
-            Assert.AreEqual("SAM", persisted.DisplaySettings[0].ManufacturerName);
-            Assert.AreEqual("1234", persisted.DisplaySettings[0].ProductCodeID);
+            Assert.AreEqual("MAN", persisted.DisplaySettings[0].ManufacturerName);
+            Assert.AreEqual("1001", persisted.DisplaySettings[0].ProductCodeID);
             Assert.AreEqual(true, persisted.DisplaySettings[0].LastKnownHdrSupported);
             Assert.AreEqual(false, persisted.DisplaySettings[0].LastKnownWcgSupported);
         }
@@ -310,8 +308,8 @@ namespace DisplayProfileManager.Tests.Profiles
             var staleRepair = ProfileDraftFactory.CreateWorkingCopy(canonical);
             staleRepair.DisplaySettings[0].NativeWidth = 3840;
             staleRepair.DisplaySettings[0].NativeHeight = 2160;
-            staleRepair.DisplaySettings[0].ManufacturerName = "SAM";
-            staleRepair.DisplaySettings[0].ProductCodeID = "1234";
+            staleRepair.DisplaySettings[0].ManufacturerName = "MAN";
+            staleRepair.DisplaySettings[0].ProductCodeID = "1001";
             staleRepair.DisplaySettings[0].LastKnownHdrSupported = true;
             staleRepair.DisplaySettings[0].LastKnownWcgSupported = false;
 
@@ -334,8 +332,8 @@ namespace DisplayProfileManager.Tests.Profiles
             Assert.AreEqual("newer user edit", final.Description);
             Assert.AreEqual(3840, final.DisplaySettings[0].NativeWidth);
             Assert.AreEqual(2160, final.DisplaySettings[0].NativeHeight);
-            Assert.AreEqual("SAM", final.DisplaySettings[0].ManufacturerName);
-            Assert.AreEqual("1234", final.DisplaySettings[0].ProductCodeID);
+            Assert.AreEqual("MAN", final.DisplaySettings[0].ManufacturerName);
+            Assert.AreEqual("1001", final.DisplaySettings[0].ProductCodeID);
             Assert.AreEqual(true, final.DisplaySettings[0].LastKnownHdrSupported);
             Assert.AreEqual(false, final.DisplaySettings[0].LastKnownWcgSupported);
         }
@@ -549,29 +547,14 @@ namespace DisplayProfileManager.Tests.Profiles
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void GetProfileByName_WhenNotFound_ReturnsNull()
+        [DataRow("B")]
+        [DataRow("")]
+        [DataRow(null)]
+        public void GetProfileByName_UnknownOrEmpty_ReturnsNull(string name)
         {
             Seed(MakeProfile("A"));
 
-            Assert.IsNull(_pm.GetProfileByName("B"));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void GetProfileByName_NullInput_ReturnsNull()
-        {
-            Seed(MakeProfile("A"));
-
-            Assert.IsNull(_pm.GetProfileByName(null));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void GetProfileByName_EmptyInput_ReturnsNull()
-        {
-            Seed(MakeProfile("A"));
-
-            Assert.IsNull(_pm.GetProfileByName(string.Empty));
+            Assert.IsNull(_pm.GetProfileByName(name));
         }
 
         // HasProfile
@@ -598,10 +581,7 @@ namespace DisplayProfileManager.Tests.Profiles
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void GetUniqueProfileName_WhenNameNotTaken_ReturnsOriginal()
-        {
-            Assert.AreEqual("Profile", _pm.GetUniqueProfileName("Profile"));
-        }
+        public void GetUniqueProfileName_WhenNameNotTaken_ReturnsOriginal() => Assert.AreEqual("Profile", _pm.GetUniqueProfileName("Profile"));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -693,9 +673,10 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             var p = MakeProfile("Old");
             Seed(p);
-            p.Name = "New";
+            var updated = ProfileDraftFactory.CreateWorkingCopy(p);
+            updated.Name = "New";
 
-            _pm.UpdateProfile(p);
+            _pm.UpdateProfile(updated);
 
             Assert.AreEqual("New", _pm.GetProfile(p.Id).Name);
         }
@@ -790,9 +771,30 @@ namespace DisplayProfileManager.Tests.Profiles
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DuplicateProfile_UnknownId_ReturnsNull()
+        public void DuplicateProfile_UnknownId_ReturnsNull() => Assert.IsNull(_pm.DuplicateProfile(Guid.NewGuid().ToString()));
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task DuplicateProfileAsync_AddsTheCopyOnlyWhenItIsSaved(bool saveFails)
         {
-            Assert.IsNull(_pm.DuplicateProfile(Guid.NewGuid().ToString()));
+            var source = MakeProfile("Profile");
+            Seed(source);
+            string profilesFolder = Path.Combine(_appDataFolder, "Profiles");
+            if (saveFails)
+            {
+                if (Directory.Exists(profilesFolder))
+                    Directory.Delete(profilesFolder, true);
+
+                File.WriteAllText(profilesFolder, "A file in place of the folder");
+            }
+
+            var copy = await _pm.DuplicateProfileAsync(source.Id);
+
+            Assert.AreEqual(saveFails, copy == null);
+            Assert.AreEqual(saveFails ? 1 : 2, _pm.GetAllProfiles().Count);
+            Assert.AreEqual(!saveFails, copy != null && File.ReadAllText(Directory.GetFiles(profilesFolder).Single()).Contains(copy.Id));
         }
 
         [TestMethod]
@@ -853,7 +855,7 @@ namespace DisplayProfileManager.Tests.Profiles
         public void DuplicateProfile_CopiesAudioSettings()
         {
             var original = MakeProfile("A");
-            original.AudioSettings = new AudioSetting("pb-id", "Speakers", "cap-id", "Mic")
+            original.AudioSettings = new AudioSetting("pb-id", "Speakers", "cap-id", "Microphone")
             {
                 Enabled = true,
                 ApplyPlaybackDevice = true
@@ -898,29 +900,15 @@ namespace DisplayProfileManager.Tests.Profiles
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void GetApplyResultErrorMessage_ContainsDisplayConfigStatus()
+        public void GetApplyResultErrorMessage_FailedStages_ShowsEachAsFalse()
         {
-            var result = new ProfileApplyResult { DisplayConfigApplied = false };
+            string message = ProfileApplyFormatter.GetApplyResultErrorMessage(
+                "X",
+                new ProfileApplyResult { DisplayConfigApplied = false, DpiChanged = false, AudioSuccess = false });
 
-            StringAssert.Contains(ProfileApplyFormatter.GetApplyResultErrorMessage("X", result), "Display");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void GetApplyResultErrorMessage_ContainsDpiStatus()
-        {
-            var result = new ProfileApplyResult { DpiChanged = false };
-
-            StringAssert.Contains(ProfileApplyFormatter.GetApplyResultErrorMessage("X", result), "DPI");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void GetApplyResultErrorMessage_ContainsAudioStatus()
-        {
-            var result = new ProfileApplyResult { AudioSuccess = false };
-
-            StringAssert.Contains(ProfileApplyFormatter.GetApplyResultErrorMessage("X", result), "Audio");
+            StringAssert.Contains(message, "Display Layout: False");
+            StringAssert.Contains(message, "DPI: False");
+            StringAssert.Contains(message, "Audio: False");
         }
 
         [TestMethod]
@@ -1031,47 +1019,38 @@ namespace DisplayProfileManager.Tests.Profiles
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void SelectRollbackTarget_RecoveryDisabled_ReturnsNone()
+        [DataRow(false, true, true, "None")]
+        [DataRow(true, true, true, "PreviousProfile")]
+        [DataRow(true, true, false, "Snapshot")]
+        [DataRow(true, false, true, "Snapshot")]
+        [DataRow(true, false, false, "Snapshot")]
+        public void SelectRollbackTarget_FollowsSettings(bool rollback, bool toPreviousProfile, bool hasPreviousProfile, string expected)
         {
-            var target = ProfileRollbackPolicy.SelectRollbackTarget(rollbackAfterApplyFailure: false, rollbackToPreviousProfile: true, hasPreviousProfile: true);
-
-            Assert.AreEqual(ProfileRollbackPolicy.RollbackTarget.None, target);
+            Assert.AreEqual(expected, ProfileRollbackPolicy.SelectRollbackTarget(rollback, toPreviousProfile, hasPreviousProfile).ToString());
         }
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void SelectRollbackTarget_PreviousProfileRecoveryWithPreviousProfile_ReturnsPreviousProfile()
+        public async Task LoadProfilesAsync_OneBadFile_LoadsTheOthers()
         {
-            var target = ProfileRollbackPolicy.SelectRollbackTarget(rollbackAfterApplyFailure: true, rollbackToPreviousProfile: true, hasPreviousProfile: true);
+            var good = ProfileDraftFactory.CreateNewProfile("Profile");
+            Assert.IsTrue(await _pm.AddProfileAsync(good));
+            File.WriteAllText(Path.Combine(_appDataFolder, "Profiles", $"{Guid.NewGuid()}.dpm"), "{");
 
-            Assert.AreEqual(ProfileRollbackPolicy.RollbackTarget.PreviousProfile, target);
+            Assert.IsTrue(await _pm.LoadProfilesAsync());
+            Assert.AreEqual(good.Id, _pm.GetAllProfiles().Single().Id);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void SelectRollbackTarget_PreviousProfileRecoveryWithoutPreviousProfile_ReturnsSnapshot()
+        public async Task LoadProfilesAsync_EveryFileBad_KeepsLoadedProfiles()
         {
-            var target = ProfileRollbackPolicy.SelectRollbackTarget(rollbackAfterApplyFailure: true, rollbackToPreviousProfile: true, hasPreviousProfile: false);
+            var profile = ProfileDraftFactory.CreateNewProfile("Profile");
+            Assert.IsTrue(await _pm.AddProfileAsync(profile));
+            File.WriteAllText(Path.Combine(_appDataFolder, "Profiles", $"{profile.Id}.dpm"), "{");
 
-            Assert.AreEqual(ProfileRollbackPolicy.RollbackTarget.Snapshot, target);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void SelectRollbackTarget_SnapshotRecovery_ReturnsSnapshot()
-        {
-            var target = ProfileRollbackPolicy.SelectRollbackTarget(rollbackAfterApplyFailure: true, rollbackToPreviousProfile: false, hasPreviousProfile: true);
-
-            Assert.AreEqual(ProfileRollbackPolicy.RollbackTarget.Snapshot, target);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void SelectRollbackTarget_SnapshotRecoveryWithoutPreviousProfile_ReturnsSnapshot()
-        {
-            var target = ProfileRollbackPolicy.SelectRollbackTarget(rollbackAfterApplyFailure: true, rollbackToPreviousProfile: false, hasPreviousProfile: false);
-
-            Assert.AreEqual(ProfileRollbackPolicy.RollbackTarget.Snapshot, target);
+            Assert.IsFalse(await _pm.LoadProfilesAsync());
+            Assert.AreSame(profile, _pm.GetProfile(profile.Id));
         }
     }
 
@@ -1105,11 +1084,11 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             var live = new List<DisplayConfigInfo>
             {
-                Live(1, "MAN", "A1B2", "\\\\.\\DISPLAY1"),
-                Live(2, "MAN", "A1B2", "\\\\.\\DISPLAY2")
+                Live(1, "MAN", "1001", "\\\\.\\DISPLAY1"),
+                Live(2, "MAN", "1001", "\\\\.\\DISPLAY2")
             };
 
-            var resolved = DisplayAddressResolver.ResolveLiveDisplay(Stored(2, "MAN", "A1B2"), live);
+            var resolved = DisplayAddressResolver.ResolveLiveDisplay(Stored(2, "MAN", "1001"), live);
 
             Assert.AreEqual(2u, resolved.TargetId, "Two identical panels must resolve to the stored port, not to whichever matches first.");
         }
@@ -1120,11 +1099,11 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             var live = new List<DisplayConfigInfo>
             {
-                Live(1, "DEV", "C3D4", "\\\\.\\DISPLAY1"),
-                Live(2, "MAN", "A1B2", "\\\\.\\DISPLAY2")
+                Live(1, "DEV", "1002", "\\\\.\\DISPLAY1"),
+                Live(2, "MAN", "1001", "\\\\.\\DISPLAY2")
             };
 
-            var resolved = DisplayAddressResolver.ResolveLiveDisplay(Stored(1, "MAN", "A1B2"), live);
+            var resolved = DisplayAddressResolver.ResolveLiveDisplay(Stored(1, "MAN", "1001"), live);
 
             Assert.AreEqual(2u, resolved.TargetId);
             Assert.AreEqual("\\\\.\\DISPLAY2", resolved.DeviceName);
@@ -1134,9 +1113,9 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void ResolveLiveDisplay_AppliesToPortWhenCapturedMonitorIsAbsent()
         {
-            var live = new List<DisplayConfigInfo> { Live(1, "DEV", "C3D4", "\\\\.\\DISPLAY1") };
+            var live = new List<DisplayConfigInfo> { Live(1, "DEV", "1002", "\\\\.\\DISPLAY1") };
 
-            var resolved = DisplayAddressResolver.ResolveLiveDisplay(Stored(1, "MAN", "A1B2"), live);
+            var resolved = DisplayAddressResolver.ResolveLiveDisplay(Stored(1, "MAN", "1001"), live);
 
             Assert.AreEqual(1u, resolved.TargetId, "A replaced monitor still applies, so a profile cannot leave the desktop unconfigured.");
         }
@@ -1156,9 +1135,9 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void ResolveLiveDisplay_MasksTargetIdToBaseId()
         {
-            var live = new List<DisplayConfigInfo> { Live(0x00010004, "MAN", "A1B2", "\\\\.\\DISPLAY1") };
+            var live = new List<DisplayConfigInfo> { Live(0x00010004, "MAN", "1001", "\\\\.\\DISPLAY1") };
 
-            var resolved = DisplayAddressResolver.ResolveLiveDisplay(Stored(4, "MAN", "A1B2"), live);
+            var resolved = DisplayAddressResolver.ResolveLiveDisplay(Stored(4, "MAN", "1001"), live);
 
             Assert.IsNotNull(resolved, "Profiles store the low 16 bits, so a live raw target id must still match.");
         }
@@ -1167,10 +1146,10 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void ResolveLiveDisplay_ReturnsNullWhenDisplayIsDisconnected()
         {
-            var live = new List<DisplayConfigInfo> { Live(1, "DEV", "C3D4", "\\\\.\\DISPLAY1") };
+            var live = new List<DisplayConfigInfo> { Live(1, "DEV", "1002", "\\\\.\\DISPLAY1") };
 
-            Assert.IsNull(DisplayAddressResolver.ResolveLiveDisplay(Stored(9, "MAN", "A1B2"), live));
-            Assert.IsNull(DisplayAddressResolver.ResolveLiveDisplay(Stored(9, "MAN", "A1B2"), []));
+            Assert.IsNull(DisplayAddressResolver.ResolveLiveDisplay(Stored(9, "MAN", "1001"), live));
+            Assert.IsNull(DisplayAddressResolver.ResolveLiveDisplay(Stored(9, "MAN", "1001"), []));
         }
     }
 }

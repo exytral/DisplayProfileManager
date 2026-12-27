@@ -178,11 +178,7 @@ namespace DisplayProfileManager.Wallpapers.Interop
             }
         }
 
-        internal static WallpaperMode ClassifyWallpaperMode(
-            int? backgroundType,
-            bool slideshowActive,
-            bool hasPicture,
-            bool hasSpotlightProviderPath)
+        internal static WallpaperMode ClassifyWallpaperMode(int? backgroundType, bool slideshowActive, bool hasPicture, bool hasSpotlightProviderPath)
         {
             switch (backgroundType)
             {
@@ -215,11 +211,7 @@ namespace DisplayProfileManager.Wallpapers.Interop
                 SpotlightProvider.IsSpotlightProviderPath(liveWallpaper));
         }
 
-        internal static bool TryDetectCurrentModeForApply(
-            int? backgroundType,
-            string liveWallpaper,
-            Func<uint> readStatus,
-            out WallpaperMode mode)
+        internal static bool TryDetectCurrentModeForApply(int? backgroundType, string liveWallpaper, Func<uint> readStatus, out WallpaperMode mode)
         {
             mode = WallpaperMode.Unknown;
             if (!TryGetSlideshowActive(readStatus, out bool slideshowActive))
@@ -337,24 +329,14 @@ namespace DisplayProfileManager.Wallpapers.Interop
                 return false;
             }
         }
-        internal static bool? GetSlideshowActiveForOwnership(IDesktopWallpaper dw)
-        {
-            return TryGetSlideshowActive(() => (uint)dw.GetStatus(), out bool slideshowActive)
-                ? slideshowActive
-                : null;
-        }
+
+        internal static bool? GetSlideshowActiveForOwnership(IDesktopWallpaper dw) => TryGetSlideshowActive(() => (uint)dw.GetStatus(), out bool slideshowActive) ? slideshowActive : null;
+
         internal static void NotifyWallpaperSettingsChanged()
         {
             try
             {
-                var result = SendMessageTimeout(
-                    HwndBroadcast,
-                    WmSettingChange,
-                    UIntPtr.Zero,
-                    @"Control Panel\Desktop",
-                    SmtoAbortIfHung,
-                    250,
-                    out _);
+                var result = SendMessageTimeout(HwndBroadcast, WmSettingChange, UIntPtr.Zero, @"Control Panel\Desktop", SmtoAbortIfHung, 250, out _);
 
                 if (result == IntPtr.Zero)
                     _logger.Debug("Wallpaper settings notification timed out or was not delivered");
@@ -379,6 +361,7 @@ namespace DisplayProfileManager.Wallpapers.Interop
                 _ => "fill",
             };
         }
+
         internal static DesktopWallpaperPosition StringToPosition(string pos)
         {
             return pos switch

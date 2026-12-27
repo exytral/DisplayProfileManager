@@ -74,18 +74,10 @@ namespace DisplayProfileManager.UI.Interop
         internal delegate int DwmSetInt32Attribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, uint cbAttribute);
 
         [DllImport("dwmapi.dll")]
-        private static extern int DwmSetWindowAttribute(
-            IntPtr hwnd,
-            int dwAttribute,
-            ref int pvAttribute,
-            uint cbAttribute);
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, uint cbAttribute);
 
         [DllImport("dwmapi.dll")]
-        private static extern int DwmGetWindowAttribute(
-            IntPtr hwnd,
-            int dwAttribute,
-            out uint pvAttribute,
-            uint cbAttribute);
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out uint pvAttribute, uint cbAttribute);
 
         [DllImport("user32.dll", EntryPoint = "GetWindowLong", SetLastError = true)]
         private static extern int GetWindowLong32(IntPtr hwnd, int index);
@@ -101,14 +93,7 @@ namespace DisplayProfileManager.UI.Interop
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetWindowPos(
-            IntPtr hwnd,
-            IntPtr insertAfter,
-            int x,
-            int y,
-            int width,
-            int height,
-            uint flags);
+        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -151,18 +136,10 @@ namespace DisplayProfileManager.UI.Interop
                 return new SystemBackdropNativeFrameResult(true, initial.Style, desiredStyle, false, false, false, 0);
             }
 
-            bool frameChangedSucceeded =
-                InvokeBool(() => frameChanged(SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged));
+            bool frameChangedSucceeded = InvokeBool(() => frameChanged(SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged));
             var confirmed = InvokeStyleRead(confirmStyle);
 
-            return new SystemBackdropNativeFrameResult(
-                true,
-                initial.Style,
-                desiredStyle,
-                true,
-                frameChangedSucceeded,
-                confirmed.Succeeded,
-                confirmed.Style);
+            return new SystemBackdropNativeFrameResult(true, initial.Style, desiredStyle, true, frameChangedSucceeded, confirmed.Succeeded, confirmed.Style);
         }
 
         internal static bool TryGetFrameMetrics(IntPtr hwnd, out SystemBackdropFrameMetrics metrics)
@@ -210,19 +187,13 @@ namespace DisplayProfileManager.UI.Interop
                 return false;
             }
 
-            var result = InvokeNative(() => SetWindowCornerPreferenceCore(
-                hwnd,
-                (int)DwmWindowCornerPreference.Round,
-                DwmSetWindowAttribute));
+            var result = InvokeNative(() => SetWindowCornerPreferenceCore(hwnd, (int)DwmWindowCornerPreference.Round, DwmSetWindowAttribute));
             hResult = result.HResult;
             managedFailure = result.ManagedFailure;
             return result.Succeeded;
         }
 
-        internal static int SetWindowCornerPreferenceCore(
-            IntPtr hwnd,
-            int preference,
-            DwmSetInt32Attribute setAttribute)
+        internal static int SetWindowCornerPreferenceCore(IntPtr hwnd, int preference, DwmSetInt32Attribute setAttribute)
         {
             int value = preference;
             return setAttribute(hwnd, DwmwaWindowCornerPreference, ref value, sizeof(int));
@@ -233,11 +204,7 @@ namespace DisplayProfileManager.UI.Interop
             thickness = 0;
             try
             {
-                return DwmGetWindowAttribute(
-                    hwnd,
-                    DwmwaVisibleFrameBorderThickness,
-                    out thickness,
-                    (uint)Marshal.SizeOf<uint>()) == 0;
+                return DwmGetWindowAttribute(hwnd, DwmwaVisibleFrameBorderThickness, out thickness, (uint)Marshal.SizeOf<uint>()) == 0;
             }
             catch
             {
@@ -252,11 +219,7 @@ namespace DisplayProfileManager.UI.Interop
             preference = 0;
             try
             {
-                return DwmGetWindowAttribute(
-                    hwnd,
-                    DwmwaWindowCornerPreference,
-                    out preference,
-                    (uint)Marshal.SizeOf<uint>()) == 0;
+                return DwmGetWindowAttribute(hwnd, DwmwaWindowCornerPreference, out preference, (uint)Marshal.SizeOf<uint>()) == 0;
             }
             catch
             {
@@ -264,13 +227,9 @@ namespace DisplayProfileManager.UI.Interop
             }
         }
 
-        internal static string FormatNativeReadback(bool succeeded, long value, bool hexadecimal = false) =>
-            succeeded
-                ? hexadecimal ? $"0x{value:X}" : value.ToString()
-                : "unavailable";
+        internal static string FormatNativeReadback(bool succeeded, long value, bool hexadecimal = false) => succeeded ? hexadecimal ? $"0x{value:X}" : value.ToString() : "unavailable";
 
-        internal static uint GetQualifiedVisibleFrameThickness(bool nativeFrameReady, uint visibleFrameThickness) =>
-            nativeFrameReady ? visibleFrameThickness : 0;
+        internal static uint GetQualifiedVisibleFrameThickness(bool nativeFrameReady, uint visibleFrameThickness) => nativeFrameReady ? visibleFrameThickness : 0;
 
         internal static double GetWpfOuterBorderThicknessDip(uint visibleFrameThickness, uint dpi, bool highContrast)
         {
@@ -286,18 +245,13 @@ namespace DisplayProfileManager.UI.Interop
         private static SystemBackdropNativeStyleReadResult TryGetWindowStyle(IntPtr hwnd)
         {
             Marshal.SetLastPInvokeError(0);
-            long style = IntPtr.Size == 8
-                ? GetWindowLongPtr64(hwnd, GwlStyle).ToInt64()
-                : unchecked((uint)GetWindowLong32(hwnd, GwlStyle));
+            long style = IntPtr.Size == 8 ? GetWindowLongPtr64(hwnd, GwlStyle).ToInt64() : unchecked((uint)GetWindowLong32(hwnd, GwlStyle));
             int error = Marshal.GetLastPInvokeError();
 
             return EvaluateWindowStyleRead(style, error);
         }
 
-        internal static SystemBackdropNativeStyleReadResult EvaluateWindowStyleRead(long style, int lastError) =>
-            style != 0 || lastError == 0
-                ? new SystemBackdropNativeStyleReadResult(true, style)
-                : new SystemBackdropNativeStyleReadResult(false, 0);
+        internal static SystemBackdropNativeStyleReadResult EvaluateWindowStyleRead(long style, int lastError) => style != 0 || lastError == 0 ? new SystemBackdropNativeStyleReadResult(true, style) : new SystemBackdropNativeStyleReadResult(false, 0);
 
         private static bool TrySetWindowStyle(IntPtr hwnd, long style)
         {
@@ -344,9 +298,7 @@ namespace DisplayProfileManager.UI.Interop
             }
             catch (Exception ex)
             {
-                return new SystemBackdropNativeCallResult(
-                    ex.HResult != 0 ? ex.HResult : unchecked((int)0x80004005),
-                    true);
+                return new SystemBackdropNativeCallResult(ex.HResult != 0 ? ex.HResult : unchecked((int)0x80004005), true);
             }
         }
     }

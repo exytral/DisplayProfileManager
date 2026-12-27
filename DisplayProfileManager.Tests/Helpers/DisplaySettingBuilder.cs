@@ -9,7 +9,7 @@ namespace DisplayProfileManager.Tests.Helpers
         private readonly DisplaySetting _setting = new()
         {
             DeviceName = "\\\\.\\DISPLAY1",
-            ReadableDeviceName = "Test Monitor",
+            ReadableDeviceName = "Monitor",
             CloneGroupId = string.Empty,
             IsEnabled = true,
             DisplayPositionX = 0,
@@ -89,6 +89,7 @@ namespace DisplayProfileManager.Tests.Helpers
             _setting.Frequency = hz;
             return this;
         }
+
         public DisplaySettingBuilder WithRotation(int rotation)
         {
             _setting.Rotation = rotation;
@@ -121,9 +122,17 @@ namespace DisplayProfileManager.Tests.Helpers
         }
 
         public DisplaySettingBuilder WithSavedPreCloneState(
-            int positionX, int positionY, bool isPrimary,
-            int width, int height, int frequency, int rotation, uint dpiScaling,
-            bool hdrEnabled, bool wcgEnabled, string colorProfile)
+            int positionX,
+            int positionY,
+            bool isPrimary,
+            int width,
+            int height,
+            int frequency,
+            int rotation,
+            uint dpiScaling,
+            bool hdrEnabled,
+            bool wcgEnabled,
+            string colorProfile)
         {
             _setting.OriginalSettings = true;
             _setting.OriginalPositionX = positionX;

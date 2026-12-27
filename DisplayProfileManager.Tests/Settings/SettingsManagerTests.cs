@@ -27,7 +27,9 @@ namespace DisplayProfileManager.Tests.Settings
             public TaskCompletionSource<bool> FirstSaveEntered { get; set; }
             public TaskCompletionSource<bool> ReleaseFirstSave { get; set; }
 
-            public Task<AppSettings> LoadAsync() => Task.FromResult(LoadedSettings);
+            public bool FailLoad { get; set; }
+
+            public Task<AppSettings> LoadAsync() => FailLoad ? Task.FromException<AppSettings>(new IOException("Synthetic load failure")) : Task.FromResult(LoadedSettings);
 
             public async Task<bool> SaveAsync(AppSettings settings)
             {
@@ -48,36 +50,23 @@ namespace DisplayProfileManager.Tests.Settings
             return service;
         }
 
-        private static AppSettings DeserializeSettingsTolerant(string json) =>
-            SettingsStore.DeserializeSettingsTolerant(json);
+        private static AppSettings DeserializeSettingsTolerant(string json) => SettingsStore.DeserializeSettingsTolerant(json);
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void AppSettings_CheckForUpdates_DefaultsEnabled()
-        {
-            Assert.IsTrue(new AppSettings().CheckForUpdates);
-        }
+        public void AppSettings_CheckForUpdates_DefaultsEnabled() => Assert.IsTrue(new AppSettings().CheckForUpdates);
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DeserializeSettingsTolerant_MissingCheckForUpdates_DefaultsEnabled()
-        {
-            Assert.IsTrue(DeserializeSettingsTolerant(@"{ ""theme"": ""Dark"" }").CheckForUpdates);
-        }
+        public void DeserializeSettingsTolerant_MissingCheckForUpdates_DefaultsEnabled() => Assert.IsTrue(DeserializeSettingsTolerant(@"{ ""theme"": ""Dark"" }").CheckForUpdates);
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DeserializeSettingsTolerant_ExplicitCheckForUpdatesTrue_RemainsEnabled()
-        {
-            Assert.IsTrue(DeserializeSettingsTolerant(@"{ ""checkForUpdates"": true }").CheckForUpdates);
-        }
+        public void DeserializeSettingsTolerant_ExplicitCheckForUpdatesTrue_RemainsEnabled() => Assert.IsTrue(DeserializeSettingsTolerant(@"{ ""checkForUpdates"": true }").CheckForUpdates);
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DeserializeSettingsTolerant_ExplicitCheckForUpdatesFalse_RemainsDisabled()
-        {
-            Assert.IsFalse(DeserializeSettingsTolerant(@"{ ""checkForUpdates"": false }").CheckForUpdates);
-        }
+        public void DeserializeSettingsTolerant_ExplicitCheckForUpdatesFalse_RemainsDisabled() => Assert.IsFalse(DeserializeSettingsTolerant(@"{ ""checkForUpdates"": false }").CheckForUpdates);
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -101,17 +90,21 @@ namespace DisplayProfileManager.Tests.Settings
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DeserializeSettingsTolerant_MalformedMember_StillReturnsNonNullAppSettings()
+        public void DeserializeSettingsTolerant_RemovedAbortOnApplyFailure_IsIgnored()
         {
-            Assert.IsNotNull(DeserializeSettingsTolerant(@"{ ""autoStartMode"": [ 1, 2, 3 ] }"));
+            var settings = DeserializeSettingsTolerant(@"{ ""abortOnApplyFailure"": false, ""rollbackAfterApplyFailure"": false }");
+
+            Assert.IsFalse(settings.RollbackAfterApplyFailure);
+            Assert.IsFalse(JsonConvert.SerializeObject(settings).Contains("abortOnApplyFailure"));
         }
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void FindLegacySettingsPath_ModernCasingOnly_DoesNotSelectModernFile()
-        {
-            Assert.IsNull(SettingsStore.FindLegacySettingsPath([@"C:\Config\Settings.json"]));
-        }
+        public void DeserializeSettingsTolerant_MalformedMember_StillReturnsNonNullAppSettings() => Assert.IsNotNull(DeserializeSettingsTolerant(@"{ ""autoStartMode"": [ 1, 2, 3 ] }"));
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void FindLegacySettingsPath_ModernCasingOnly_DoesNotSelectModernFile() => Assert.IsNull(SettingsStore.FindLegacySettingsPath([@"C:\Config\Settings.json"]));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -246,6 +239,35 @@ namespace DisplayProfileManager.Tests.Settings
 
         [TestMethod]
         [TestCategory("Unit")]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task SettingsWrite_QueuedBehindFailedReload_RefusesToSave(bool saveSnapshot)
+        {
+            var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var store = new FakeSettingsStore
+            {
+                FirstSaveEntered = entered,
+                ReleaseFirstSave = release
+            };
+            var service = CreateLoadedService(store);
+
+            var first = service.SetCurrentProfileIdAsync("first");
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            store.FailLoad = true;
+            var reload = service.LoadSettingsAsync();
+            var queued = saveSnapshot ? service.SaveSettingsAsync() : service.SetCurrentProfileIdAsync("second");
+            release.TrySetResult(true);
+
+            Assert.IsTrue(await first.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.IsFalse(await reload.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.IsFalse(await queued.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.IsFalse(service.SettingsLoaded);
+            CollectionAssert.AreEqual(new[] { "first" }, store.SavedCurrentProfileIds.ToArray());
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
         public async Task PersistMutation_ConcurrentCalls_AreSerializedInOrder()
         {
             var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -267,6 +289,7 @@ namespace DisplayProfileManager.Tests.Settings
             CollectionAssert.AreEqual(new[] { "first", "second" }, store.SavedCurrentProfileIds.ToArray());
             Assert.AreEqual("second", service.Settings.CurrentProfileId);
         }
+
         [TestMethod]
         [TestCategory("Unit")]
         public void AppSettings_QuickSwitchDefaults_AreSafe()
@@ -323,10 +346,48 @@ namespace DisplayProfileManager.Tests.Settings
 
         [TestMethod]
         [TestCategory("Unit")]
+        public async Task QuickSwitchHotkey_QueuedBehindDisablingLockKeys_RejectsNewChord()
+        {
+            var original = new HotkeyConfig(Key.F1, ModifierKeys.Control);
+            var store = new FakeSettingsStore
+            {
+                LoadedSettings = new AppSettings
+                {
+                    AllowLockKeysAsHotkeys = true,
+                    QuickSwitchEnabled = true,
+                    QuickSwitchHotkey = original
+                },
+                FirstSaveEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+                ReleaseFirstSave = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
+            };
+            var service = CreateLoadedService(store);
+
+            var disable = service.SetAllowLockKeysAsHotkeysAsync(false);
+            await store.FirstSaveEntered.Task;
+            Assert.IsTrue(service.AreLockKeysAsHotkeysAllowed());
+            var capture = service.SetQuickSwitchHotkeyAsync(new HotkeyConfig(Key.CapsLock, ModifierKeys.Control));
+            store.ReleaseFirstSave.SetResult(true);
+
+            Assert.IsTrue(await disable);
+            Assert.IsFalse(await capture);
+            Assert.IsFalse(service.AreLockKeysAsHotkeysAllowed());
+            Assert.IsTrue(service.IsQuickSwitchEnabled());
+            Assert.AreEqual(original, service.GetQuickSwitchHotkey());
+            Assert.AreEqual(1, store.SavedCurrentProfileIds.Count);
+
+            var lockChord = new HotkeyConfig(Key.CapsLock, ModifierKeys.Control);
+            Assert.IsTrue(await service.SetAllowLockKeysAsHotkeysAsync(true));
+            Assert.IsTrue(await service.SetQuickSwitchHotkeyAsync(lockChord));
+            Assert.IsTrue(await service.SetAllowLockKeysAsHotkeysAsync(false));
+            Assert.AreEqual(lockChord, service.GetQuickSwitchHotkey());
+            Assert.IsTrue(service.IsQuickSwitchEnabled());
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
         public async Task QuickSwitchAcrylicCompatibility_UnrelatedMutation_PreservesSerializedTrue()
         {
-            AppSettings loaded = DeserializeSettingsTolerant(
-                @"{ ""theme"": ""System"", ""quickSwitchAcrylic"": true }");
+            AppSettings loaded = DeserializeSettingsTolerant(@"{ ""theme"": ""System"", ""quickSwitchAcrylic"": true }");
             var store = new FakeSettingsStore { LoadedSettings = loaded };
             var service = CreateLoadedService(store);
 
@@ -341,8 +402,7 @@ namespace DisplayProfileManager.Tests.Settings
         [TestCategory("Unit")]
         public async Task LegacyDebugBlock_UnrelatedMutation_DropsBlockAndPreservesKnownSiblings()
         {
-            AppSettings loaded = DeserializeSettingsTolerant(
-                @"{ ""theme"": ""Dark"", ""quickSwitchAcrylic"": true, ""debugFlags"": { ""forceApplyFailure"": 2, ""centerIconGrid"": true } }");
+            AppSettings loaded = DeserializeSettingsTolerant(@"{ ""theme"": ""Dark"", ""quickSwitchAcrylic"": true, ""debugFlags"": { ""forceApplyFailure"": 2, ""centerIconGrid"": true } }");
             var store = new FakeSettingsStore { LoadedSettings = loaded };
             var service = CreateLoadedService(store);
 
@@ -382,8 +442,7 @@ namespace DisplayProfileManager.Tests.Settings
         [TestCategory("Unit")]
         public void QuickSwitchMonitorTargeting_InactiveWindowFocus_RoundTrips()
         {
-            var settings = DeserializeSettingsTolerant(
-                @"{ ""quickSwitchUseActiveMonitor"": false, ""quickSwitchActiveMonitorSource"": ""WindowFocus"" }");
+            var settings = DeserializeSettingsTolerant(@"{ ""quickSwitchUseActiveMonitor"": false, ""quickSwitchActiveMonitorSource"": ""WindowFocus"" }");
 
             string json = JsonConvert.SerializeObject(settings);
 
@@ -416,10 +475,8 @@ namespace DisplayProfileManager.Tests.Settings
         [TestCategory("Unit")]
         public void QuickSwitchMonitorTargeting_MalformedMembers_FallBackAndPreserveSibling()
         {
-            var malformedBool = DeserializeSettingsTolerant(
-                @"{ ""theme"": ""Dark"", ""quickSwitchUseActiveMonitor"": ""bad"" }");
-            var malformedSource = DeserializeSettingsTolerant(
-                @"{ ""theme"": ""Dark"", ""quickSwitchActiveMonitorSource"": { ""bad"": true } }");
+            var malformedBool = DeserializeSettingsTolerant(@"{ ""theme"": ""Dark"", ""quickSwitchUseActiveMonitor"": ""bad"" }");
+            var malformedSource = DeserializeSettingsTolerant(@"{ ""theme"": ""Dark"", ""quickSwitchActiveMonitorSource"": { ""bad"": true } }");
 
             Assert.IsTrue(malformedBool.QuickSwitchUseActiveMonitor);
             Assert.AreEqual("Dark", malformedBool.Theme);
@@ -444,10 +501,7 @@ namespace DisplayProfileManager.Tests.Settings
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void AppSettings_StartMenuProfileShortcutDefault_IsOff()
-        {
-            Assert.IsFalse(new AppSettings().ManageStartMenuProfileShortcuts);
-        }
+        public void AppSettings_StartMenuProfileShortcutDefault_IsOff() => Assert.IsFalse(new AppSettings().ManageStartMenuProfileShortcuts);
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -461,5 +515,115 @@ namespace DisplayProfileManager.Tests.Settings
             Assert.IsTrue(service.ShouldManageStartMenuProfileShortcuts());
         }
 
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void AppSettings_AllowLockKeysAsHotkeys_DefaultsDisabled() => Assert.IsFalse(new AppSettings().AllowLockKeysAsHotkeys);
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void DeserializeSettingsTolerant_MissingAllowLockKeysAsHotkeys_DefaultsDisabled() => Assert.IsFalse(DeserializeSettingsTolerant(@"{ ""theme"": ""Dark"" }").AllowLockKeysAsHotkeys);
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void DeserializeSettingsTolerant_ExplicitAllowLockKeysAsHotkeysTrue_RemainsEnabled() => Assert.IsTrue(DeserializeSettingsTolerant(@"{ ""allowLockKeysAsHotkeys"": true }").AllowLockKeysAsHotkeys);
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public async Task AllowLockKeysAsHotkeysSetting_SaveSucceeds_RoundTripsPersistedValue()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "DPM-Settings-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var store = new SettingsStore(folder);
+                File.WriteAllText(store.SettingsFilePath, @"{ ""theme"": ""Dark"" }");
+                var service = new SettingsService(store);
+                Assert.IsTrue(await service.LoadSettingsAsync());
+                Assert.IsFalse(service.AreLockKeysAsHotkeysAllowed());
+
+                foreach (bool allow in new[] { true, false })
+                {
+                    Assert.IsTrue(await service.SetAllowLockKeysAsHotkeysAsync(allow));
+                    Assert.AreEqual(allow, DeserializeSettingsTolerant(File.ReadAllText(store.SettingsFilePath)).AllowLockKeysAsHotkeys);
+                    var reloaded = new SettingsService(new SettingsStore(folder));
+                    Assert.IsTrue(await reloaded.LoadSettingsAsync());
+                    Assert.AreEqual(allow, reloaded.AreLockKeysAsHotkeysAllowed());
+                }
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [DataRow(true, true, true)]
+        [DataRow(false, true, false)]
+        [DataRow(true, false, false)]
+        public async Task PersistMutationAsync_ReportsOutcomeToFinish(bool prepared, bool saves, bool expected)
+        {
+            var store = new FakeStore { SaveResult = saves };
+            var service = new SettingsService(store);
+            Assert.IsTrue(await service.LoadSettingsAsync());
+            bool? finished = null;
+
+            Assert.AreEqual(
+                expected,
+                await service.PersistMutationAsync(s => s.CloseToTray = !s.CloseToTray, prepare: _ => prepared, finish: ok => finished = ok));
+            Assert.AreEqual(expected, finished);
+            Assert.AreEqual(prepared ? 1 : 0, store.Saves);
+            Assert.AreEqual(expected, service.Settings.CloseToTray != new AppSettings().CloseToTray);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public async Task PersistMutationAsync_ChangeRefused_SkipsPrepareAndFinish()
+        {
+            var store = new FakeStore();
+            var service = new SettingsService(store);
+            Assert.IsTrue(await service.LoadSettingsAsync());
+            int calls = 0;
+
+            Assert.IsFalse(await service.PersistMutationAsync(_ => calls++, _ => false, _ => ++calls > 0, _ => calls++));
+            Assert.AreEqual(0, calls);
+            Assert.AreEqual(0, store.Saves);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task LoadSettingsAsync_NotifiesOnlyOnReload(bool reloadFails)
+        {
+            var store = new FakeStore();
+            var service = new SettingsService(store);
+            int changes = 0;
+            service.SettingsChanged += (_, _) => changes++;
+
+            Assert.IsTrue(await service.LoadSettingsAsync());
+            Assert.AreEqual(0, changes);
+
+            store.LoadFails = reloadFails;
+            Assert.AreEqual(!reloadFails, await service.LoadSettingsAsync());
+            Assert.AreEqual(1, changes);
+        }
+
+        private sealed class FakeStore : ISettingsStore
+        {
+            public string SettingsFilePath => "Settings.json";
+            public string AppDataFolder => ".";
+            internal bool SaveResult { get; init; } = true;
+            internal bool LoadFails { get; set; }
+            internal int Saves { get; private set; }
+
+            public Task<AppSettings> LoadAsync() => LoadFails ? throw new IOException("Read failed") : Task.FromResult(new AppSettings());
+
+            public Task<bool> SaveAsync(AppSettings settings)
+            {
+                Saves++;
+                return Task.FromResult(SaveResult);
+            }
+        }
     }
 }

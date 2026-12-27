@@ -3,7 +3,7 @@ param(
     [string]$ConfigPath,
     [string]$OutputPath,
     [ValidateRange(0, 100)]
-    [int]$Quality = 80,
+    [int]$Quality = 100,
     [string]$MagickPath = "magick"
 )
 

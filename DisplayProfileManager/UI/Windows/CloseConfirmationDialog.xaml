@@ -18,50 +18,6 @@
     </WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <Style x:Key="PrimaryButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource ButtonBackgroundBrush}"/>
-            <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="8,6"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="FontWeight" Value="Medium"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}"
-                                CornerRadius="4"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource ButtonHoverBackgroundBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource ButtonPressedBackgroundBrush}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="SecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
-            <Setter Property="Background" Value="{DynamicResource SecondaryButtonBackgroundBrush}"/>
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryButtonForegroundBrush}"/>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource SecondaryButtonHoverBackgroundBrush}"/>
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource SecondaryButtonPressedBackgroundBrush}"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
         <Style x:Key="PrimaryTextBlockStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
@@ -102,9 +58,9 @@
         <Grid.RowDefinitions>
             <!-- Title bar area (32px) -->
             <RowDefinition Height="32"/>
-            <!-- Main content area -->
+            <!-- Main Content Area -->
             <RowDefinition Height="*"/>
-            <!-- Footer area -->
+            <!-- Footer Area -->
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
@@ -115,7 +71,7 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Dialog title -->
+            <!-- Dialog Title -->
             <TextBlock Grid.Column="0"
                        Text="Close Application"
                        VerticalAlignment="Center"
@@ -138,26 +94,26 @@
         <Grid Grid.Row="1" Margin="16,16,16,0">
             <StackPanel>
                 <RadioButton Name="MinimizeToTrayRadioButton"
-                     Content="Minimize to system tray"
-                     Padding="6,0,0,0"
-                     GroupName="CloseAction"
-                     IsChecked="True"
-                     Margin="0,0,0,8"/>
+                             Content="Minimize to system tray"
+                             Padding="6,0,0,0"
+                             GroupName="CloseAction"
+                             IsChecked="True"
+                             Margin="0,0,0,8"/>
 
                 <RadioButton Name="CloseApplicationRadioButton"
-                     Content="Exit the application completely"
-                     Padding="6,0,0,0"
-                     GroupName="CloseAction"
-                     Margin="0,0,0,8"/>
+                             Content="Exit the application completely"
+                             Padding="6,0,0,0"
+                             GroupName="CloseAction"
+                             Margin="0,0,0,8"/>
 
                 <CheckBox Name="RememberChoiceCheckBox"
-                  Content="Remember my choice"
-                  Padding="6,0,0,0"
-                  Margin="20,0,0,0"/>
+                          Content="Remember my choice"
+                          Padding="6,0,0,0"
+                          Margin="20,0,0,0"/>
             </StackPanel>
         </Grid>
 
-        <!-- Footer with buttons -->
+        <!-- Footer with Buttons -->
         <Border Grid.Row="2"
                 Background="{DynamicResource WindowBackgroundBrush}"
                 BorderBrush="{DynamicResource BorderBrush}"
@@ -170,18 +126,18 @@
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                     <Button Name="CancelButton"
-                        Content="Cancel"
-                        Style="{StaticResource SecondaryButtonStyle}"
-                        Width="60"
-                        Margin="0,0,8,0"
-                        Click="CancelButton_Click"
-                        WindowChrome.IsHitTestVisibleInChrome="True"/>
+                            Content="Cancel"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Width="60"
+                            Margin="0,0,8,0"
+                            Click="CancelButton_Click"
+                            WindowChrome.IsHitTestVisibleInChrome="True"/>
                     <Button Name="OKButton"
-                        Content="OK"
-                        Style="{StaticResource PrimaryButtonStyle}"
-                        Width="60"
-                        Click="OKButton_Click"
-                        WindowChrome.IsHitTestVisibleInChrome="True"/>
+                            Content="OK"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Width="60"
+                            Click="OKButton_Click"
+                            WindowChrome.IsHitTestVisibleInChrome="True"/>
                 </StackPanel>
             </Grid>
         </Border>

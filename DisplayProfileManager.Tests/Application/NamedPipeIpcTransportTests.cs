@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.IO.Pipes;
 using System.Text;
 using System.Threading;
@@ -35,49 +36,20 @@ namespace DisplayProfileManager.Tests.Application
         {
             CollectionAssert.AreEqual(new[] { IpcAuthorityKind.Normal }, NamedPipeIpcTransport.GetProbeOrder(devMode: false, isExit: false));
             CollectionAssert.AreEqual(new[] { IpcAuthorityKind.Dev }, NamedPipeIpcTransport.GetProbeOrder(devMode: true, isExit: false));
-            CollectionAssert.AreEqual(new[] { IpcAuthorityKind.Normal, IpcAuthorityKind.Dev }, NamedPipeIpcTransport.GetProbeOrder(devMode: false, isExit: true));
+            CollectionAssert.AreEqual(
+                new[] { IpcAuthorityKind.Normal, IpcAuthorityKind.Dev },
+                NamedPipeIpcTransport.GetProbeOrder(devMode: false, isExit: true));
             CollectionAssert.AreEqual(new[] { IpcAuthorityKind.Dev }, NamedPipeIpcTransport.GetProbeOrder(devMode: true, isExit: true));
         }
 
         [TestMethod]
+        [DataRow("Normal", "DesktopContextMenu")]
+        [DataRow("Dev", "StartMenuShortcut")]
         [TestCategory("Unit")]
-        public async Task NormalListener_PreservesSourceBearingProfileMessage()
+        public async Task Listener_PreservesSourceBearingProfileMessage(string listener, string source)
         {
-            const string message = "PROFILE-SOURCE:DesktopContextMenu:profile-id";
-            string pipeName = CreateTestPipeName("Normal");
-            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-            var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            try
-            {
-                NamedPipeIpcTransport.StartListening(cancellation.Token, value =>
-                {
-                    received.TrySetResult(value);
-                    return Task.CompletedTask;
-                }, pipeName);
-
-                bool sent = false;
-                for (int attempt = 0; attempt < 20 && !sent; attempt++)
-                {
-                    sent = await NamedPipeIpcTransport.SendAsync(message, pipeName, 100);
-                    if (!sent) await Task.Delay(25, TestContext.CancellationToken);
-                }
-
-                Assert.IsTrue(sent);
-                Assert.AreEqual(message, await received.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.CancellationToken));
-            }
-            finally
-            {
-                cancellation.Cancel();
-            }
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public async Task DevListener_PreservesSourceBearingProfileMessage()
-        {
-            const string message = "PROFILE-SOURCE:StartMenuShortcut:profile-id";
-            string pipeName = CreateTestPipeName("Dev");
+            string message = $"PROFILE-SOURCE:{source}:profile-id";
+            string pipeName = CreateTestPipeName(listener);
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
             var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -158,13 +130,27 @@ namespace DisplayProfileManager.Tests.Application
                 await client.WriteAsync(bytes);
                 await client.FlushAsync();
                 stop.Cancel();
-                // A held-open client must not continue owning the only server instance after cancellation.
-                await Task.Delay(250);
-                using var replacement = new NamedPipeServerStream(name, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                // A held-open client must not continue owning the only server instance after cancellation
+                NamedPipeServerStream replacement = null;
+                for (int attempt = 0; replacement == null && attempt < 100; attempt++)
+                {
+                    try
+                    {
+                        replacement = new NamedPipeServerStream(name, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        await Task.Delay(30);
+                    }
+                }
+
                 Assert.IsNotNull(replacement);
+                replacement.Dispose();
+                Assert.IsFalse(delivered.Task.IsCompleted);
             }
             finally { stop.Cancel(); }
         }
+
         [TestMethod]
         [TestCategory("Unit")]
         [Timeout(10000)]
@@ -183,8 +169,9 @@ namespace DisplayProfileManager.Tests.Application
                 using (var client = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.Asynchronous))
                 {
                     await client.ConnectAsync(2000);
-                    try { await client.WriteAsync(Encoding.UTF8.GetBytes(new string('X', 70000))); } catch (System.IO.IOException) { /* expected if server rejects oversized input early */ }
-                    try { await client.FlushAsync(); } catch (System.IO.IOException) { /* expected if oversized pipe closed */ }
+                    byte[] oversized = Encoding.UTF8.GetBytes(new string('X', 70000));
+                    try { await client.WriteAsync(oversized); } catch (IOException) { /* expected if server rejects oversized input early */ }
+                    try { await client.FlushAsync(); } catch (IOException) { /* expected if oversized pipe closed */ }
                 }
                 var sent = false;
                 for (int i = 0; i < 20 && !sent; i++)
@@ -229,7 +216,6 @@ namespace DisplayProfileManager.Tests.Application
             }
             finally { stop.Cancel(); }
         }
-
     }
 
     [TestClass]
@@ -241,13 +227,6 @@ namespace DisplayProfileManager.Tests.Application
         {
             Assert.AreEqual("DPM_IpcPipe.0", NamedPipeIpcTransport.BuildPipeName(0));
             Assert.AreEqual("DPM_IpcPipe.1", NamedPipeIpcTransport.BuildPipeName(1));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void BuildPipeName_DiffersBetweenSessions()
-        {
-            Assert.AreNotEqual(NamedPipeIpcTransport.BuildPipeName(0), NamedPipeIpcTransport.BuildPipeName(1));
         }
 
         [TestMethod]

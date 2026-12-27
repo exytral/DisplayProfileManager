@@ -16,14 +16,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
     [TestClass]
     public class SpotlightPresentationTests
     {
-        private static string BuiltInProviderPath(string name) => Path.Combine(
-            Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows",
-            "SystemApps",
-            "MicrosoftWindows.Client.CBS_cw5n1h2txyewy",
-            "DesktopSpotlight",
-            "Assets",
-            "Images",
-            name);
+        private static string BuiltInProviderPath(string name) => Path.Combine(Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows", "SystemApps", "MicrosoftWindows.Client.CBS_cw5n1h2txyewy", "DesktopSpotlight", "Assets", "Images", name);
 
         private static int SpotlightBackgroundType => WallpaperApply.BackgroundTypeForMode(WallpaperMode.Spotlight).Value;
 
@@ -60,13 +53,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
 
             var outcome = ActivateWithPresentation(
                 () => position = "fill",
-                () => WallpaperApply.IsSpotlightDestinationEstablished(
-                    SpotlightBackgroundType,
-                    1,
-                    false,
-                    position == "fill",
-                    [rendered],
-                    _ => true),
+                () => WallpaperApply.IsSpotlightDestinationEstablished(SpotlightBackgroundType, 1, false, position == "fill", [rendered], _ => true),
                 () => { repaintSelections++; return rendered; },
                 _ => throw new InvalidOperationException("verified provider rendering must skip repaint"),
                 () => providerActivations++);
@@ -88,8 +75,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 string rendered = BuiltInProviderPath("image_0.jpg");
                 var outcome = ActivateWithPresentation(
                     () => position = "fill",
-                    () => WallpaperApply.IsSpotlightDestinationEstablished(
-                        SpotlightBackgroundType, 1, false, position == "fill", [rendered], _ => true),
+                    () => WallpaperApply.IsSpotlightDestinationEstablished(SpotlightBackgroundType, 1, false, position == "fill", [rendered], _ => true),
                     () => throw new InvalidOperationException("repaint should not be needed"),
                     _ => false);
 
@@ -109,8 +95,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
 
             var outcome = ActivateWithPresentation(
                 () => position = "fill",
-                () => WallpaperApply.IsSpotlightDestinationEstablished(
-                    SpotlightBackgroundType, 1, false, position == "fill", [rendered], _ => true),
+                () => WallpaperApply.IsSpotlightDestinationEstablished(SpotlightBackgroundType, 1, false, position == "fill", [rendered], _ => true),
                 () => { repaintSelections++; return rendered; },
                 _ => true);
 
@@ -247,12 +232,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
             string portraitA = BuiltInProviderPath("portrait-a.jpg");
             string portraitB = BuiltInProviderPath("portrait-b.jpg");
 
-            string selected = SpotlightProvider.SelectSpotlightRepaintPath(
-                [],
-                [portraitA],
-                [portraitB],
-                _ => true,
-                _ => false);
+            string selected = SpotlightProvider.SelectSpotlightRepaintPath([], [portraitA], [portraitB], _ => true, _ => false);
 
             Assert.IsNull(selected);
         }

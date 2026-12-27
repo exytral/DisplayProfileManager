@@ -46,15 +46,13 @@ namespace DisplayProfileManager.Application
 
         private static ProfileApplyFailureStage? InvalidApplyFailure(string value, Action<string> warningSink)
         {
-            warningSink?.Invoke(
-                $"event=EngineeringOverrideInvalid variable={ForceApplyFailureVariable} value='{value}' -> ignored");
+            warningSink?.Invoke($"event=EngineeringOverrideInvalid variable={ForceApplyFailureVariable} value='{value}' -> ignored");
             return null;
         }
 
         private static bool InvalidTopologyRecovery(string value, Action<string> warningSink)
         {
-            warningSink?.Invoke(
-                $"event=EngineeringOverrideInvalid variable={ForceTopologyRecoveryVariable} value='{value}' -> ignored");
+            warningSink?.Invoke($"event=EngineeringOverrideInvalid variable={ForceTopologyRecoveryVariable} value='{value}' -> ignored");
             return false;
         }
     }

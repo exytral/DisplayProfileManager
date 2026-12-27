@@ -95,11 +95,13 @@ STDMETHODIMP DpmContextMenu::QueryContextMenu(HMENU hmenu, UINT indexMenu,
     UINT idCmdFirst, UINT idCmdLast,
     UINT uFlags)
 {
-    if (uFlags & CMF_DEFAULTONLY) {
+    if (uFlags & CMF_DEFAULTONLY)
+    {
         return MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 0);
     }
 
-    if (_profiles.empty() || idCmdLast < idCmdFirst) {
+    if (_profiles.empty() || idCmdLast < idCmdFirst)
+    {
         return MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 0);
     }
 
@@ -253,10 +255,10 @@ bool DpmContextMenu::IsDeveloperRoutingEnabled()
         &size);
     RegCloseKey(key);
 
-    return result == ERROR_SUCCESS
-        && type == REG_DWORD
-        && size == sizeof(value)
-        && value == 1;
+    return result == ERROR_SUCCESS &&
+           type == REG_DWORD &&
+           size == sizeof(value) &&
+           value == 1;
 }
 
 bool DpmContextMenu::IsDesktopFolder(PCIDLIST_ABSOLUTE pidlFolder)

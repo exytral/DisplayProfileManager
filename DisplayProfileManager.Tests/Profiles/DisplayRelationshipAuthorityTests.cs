@@ -9,6 +9,7 @@ using DisplayProfileManager.Audio;
 using DisplayProfileManager.Displays;
 using DisplayProfileManager.Displays.Models;
 using DisplayProfileManager.Displays.Policy;
+using DisplayProfileManager.Pointer;
 using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Profiles.Persistence;
@@ -17,6 +18,7 @@ using DisplayProfileManager.Scripts;
 using DisplayProfileManager.Settings;
 using DisplayProfileManager.Settings.Persistence;
 using DisplayProfileManager.Tests.Helpers;
+using DisplayProfileManager.Vrr;
 using DisplayProfileManager.Wallpapers;
 
 namespace DisplayProfileManager.Tests.Profiles
@@ -99,7 +101,7 @@ namespace DisplayProfileManager.Tests.Profiles
 
         [TestMethod]
         [TestCategory("Unit")]
-        public async Task ApplyProfileAsync_DuplicateResolvedTargetWithAbortDisabled_MutatesNoDisplayState()
+        public async Task ApplyProfileAsync_DuplicateResolvedTarget_MutatesNoDisplayState()
         {
             var live = Display(1, 11, 4, "MAN", "1001");
             var first = Setting(11, "MAN", "1001");
@@ -170,9 +172,7 @@ namespace DisplayProfileManager.Tests.Profiles
             return display;
         }
 
-        private static AdapterLuid Luid(uint lowPart) =>
-            new()
-            { LowPart = lowPart, HighPart = 0 };
+        private static AdapterLuid Luid(uint lowPart) => new() { LowPart = lowPart, HighPart = 0 };
 
         private static ProfileService CreateProfileService(string appDataFolder)
         {
@@ -191,7 +191,6 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             string appDataFolder = Path.Combine(Path.GetTempPath(), "DpmDuplicateTarget-" + Guid.NewGuid().ToString("N"));
             var settings = new SettingsService(new SettingsStore(appDataFolder));
-            settings.Settings.AbortOnApplyFailure = false;
             settings.Settings.RollbackAfterApplyFailure = false;
 
             try
@@ -203,6 +202,8 @@ namespace DisplayProfileManager.Tests.Profiles
                     adapter,
                     new WallpaperService(),
                     new AudioDeviceService(),
+                    new MouseSettingsService(),
+                    new VrrService(),
                     new ScriptRunner(scripts),
                     settings,
                     profiles.GetProfile,
@@ -228,10 +229,10 @@ namespace DisplayProfileManager.Tests.Profiles
             public List<DisplayConfigInfo> GetActiveDisplays() => [_live];
             public List<DisplayConfigInfo> GetDisplayAddresses() => [_live];
 
-            public bool ApplyTopology(List<DisplayConfigInfo> displays)
+            public Task<bool> ApplyTopologyAsync(List<DisplayConfigInfo> displays)
             {
                 _probe.TopologyCalls++;
-                return true;
+                return Task.FromResult(true);
             }
 
             public Task<DisplayConfigService.DisplayConfigApplyResult> ApplyDisplayConfigDetailed(List<DisplayConfigInfo> displays)

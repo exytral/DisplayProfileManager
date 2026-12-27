@@ -12,8 +12,7 @@ namespace DisplayProfileManager.Displays.Events
     internal sealed class DisplayEventMonitor : IDisposable, IDisplayEventEvidenceScopeProvider
     {
         private readonly DisplayEventProcessor _processor;
-        private readonly TaskCompletionSource<bool> _ready =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<bool> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         private Thread _thread;
         private Dispatcher _dispatcher;
@@ -43,7 +42,7 @@ namespace DisplayProfileManager.Displays.Events
             _thread = new Thread(ReceiverMain)
             {
                 IsBackground = true,
-                Name = "DPM Display Event Monitor"
+                Name = "Display Event Monitor"
             };
             _thread.SetApartmentState(ApartmentState.STA);
             _thread.Start();
@@ -52,8 +51,7 @@ namespace DisplayProfileManager.Displays.Events
                 _processor.RequestBaselineSample();
         }
 
-        public Task<IAsyncDisposable> BeginApplyEvidenceScopeAsync() =>
-            _processor.BeginApplyEvidenceScopeAsync();
+        public Task<IAsyncDisposable> BeginApplyEvidenceScopeAsync() => _processor.BeginApplyEvidenceScopeAsync();
 
         private void ReceiverMain()
         {
@@ -105,12 +103,7 @@ namespace DisplayProfileManager.Displays.Events
             }
         }
 
-        private IntPtr WndProc(
-            IntPtr hwnd,
-            int message,
-            IntPtr wParam,
-            IntPtr lParam,
-            ref bool handled)
+        private IntPtr WndProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             handled = false;
             if (!IsSupportedMessage(message))
@@ -119,22 +112,13 @@ namespace DisplayProfileManager.Displays.Events
             }
 
             long sequence = Interlocked.Increment(ref _sequence);
-            var rawEvent = DisplayEventParser.Parse(
-                sequence,
-                DateTime.UtcNow,
-                Stopwatch.GetTimestamp(),
-                message,
-                wParam,
-                lParam);
+            var rawEvent = DisplayEventParser.Parse(sequence, DateTime.UtcNow, Stopwatch.GetTimestamp(), message, wParam, lParam);
 
             _processor.TryWrite(rawEvent);
             return IntPtr.Zero;
         }
 
-        internal static bool IsSupportedMessage(int message) =>
-            message == DisplayEventNative.WmDisplayChange ||
-            message == DisplayEventNative.WmDeviceChange ||
-            message == DisplayEventNative.WmPowerBroadcast;
+        internal static bool IsSupportedMessage(int message) => message == DisplayEventNative.WmDisplayChange || message == DisplayEventNative.WmDeviceChange || message == DisplayEventNative.WmPowerBroadcast;
 
         public void Dispose()
         {
@@ -144,8 +128,7 @@ namespace DisplayProfileManager.Displays.Events
             if (_dispatcher != null && !_dispatcher.HasShutdownStarted)
                 _dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);
 
-            if (_thread != null && _thread.IsAlive &&
-                !_thread.Join(TimeSpan.FromSeconds(2)))
+            if (_thread != null && _thread.IsAlive && !_thread.Join(TimeSpan.FromSeconds(2)))
             {
                 _processor.LogLifecycle(
                     "receiverShutdownDelayed",

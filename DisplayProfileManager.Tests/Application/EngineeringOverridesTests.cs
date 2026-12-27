@@ -13,12 +13,12 @@ namespace DisplayProfileManager.Tests.Application
     [TestClass]
     public class EngineeringOverridesTests
     {
-        private static EngineeringOverrides Resolve(
-            IReadOnlyDictionary<string, string> values,
-            List<string> warnings = null) =>
-            EngineeringOverrides.Resolve(
+        private static EngineeringOverrides Resolve(IReadOnlyDictionary<string, string> values, List<string> warnings = null)
+        {
+            return EngineeringOverrides.Resolve(
                 name => values.TryGetValue(name, out string value) ? value : null,
                 warning => warnings?.Add(warning));
+        }
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -181,8 +181,7 @@ namespace DisplayProfileManager.Tests.Application
             ];
 
             var sourceFiles = Directory.EnumerateFiles(productionRoot, "*.*", SearchOption.AllDirectories)
-                .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-                    || path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase))
+                .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase))
                 .Concat(Directory.EnumerateFiles(testsRoot, "*.cs", SearchOption.AllDirectories));
 
             foreach (string path in sourceFiles)
@@ -201,10 +200,7 @@ namespace DisplayProfileManager.Tests.Application
         {
             string root = FindRepositoryRoot();
             string productionRoot = Path.Combine(root, "DisplayProfileManager");
-            string authority = Path.Combine(
-                productionRoot,
-                "Application",
-                "EngineeringOverrides.cs");
+            string authority = Path.Combine(productionRoot, "Application", "EngineeringOverrides.cs");
 
             foreach (string variable in new[]
             {
@@ -212,7 +208,8 @@ namespace DisplayProfileManager.Tests.Application
                 EngineeringOverrides.ForceTopologyRecoveryVariable
             })
             {
-                string[] owners = [.. Directory.EnumerateFiles(productionRoot, "*.cs", SearchOption.AllDirectories)
+                string[] owners = [.. Directory
+                    .EnumerateFiles(productionRoot, "*.cs", SearchOption.AllDirectories)
                     .Where(path => File.ReadAllText(path).Contains(variable, StringComparison.Ordinal))
                     .Select(path => Path.GetFullPath(path))];
 

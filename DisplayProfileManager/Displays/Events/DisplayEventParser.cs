@@ -7,13 +7,7 @@ namespace DisplayProfileManager.Displays.Events
 {
     internal static class DisplayEventParser
     {
-        internal static DisplayRawEvent Parse(
-            long sequence,
-            DateTime wallUtc,
-            long monotonicTicks,
-            int messageId,
-            IntPtr wParam,
-            IntPtr lParam)
+        internal static DisplayRawEvent Parse(long sequence, DateTime wallUtc, long monotonicTicks, int messageId, IntPtr wParam, IntPtr lParam)
         {
             long value = wParam.ToInt64();
             var raw = new DisplayRawEvent
@@ -46,12 +40,11 @@ namespace DisplayProfileManager.Displays.Events
                 raw.Height = unchecked((ushort)((packed >> 16) & 0xFFFF));
             }
             else if (messageId == DisplayEventNative.WmDeviceChange &&
-                (value == DisplayEventNative.DbtDeviceArrival || value == DisplayEventNative.DbtDeviceRemoveComplete))
+                     (value == DisplayEventNative.DbtDeviceArrival || value == DisplayEventNative.DbtDeviceRemoveComplete))
             {
                 ReadDeviceInterface(raw, lParam);
             }
-            else if (messageId == DisplayEventNative.WmPowerBroadcast &&
-                value == DisplayEventNative.PbtPowerSettingChange)
+            else if (messageId == DisplayEventNative.WmPowerBroadcast && value == DisplayEventNative.PbtPowerSettingChange)
             {
                 ReadPowerSetting(raw, lParam);
             }

@@ -10,12 +10,16 @@ using DisplayProfileManager.Displays;
 using DisplayProfileManager.Displays.ColorProfiles;
 using DisplayProfileManager.Displays.Interop;
 using DisplayProfileManager.Displays.Models;
+using DisplayProfileManager.Vrr;
+using DisplayProfileManager.Vrr.Amd;
+using DisplayProfileManager.Vrr.Models;
 
 namespace DisplayProfileManager.Profiles
 {
-    internal sealed class ProfileCaptureService
+    internal sealed class ProfileCaptureService(IVrrService vrrService = null)
     {
         private static readonly Logger _logger = LoggerHelper.GetLogger();
+        private readonly IVrrService _vrrService = vrrService;
 
         internal sealed class AdvancedColorCaptureUnavailableException(string message) : InvalidOperationException(message) { }
 
@@ -49,20 +53,18 @@ namespace DisplayProfileManager.Profiles
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .ToList();
             string suffix = unavailableDisplays.Count > 0 ? $" for {string.Join(", ", unavailableDisplays)}" : string.Empty;
-            throw new AdvancedColorCaptureUnavailableException($"Advanced Color state is temporarily unavailable{suffix}; current display capture was deferred.");
+            throw new AdvancedColorCaptureUnavailableException($"Advanced Color state is temporarily unavailable{suffix}; current display capture was deferred");
         }
 
-        public static void ProjectAdvancedColorForCapture(
-            DisplaySetting setting,
-            DisplayConfigInfo live,
-            bool requireKnownAdvancedColor)
+        public static void ProjectAdvancedColorForCapture(DisplaySetting setting, DisplayConfigInfo live, bool requireKnownAdvancedColor)
         {
             if (setting == null) throw new ArgumentNullException(nameof(setting));
             if (live == null) throw new ArgumentNullException(nameof(live));
 
             if (!live.IsAdvancedColorInfoAvailable)
             {
-                if (requireKnownAdvancedColor) throw new AdvancedColorCaptureUnavailableException("Advanced Color state became unavailable while current display settings were being captured.");
+                if (requireKnownAdvancedColor)
+                    throw new AdvancedColorCaptureUnavailableException("Advanced Color state became unavailable while current display settings were being captured");
 
                 return;
             }
@@ -96,6 +98,19 @@ namespace DisplayProfileManager.Profiles
 
                     if (displayConfigs.Count > 0)
                     {
+                        IReadOnlyDictionary<string, VrrModelAllow> modelAllows = null;
+                        if (_vrrService != null)
+                        {
+                            try
+                            {
+                                modelAllows = _vrrService.CaptureModelAllows();
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.Warn(ex, "Error capturing per-model VRR settings");
+                            }
+                        }
+
                         for (int i = 0; i < displayConfigs.Count; i++)
                         {
                             var foundConfig = displayConfigs[i];
@@ -111,6 +126,7 @@ namespace DisplayProfileManager.Profiles
                                 ReadableDeviceName = !string.IsNullOrEmpty(foundConfig.FriendlyName) ? foundConfig.FriendlyName : foundConfig.DeviceName,
                                 ManufacturerName = foundConfig.ManufacturerName,
                                 ProductCodeID = foundConfig.ProductCodeID,
+                                EdidSerialNumber = AmdDisplayIdentityReader.Read(foundConfig)?.Serial,
                                 AdapterLuid = foundConfig.AdapterId,
                                 TargetId = foundConfig.TargetId,
                                 // State
@@ -128,6 +144,13 @@ namespace DisplayProfileManager.Profiles
                             };
                             ProjectAdvancedColorForCapture(setting, foundConfig, requireKnownAdvancedColor);
                             setting.ColorProfile = ColorProfileAdapter.GetDisplayDefaultColorProfile(foundConfig.AdapterId, foundConfig.SourceId);
+                            if (modelAllows != null &&
+                                !string.IsNullOrEmpty(foundConfig.ManufacturerName) &&
+                                !string.IsNullOrEmpty(foundConfig.ProductCodeID) &&
+                                modelAllows.TryGetValue($"{foundConfig.ManufacturerName}:{foundConfig.ProductCodeID}", out var capturedAllow))
+                            {
+                                setting.VrrModelAllow = capturedAllow;
+                            }
                             // Native
                             setting.NativeWidth = foundConfig.NativeWidth;
                             setting.NativeHeight = foundConfig.NativeHeight;
@@ -152,6 +175,19 @@ namespace DisplayProfileManager.Profiles
                             }
 
                             settings.Add(setting);
+                        }
+
+                        if (_vrrService != null)
+                        {
+                            try
+                            {
+                                foreach (var pair in _vrrService.CaptureFreeSyncStates(settings))
+                                    pair.Key.IsFreeSyncEnabled = pair.Value;
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.Warn(ex, "Error capturing FreeSync settings");
+                            }
                         }
 
                         _logger.Info($"Created {settings.Count} display settings from {displayConfigs.Count} configs");

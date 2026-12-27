@@ -72,6 +72,13 @@
 #if !FileExists(AddBackslash(SourcePath) + MyBuildFolder + "\ShellExt.dll")
   #error "Required ShellExt.dll missing from selected architecture build folder"
 #endif
+#if TargetArch == "x64" || TargetArch == "x86"
+  #if !FileExists(AddBackslash(SourcePath) + MyBuildFolder + "\AmdVrr.dll")
+    #error "Required AmdVrr.dll missing from selected architecture build folder"
+  #endif
+#elif FileExists(AddBackslash(SourcePath) + MyBuildFolder + "\AmdVrr.dll")
+  #error "AmdVrr.dll is x64 and x86 only; remove it from the selected architecture build folder"
+#endif
 
 ; ---- Setup Configuration ----
 [Setup]
@@ -112,6 +119,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 ; ---- Files to Clean ----
 [InstallDelete]
+#if TargetArch != "x64" && TargetArch != "x86"
+Type: files; Name: "{app}\AmdVrr.dll"
+#endif
 Type: files; Name: "{app}\AudioSwitcher.AudioApi.dll"
 Type: files; Name: "{app}\AudioSwitcher.AudioApi.CoreAudio.dll"
 Type: files; Name: "{app}\DisplayProfileManager.exe.config"

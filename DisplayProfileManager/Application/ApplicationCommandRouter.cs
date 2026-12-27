@@ -44,7 +44,7 @@ namespace DisplayProfileManager.Application
         {
             if (receivedValue == "CMD:EXIT")
             {
-                _logger.Info("--exit received. Shutting down.");
+                _logger.Info("--exit received. Shutting down");
                 requestExit?.Invoke();
                 return true;
             }
@@ -65,7 +65,7 @@ namespace DisplayProfileManager.Application
                     _themes.RefreshThemes();
                     if (!_themes.ThemeExists(targetTheme))
                     {
-                        _logger.Error($"IPC: '{targetTheme}' is not available theme. Ignored.");
+                        _logger.Error($"IPC: '{targetTheme}' is not available theme. Ignored");
                         return false;
                     }
 

@@ -22,14 +22,17 @@ namespace DisplayProfileManager.Tests.Settings
             public Dictionary<string, string> Files { get; } = new(StringComparer.Ordinal);
             public bool FailWrite { get; set; }
             public int Writes { get; private set; }
+
             public bool Exists(string path) => Files.ContainsKey(path);
             public string Read(string path) => Files[path];
+
             public void AtomicWrite(string path, string json)
             {
                 Writes++;
                 if (FailWrite) throw new IOException("Injected failed stage/promotion.");
                 Files[path] = json;
             }
+
             public void Migrate() => SettingsStore.MigrateLegacySettings(Canonical, Legacy, Temp, Exists, Read, AtomicWrite);
         }
 
@@ -182,7 +185,6 @@ namespace DisplayProfileManager.Tests.Settings
             }
         }
 
-
         [TestMethod]
         [TestCategory("Unit")]
         public async System.Threading.Tasks.Task HistoricalTemp_TolerableMemberError_PromotesIdenticalBytesAndEnablesSettingsService()
@@ -240,6 +242,5 @@ namespace DisplayProfileManager.Tests.Settings
             Assert.AreEqual("{ invalid", io.Files[Legacy]);
             Assert.AreEqual(LegacyJson, io.Files[Temp]);
         }
-
     }
 }

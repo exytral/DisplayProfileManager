@@ -1,7 +1,6 @@
 #pragma once
 #include <string>
 
-// Windows CommandLineToArgvW-compatible quoting.
 inline std::wstring QuoteWindowsArgument(const std::wstring& value)
 {
     std::wstring result = L"\"";

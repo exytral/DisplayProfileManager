@@ -33,7 +33,7 @@ When an elevated Task Scheduler operation is canceled, Settings restores the pre
 
 Configure actions that occur when Display Profile Manager launches.
 
-- **Check for new versions on startup** — enabled by default with an explicit opt-out. When enabled, Display Profile Manager checks GitHub for a newer release immediately and at startup. Newer releases are shown in the status bar, About section, and Windows notifications after the three-day age threshold.
+- **Check for updates on startup** — enabled by default with an explicit opt-out. When enabled, Display Profile Manager checks GitHub for a newer release immediately and at startup. Newer releases are shown in the status bar, About section, and Windows notifications after the three-day age threshold.
 - **Apply startup profile on launch** — apply a selected profile when Display Profile Manager starts.
 
 Update checking is not continuously polled. Display Profile Manager checks release metadata only; it does not download, install, or execute updates.
@@ -52,7 +52,7 @@ Update checking is not continuously polled. Display Profile Manager checks relea
 
 - **"Show notifications when profiles are applied"** — control tray/Windows notifications for supported profile-apply entry points.
 
-### Integrations
+### Integration
 
 - **"Add profile switcher to desktop right-click menu"** — register the native shell extension as a per-user integration. The extension applies profiles through the `--headless` command path.
 - **"Manage Start Menu profile shortcuts"** — keep application-managed profile shortcuts synchronized in the Start Menu. Shortcut launches use stable profile identity, so renaming a profile does not break its managed shortcut.
@@ -61,18 +61,19 @@ Update checking is not continuously polled. Display Profile Manager checks relea
 
 ## Display Recovery
 
-Display recovery settings control what happens when a display-configuration stage fails. All three recovery settings are enabled by default.
+When a profile's display setup cannot be applied, the switch stops and the rest of the profile is skipped. If a display the profile turns on is not connected, nothing is changed at all. These settings control what happens after any other display failure. By default, rollback is on and reapplies the previous profile.
 
-- **Abort the profile application if display configuration fails** — stop the profile pipeline when a display stage fails instead of continuing through DPI, wallpaper, audio, and scripts.
-- **Rollback after an aborted display application** — perform recovery after an aborted display apply.
-- **Reapply the previous profile** — use the previously active profile when one exists; otherwise fall back to the pre-apply display snapshot.
-- **Restore the pre-apply snapshot** — use the pre-apply snapshot directly. Snapshot rollback restores display state only and does not leave a profile marked active.
+- **Roll back if the display configuration fails** — perform recovery after a failed display stage.
+- **Reapply the previous profile** — use the previously active profile when one exists; otherwise fall back to the pre-apply display snapshot. Its wallpaper, audio, mouse settings, and scripts run only if its displays apply.
+- **Restore the pre-apply display snapshot** — use the pre-apply snapshot directly. Snapshot rollback restores display state only and does not leave a profile marked active.
 
 ---
 
 ## Global Hotkeys
 
-Quick Switch controls appear first in this Settings section:
+- **Allow lock keys as hotkeys** — off by default. When enabled, Caps Lock, Num Lock, and Scroll Lock can be assigned as the main key (with or without modifiers) in profile hotkeys and Quick Switch. Using a lock key as a shortcut may also change its normal lock state. Turning this option off keeps any stored lock-key bindings saved, skips registering them, and shows them as unavailable until the option is turned back on. They can still be replaced with another key.
+
+Quick Switch controls follow in this Settings section:
 
 - **"Enable Quick Switch profile switcher overlay"** — enable or disable the compact profile switcher overlay.
 - **"Quick Switch hotkey"** — configure the global hotkey that opens Quick Switch.
@@ -83,4 +84,4 @@ Quick Switch controls appear first in this Settings section:
 
 ## About
 
-Shows the current application version, settings-file path, dependency metadata, and contributors.
+Shows the current application version, a **Check now** button, the settings-file path, dependency metadata, and contributors. Clicking **Check now** checks GitHub for a newer release even when **Check for updates on startup** is turned off and displays the result inline without showing a tray notification. A release less than three days old is shown with the days left in its cooldown and a link to it; waiting is recommended.

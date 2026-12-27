@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 
 using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
+
+using DisplayProfileManager.Vrr.Models;
 
 namespace DisplayProfileManager.Displays.Models
 {
@@ -63,6 +66,15 @@ namespace DisplayProfileManager.Displays.Models
         public bool IsWcgEnabled { get; set; } = false;
         [JsonProperty("colorProfile")]
         public string ColorProfile { get; set; } = null;
+        [JsonProperty("vrrModelAllow", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        [JsonConverter(typeof(StringEnumConverter))]
+        public VrrModelAllow VrrModelAllow { get; set; } = VrrModelAllow.DontChange;
+
+        [JsonProperty("isFreeSyncEnabled", NullValueHandling = NullValueHandling.Ignore)]
+        public bool? IsFreeSyncEnabled { get; set; }
+
+        [JsonProperty("edidSerialNumber", NullValueHandling = NullValueHandling.Ignore)]
+        public uint? EdidSerialNumber { get; set; }
 
         // Clone
         [JsonIgnore] public bool OriginalSettings { get; set; } = false;

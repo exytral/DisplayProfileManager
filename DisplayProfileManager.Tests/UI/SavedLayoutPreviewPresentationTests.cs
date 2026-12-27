@@ -12,10 +12,8 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void PreviewOutlines_UseStrongOneDipDetailsBorderTreatment()
         {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Controls", "SavedLayoutPreviewControl.xaml")));
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Controls", "SavedLayoutPreviewControl.xaml.cs")));
+            string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Controls", "SavedLayoutPreviewControl.xaml")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Controls", "SavedLayoutPreviewControl.xaml.cs")));
 
             StringAssert.Contains(xaml, "BorderThickness=\"1\"");
             StringAssert.Contains(code, "BorderThickness = new Thickness(1)");
@@ -30,8 +28,7 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void PreviewHighContrast_UsesSystemBorderAuthority()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Controls", "SavedLayoutPreviewControl.xaml.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Controls", "SavedLayoutPreviewControl.xaml.cs")));
 
             StringAssert.Contains(code, "DiagramBorder.BorderBrush = SystemColors.WindowTextBrush;");
             StringAssert.Contains(code, "tile.BorderBrush = SystemColors.WindowTextBrush;");
@@ -42,8 +39,7 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void PreviewNames_ExposeFullSavedNameThroughTooltip()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Controls", "SavedLayoutPreviewControl.xaml.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Controls", "SavedLayoutPreviewControl.xaml.cs")));
 
             StringAssert.Contains(code, "TextTrimming = TextTrimming.CharacterEllipsis");
             StringAssert.Contains(code, "ToolTip = visibleNames[index]");
