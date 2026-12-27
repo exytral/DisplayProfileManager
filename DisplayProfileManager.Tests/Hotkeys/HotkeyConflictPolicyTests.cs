@@ -25,14 +25,12 @@ namespace DisplayProfileManager.Tests.Hotkeys
         [TestCategory("Unit")]
         public void FindProfileConflict_ConfiguredDisabledProfile_IsReturned()
         {
-            var profile = new Profile("Desk")
+            var profile = new Profile("Profile")
             {
                 HotkeyConfig = new HotkeyConfig(Key.P, ModifierKeys.Control | ModifierKeys.Alt) { IsEnabled = false }
             };
 
-            var conflict = HotkeyConflictPolicy.FindProfileConflict(
-                [profile],
-                new HotkeyConfig(Key.P, ModifierKeys.Control | ModifierKeys.Alt));
+            var conflict = HotkeyConflictPolicy.FindProfileConflict([profile], new HotkeyConfig(Key.P, ModifierKeys.Control | ModifierKeys.Alt));
 
             Assert.AreSame(profile, conflict);
         }
@@ -41,16 +39,13 @@ namespace DisplayProfileManager.Tests.Hotkeys
         [TestCategory("Unit")]
         public void FindProfileConflict_ExcludedProfile_IgnoresItsOwnChord()
         {
-            var profile = new Profile("Desk")
+            var profile = new Profile("Profile")
             {
                 Id = "profile-a",
                 HotkeyConfig = new HotkeyConfig(Key.P, ModifierKeys.Control | ModifierKeys.Alt)
             };
 
-            var conflict = HotkeyConflictPolicy.FindProfileConflict(
-                [profile],
-                profile.HotkeyConfig,
-                profile.Id);
+            var conflict = HotkeyConflictPolicy.FindProfileConflict([profile], profile.HotkeyConfig, profile.Id);
 
             Assert.IsNull(conflict);
         }

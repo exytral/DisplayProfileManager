@@ -13,7 +13,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
     [TestClass]
     public class WallpaperRecoveryTests
     {
-        private static readonly string SpotlightPath = System.IO.Path.Combine(
+        private static readonly string _spotlightPath = System.IO.Path.Combine(
             Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows",
             "SystemApps",
             "MicrosoftWindows.Client.CBS_cw5n1h2txyewy",
@@ -55,7 +55,11 @@ namespace DisplayProfileManager.Tests.Wallpapers
         [TestCategory("Unit")]
         public void SlideshowToSolid_InitialApplyStatusReadFailure_AbortsSourceDetection()
         {
-            bool result = WindowsWallpaperPlatform.TryDetectCurrentModeForApply(backgroundType: null, liveWallpaper: @"C:\Pictures\before.jpg", readStatus: () => throw new InvalidOperationException("status failed"), out WallpaperMode mode);
+            bool result = WindowsWallpaperPlatform.TryDetectCurrentModeForApply(
+                backgroundType: null,
+                liveWallpaper: @"C:\Pictures\before.jpg",
+                readStatus: () => throw new InvalidOperationException("status failed"),
+                out WallpaperMode mode);
 
             Assert.IsFalse(result);
             Assert.AreEqual(WallpaperMode.Unknown, mode);
@@ -66,9 +70,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
         public void SupersedeSlideshow_InitialStatusReadFailure_IsFailure()
         {
             bool replacementCalled = false;
-            var outcome = WallpaperApply.SupersedeSlideshowOwnership(
-                () => null,
-                () => { replacementCalled = true; return true; });
+            var outcome = WallpaperApply.SupersedeSlideshowOwnership(() => null, () => { replacementCalled = true; return true; });
 
             Assert.AreEqual(WallpaperApplyOutcome.Failed, outcome);
             Assert.IsFalse(replacementCalled);
@@ -111,7 +113,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 () => { calls.Add("select-mode"); return true; },
                 () => { calls.Add("refresh"); return true; },
                 () => { calls.Add("verify"); return true; },
-                () => { calls.Add("select-repaint"); return SpotlightPath; },
+                () => { calls.Add("select-repaint"); return _spotlightPath; },
                 _ => { calls.Add("paint"); return true; });
 
             Assert.AreEqual(WallpaperApplyOutcome.Success, outcome);
@@ -130,7 +132,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 () => true,
                 () => true,
                 () => true,
-                () => SpotlightPath,
+                () => _spotlightPath,
                 _ => true);
 
             Assert.AreEqual(WallpaperApplyOutcome.Failed, outcome);
@@ -158,7 +160,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
         public void SpotlightVerification_StatusReadFailure_FailsAfterSingleRepaintRecheck()
         {
             int attempts = 0;
-            var renderedPaths = new[] { SpotlightPath, SpotlightPath.Replace("asset.jpg", "asset2.jpg") };
+            var renderedPaths = new[] { _spotlightPath, _spotlightPath.Replace("asset.jpg", "asset2.jpg") };
             var outcome = WallpaperApply.ActivateSpotlightDestination(
                 () => true,
                 () => true,
@@ -175,7 +177,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                         : null;
                     return WallpaperApply.IsSpotlightDestinationEstablished(3, 1, slideshowActive, renderedPaths);
                 },
-                () => SpotlightPath,
+                () => _spotlightPath,
                 _ => true);
 
             Assert.AreEqual(WallpaperApplyOutcome.Failed, outcome);

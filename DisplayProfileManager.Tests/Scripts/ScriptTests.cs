@@ -1,5 +1,4 @@
-﻿using System.IO;
-using System.Reflection;
+using System.IO;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -24,91 +23,36 @@ namespace DisplayProfileManager.Tests.Scripts
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void Script_ToString_BareFilename_ReturnsFilename()
-        {
-            var script = new Script { FileName = "script.ps1", Arguments = string.Empty };
-
-            Assert.AreEqual("script.ps1", script.ToString());
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void Script_ToString_WithArguments_AppendsArgs()
-        {
-            var script = new Script { FileName = "script.ps1", Arguments = "--flag" };
-
-            Assert.AreEqual("script.ps1 --flag", script.ToString());
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void Script_ToString_FilenameWithSpaces_QuotesFilename()
-        {
-            var script = new Script { FileName = "test script.ps1", Arguments = string.Empty };
-
-            Assert.AreEqual("\"test script.ps1\"", script.ToString());
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void Script_ToString_FilenameWithSpacesAndArgs()
-        {
-            var script = new Script { FileName = "test script.ps1", Arguments = "-x" };
-
-            Assert.AreEqual("\"test script.ps1\" -x", script.ToString());
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void Script_IsEnabled_False_NotReflectedInToString()
-        {
-            var script = new Script { FileName = "script.ps1", Arguments = string.Empty, IsEnabled = false };
-
-            Assert.AreEqual("script.ps1", script.ToString(), "IsEnabled is a runtime gate, not part of the display string.");
-        }
+        [DataRow("script.ps1", "", true, "script.ps1")]
+        [DataRow("script.ps1", "--flag", true, "script.ps1 --flag")]
+        [DataRow("test script.ps1", "", true, "\"test script.ps1\"")]
+        [DataRow("test script.ps1", "-x", true, "\"test script.ps1\" -x")]
+        [DataRow("script.ps1", "", false, "script.ps1")]
+        public void Script_ToString_ShowsCommandLine(string fileName, string arguments, bool enabled, string expected) => Assert.AreEqual(expected, new Script(fileName, arguments, enabled).ToString());
 
         [TestMethod]
         [TestCategory("Unit")]
         public void ScriptSandboxResolver_AcceptsCanonicalPathInsideSandbox()
         {
             string root = Path.Combine(Path.GetTempPath(), "DpmScriptSandbox");
-            Assert.IsTrue(TryResolveSandboxedPath(root, @"nested\..\safe.ps1", out string resolved));
+            Assert.IsTrue(ScriptLibrary.TryResolveSandboxedScriptPath(root, @"nested\..\safe.ps1", out string resolved));
             Assert.AreEqual(Path.GetFullPath(Path.Combine(root, "safe.ps1")), resolved);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ScriptSandboxResolver_RejectsBackslashTraversalOutsideSandbox()
+        [DataRow(@"..\outside.ps1")]
+        [DataRow("../outside.ps1")]
+        [DataRow(@"..\DpmScriptSandbox2\outside.ps1")]
+        [DataRow(@"C:\outside.ps1")]
+        [DataRow(".")]
+        [DataRow("")]
+        [DataRow("  ")]
+        [DataRow(null)]
+        public void ScriptSandboxResolver_RejectsPathsOutsideSandbox(string fileName)
         {
-            string root = Path.Combine(Path.GetTempPath(), "DpmScriptSandbox");
-            Assert.IsFalse(TryResolveSandboxedPath(root, @"..\outside.ps1", out _));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ScriptSandboxResolver_RejectsForwardSlashTraversalOutsideSandbox()
-        {
-            string root = Path.Combine(Path.GetTempPath(), "DpmScriptSandbox");
-            Assert.IsFalse(TryResolveSandboxedPath(root, "../outside.ps1", out _));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ScriptSandboxResolver_RejectsRootedPathOutsideSandbox()
-        {
-            string root = Path.Combine(Path.GetTempPath(), "DpmScriptSandbox");
-            string outside = Path.GetFullPath(Path.Combine(root, "..", "outside.ps1"));
-            Assert.IsFalse(TryResolveSandboxedPath(root, outside, out _));
-        }
-
-        private static bool TryResolveSandboxedPath(string root, string fileName, out string resolved)
-        {
-            var method = typeof(ScriptLibrary).GetMethod("TryResolveSandboxedScriptPath", BindingFlags.NonPublic | BindingFlags.Static);
-            Assert.IsNotNull(method);
-            object[] args = [root, fileName, null];
-            bool result = (bool)method.Invoke(null, args);
-            resolved = args[2] as string;
-            return result;
+            Assert.IsFalse(ScriptLibrary.TryResolveSandboxedScriptPath(Path.Combine(Path.GetTempPath(), "DpmScriptSandbox"), fileName, out string resolved));
+            Assert.IsNull(resolved);
         }
     }
 }

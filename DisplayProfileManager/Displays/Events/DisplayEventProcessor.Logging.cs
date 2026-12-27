@@ -21,11 +21,7 @@ namespace DisplayProfileManager.Displays.Events
         private static void DefaultLog(string message) => _evidenceLogger.Info(message);
         private static void DefaultOrdinaryLog(string message) => _logger.Debug(message);
 
-        internal void LogLifecycle(
-            string action,
-            bool success,
-            int? error = null,
-            string detail = null)
+        internal void LogLifecycle(string action, bool success, int? error = null, string detail = null)
         {
             WriteJson(new
             {
@@ -86,7 +82,6 @@ namespace DisplayProfileManager.Displays.Events
                     ? new { settingGuid = rawEvent.PowerSettingGuid, stateName = rawEvent.PowerStateName, stateValue = rawEvent.PowerStateValue }
                     : null
             });
-
         }
 
         private void LogOrdinaryRaw(DisplayRawEvent rawEvent, long? scopeGeneration)
@@ -99,12 +94,9 @@ namespace DisplayProfileManager.Displays.Events
                     : rawEvent.PowerSettingGuid.HasValue
                         ? $" power={rawEvent.PowerStateName ?? rawEvent.PowerStateValue?.ToString() ?? "-"}"
                         : "";
-            string generation = scopeGeneration.HasValue
-                ? $" generation={scopeGeneration.Value}"
-                : "";
-            _ordinaryLogSink(
-                $"Display event raw: sequence={rawEvent.Sequence}{generation} " +
-                $"family={rawEvent.Message ?? "unknown"} type={subtype} wParam={rawEvent.WParam}{detail}");
+            string generation = scopeGeneration.HasValue ? $" generation={scopeGeneration.Value}" : "";
+            _ordinaryLogSink($"Display event raw: sequence={rawEvent.Sequence}{generation} " +
+                             $"family={rawEvent.Message ?? "unknown"} type={subtype} wParam={rawEvent.WParam}{detail}");
         }
 
         private void WriteJson(object value) => _logSink("DPM_DISPLAY_EVENT " + System.Text.Json.JsonSerializer.Serialize(value));

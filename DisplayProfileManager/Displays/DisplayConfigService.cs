@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -37,14 +37,7 @@ namespace DisplayProfileManager.Displays
             out uint modeCount,
             out DisplayConfigModeInfo[] modes)
         {
-            return QueryDisplayConfigWithRetry(
-                flags,
-                out pathCount,
-                out paths,
-                out modeCount,
-                out modes,
-                GetDisplayConfigBufferSizes,
-                QueryDisplayConfig);
+            return QueryDisplayConfigWithRetry(flags, out pathCount, out paths, out modeCount, out modes, GetDisplayConfigBufferSizes, QueryDisplayConfig);
         }
 
         internal static int QueryDisplayConfigWithRetry(
@@ -76,13 +69,7 @@ namespace DisplayProfileManager.Displays
                 paths = new DisplayConfigPathInfo[pathCount];
                 modes = new DisplayConfigModeInfo[modeCount];
 
-                result = queryDisplayConfig(
-                    flags,
-                    ref pathCount,
-                    paths,
-                    ref modeCount,
-                    modes,
-                    IntPtr.Zero);
+                result = queryDisplayConfig(flags, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
 
                 if (result == ErrorSuccess)
                 {
@@ -117,9 +104,7 @@ namespace DisplayProfileManager.Displays
             preferredMode.header.adapterId = adapterId;
             preferredMode.header.id = targetId;
 
-            int result = getPreferredMode != null
-                ? getPreferredMode(ref preferredMode)
-                : DisplayConfigGetDeviceInfo(ref preferredMode);
+            int result = getPreferredMode != null ? getPreferredMode(ref preferredMode) : DisplayConfigGetDeviceInfo(ref preferredMode);
 
             if (result != ErrorSuccess || preferredMode.width == 0 || preferredMode.height == 0)
             {
@@ -153,6 +138,12 @@ namespace DisplayProfileManager.Displays
             return true;
         }
 
+        internal static QueryDisplayConfigFlags WithVirtualRefreshRate(QueryDisplayConfigFlags flags, bool isWindows11OrGreater)
+        {
+            // QueryDisplayConfig fails with this flag on Windows 10, so only Windows 11 sets it
+            return isWindows11OrGreater ? flags | QueryDisplayConfigFlags.VirtualRefreshRateAware : flags;
+        }
+
         public static List<DisplayConfigInfo> GetDisplayConfigs() => GetDisplayConfigs(out _);
 
         internal static List<DisplayConfigInfo> GetDisplayConfigs(out int queryStatus)
@@ -163,12 +154,8 @@ namespace DisplayProfileManager.Displays
             try
             {
                 // Preserve virtual refresh modes when supported
-                var queryFlags = QueryDisplayConfigFlags.OnlyActivePaths | QueryDisplayConfigFlags.VirtualRefreshRateAware;
-                if (GetDisplayConfigBufferSizes(queryFlags, out _, out _) != ErrorSuccess)
-                    queryFlags = QueryDisplayConfigFlags.OnlyActivePaths;
-
                 int result = QueryDisplayConfigWithRetry(
-                    queryFlags,
+                    WithVirtualRefreshRate(QueryDisplayConfigFlags.OnlyActivePaths, AdvancedColorService.IsWindows11OrGreater()),
                     out uint pathCount,
                     out DisplayConfigPathInfo[] paths,
                     out uint modeCount,
@@ -454,7 +441,8 @@ namespace DisplayProfileManager.Displays
                         SourceId = path.sourceInfo.id,
                         TargetId = path.targetInfo.id & 0xFFFF,
                         RawTargetId = path.targetInfo.id,
-                        OutputTechnology = path.targetInfo.outputTechnology
+                        OutputTechnology = path.targetInfo.outputTechnology,
+                        TargetAvailable = path.targetInfo.targetAvailable
                     };
 
                     var sourceName = new DisplayConfigSourceDeviceName();
@@ -476,6 +464,7 @@ namespace DisplayProfileManager.Displays
                         displayConfig.ManufacturerName = DecodeEdidManufacturer(targetName.edidManufactureId);
                         displayConfig.ProductCodeID = targetName.edidProductCodeId.ToString("X4");
                         displayConfig.MonitorDevicePath = targetName.monitorDevicePath;
+                        displayConfig.MonitorQuerySucceeded = true;
                     }
 
                     PopulatePreferredResolution(displayConfig, path.targetInfo.adapterId, path.targetInfo.id);
@@ -548,14 +537,18 @@ namespace DisplayProfileManager.Displays
         private static int GetLivePathIndex(DisplayConfigPathInfo[] paths, AdapterLuid adapterId, uint targetId)
         {
             var key = CcdAddress.Target(adapterId, targetId);
-            int active = Array.FindIndex(paths, p => CcdAddress.Target(ToManaged(p.targetInfo.adapterId), p.targetInfo.id).Equals(key) && (p.flags & (uint)DisplayConfigPathInfoFlags.Active) != 0);
+            int active = Array.FindIndex(
+                paths,
+                p => CcdAddress.Target(ToManaged(p.targetInfo.adapterId), p.targetInfo.id).Equals(key) &&
+                     (p.flags & (uint)DisplayConfigPathInfoFlags.Active) != 0);
             return active >= 0 ? active : Array.FindIndex(paths, p => CcdAddress.Target(ToManaged(p.targetInfo.adapterId), p.targetInfo.id).Equals(key));
         }
 
         internal static Dictionary<CcdSourceKey, uint> BuildSourceIdMap(List<DisplayConfigInfo> displayConfigs)
         {
             var result = new Dictionary<CcdSourceKey, uint>();
-            foreach (var adapterGroup in displayConfigs.Where(d => d.IsEnabled)
+            foreach (var adapterGroup in displayConfigs
+                .Where(d => d.IsEnabled)
                 .GroupBy(d => d.AdapterId)
                 .OrderBy(g => g.Key.HighPart)
                 .ThenBy(g => g.Key.LowPart))
@@ -620,7 +613,8 @@ namespace DisplayProfileManager.Displays
             {
                 var targetKey = CcdAddress.Target(ToManaged(targetPaths[i].targetInfo.adapterId), targetPaths[i].targetInfo.id);
                 bool isActive = (targetPaths[i].flags & (uint)DisplayConfigPathInfoFlags.Active) != 0;
-                if (!targetIdToPathIndex.TryGetValue(targetKey, out int existingIndex) || (isActive && (targetPaths[existingIndex].flags & (uint)DisplayConfigPathInfoFlags.Active) == 0))
+                if (!targetIdToPathIndex.TryGetValue(targetKey, out int existingIndex) ||
+                    (isActive && (targetPaths[existingIndex].flags & (uint)DisplayConfigPathInfoFlags.Active) == 0))
                 {
                     targetIdToPathIndex[targetKey] = i;
                 }
@@ -634,9 +628,7 @@ namespace DisplayProfileManager.Displays
                 CcdTargetKey targetKey;
                 if (display.AdapterId.HighPart == 0 && display.AdapterId.LowPart == 0)
                 {
-                    var candidates = targetIdToPathIndex.Keys
-                        .Where(key => key.TargetId == (display.TargetId & 0xFFFF))
-                        .ToList();
+                    var candidates = targetIdToPathIndex.Keys.Where(key => key.TargetId == (display.TargetId & 0xFFFF)).ToList();
                     if (candidates.Count != 1)
                     {
                         _logger.Warn($"Skipping display topology -> TargetId {display.TargetId & 0xFFFF} has no unique adapter-qualified path");
@@ -652,7 +644,7 @@ namespace DisplayProfileManager.Displays
 
                 if (!targetIdToDisplay.TryAdd(targetKey, display))
                 {
-                    _logger.Warn($"Multiple enabled profile displays resolve to target {targetKey}; keeping the first topology entry.");
+                    _logger.Warn($"Multiple enabled profile displays resolve to target {targetKey}; keeping the first topology entry");
                     continue;
                 }
 
@@ -661,7 +653,7 @@ namespace DisplayProfileManager.Displays
                     sourceIdToCloneGroup[sourceKey] = nextCloneGroup++;
             }
 
-            // Keep desired clone membership outside the source-info union because non-virtual paths require the whole modeInfoIdx to remain DISPLAYCONFIG_PATH_MODE_IDX_INVALID
+            // Clone membership stays outside the source-info union because non-virtual paths need modeInfoIdx to remain invalid
             var desiredCloneGroupByPathIndex = new Dictionary<int, uint>();
 
             foreach (var kvp in targetIdToPathIndex)
@@ -670,7 +662,7 @@ namespace DisplayProfileManager.Displays
                 int pathIndex = kvp.Value;
                 ref var path = ref targetPaths[pathIndex];
 
-                // Topology-supplied calls have no mode array, so 0xFFFFFFFF is the valid unavailable target-union representation for both legacy and virtual-aware paths
+                // Topology-supplied calls have no mode array, so 0xFFFFFFFF marks the target mode unavailable for legacy and virtual-aware paths
                 path.targetInfo.modeInfoIdx = DisplayconfigPathModeIdxInvalid;
 
                 if (targetIdToDisplay.TryGetValue(targetKey, out var display))
@@ -692,7 +684,7 @@ namespace DisplayProfileManager.Displays
                 }
             }
 
-            // Source IDs are adapter-local; use the desired semantic group instead of union bits so non-virtual paths retain the required all-invalid modeInfoIdx
+            // Source IDs are adapter-local, and reading the group from the union would break the invalid modeInfoIdx of non-virtual paths
             var sourceIdTable = new Dictionary<LUID, uint>();
             var groupSourceId = new Dictionary<Tuple<LUID, uint>, uint>();
             foreach (var kvp in desiredCloneGroupByPathIndex.OrderBy(k => k.Key))
@@ -731,7 +723,9 @@ namespace DisplayProfileManager.Displays
                 return false;
             }
 
-            var grouped = actual.GroupBy(path => CcdAddress.Target(ToManaged(path.targetInfo.adapterId), path.targetInfo.id)).ToDictionary(group => group.Key, group => group.ToList());
+            var grouped = actual
+                .GroupBy(path => CcdAddress.Target(ToManaged(path.targetInfo.adapterId), path.targetInfo.id))
+                .ToDictionary(group => group.Key, group => group.ToList());
             var expected = new Dictionary<CcdTargetKey, CcdSourceKey>();
             var normalized = BuildSourceIdMap(requested);
 
@@ -818,10 +812,7 @@ namespace DisplayProfileManager.Displays
                     return false;
                 }
 
-                var targetKeys = candidates
-                    .Select(path => CcdAddress.Target(ToManaged(path.targetInfo.adapterId), path.targetInfo.id))
-                    .Distinct()
-                    .ToList();
+                var targetKeys = candidates.Select(path => CcdAddress.Target(ToManaged(path.targetInfo.adapterId), path.targetInfo.id)).Distinct().ToList();
                 if (targetKeys.Count != 1 || !claimed.Add(targetKeys[0]))
                 {
                     return false;
@@ -851,19 +842,34 @@ namespace DisplayProfileManager.Displays
             return paths != null && modes != null && pathCount == (uint)paths.Length && modeCount == (uint)modes.Length;
         }
 
-        internal delegate int TopologyQueryDelegate(QueryDisplayConfigFlags flags, out uint pathCount, out DisplayConfigPathInfo[] paths, out uint modeCount, out DisplayConfigModeInfo[] modes);
+        internal delegate int TopologyQueryDelegate(
+            QueryDisplayConfigFlags flags,
+            out uint pathCount,
+            out DisplayConfigPathInfo[] paths,
+            out uint modeCount,
+            out DisplayConfigModeInfo[] modes);
 
-        internal delegate int TopologySetDelegate(uint pathCount, DisplayConfigPathInfo[] paths, uint modeCount, DisplayConfigModeInfo[] modes, SetDisplayConfigFlags flags);
+        internal delegate int TopologySetDelegate(
+            uint pathCount,
+            DisplayConfigPathInfo[] paths,
+            uint modeCount,
+            DisplayConfigModeInfo[] modes,
+            SetDisplayConfigFlags flags);
 
-        public static bool ApplyDisplayTopology(List<DisplayConfigInfo> displayConfigs, bool forceTopologyRecovery = false)
+        public static Task<bool> ApplyDisplayTopologyAsync(List<DisplayConfigInfo> displayConfigs, bool forceTopologyRecovery = false)
         {
-            return ApplyDisplayTopologyCore(displayConfigs, forceTopologyRecovery, QueryDisplayConfigWithRetry, SetDisplayConfig);
+            return Task.FromResult(ApplyDisplayTopologyCore(displayConfigs, forceTopologyRecovery, QueryDisplayConfigWithRetry, SetDisplayConfig));
         }
 
-        internal static bool ApplyDisplayTopologyCore(List<DisplayConfigInfo> displayConfigs, bool forceTopologyRecovery, TopologyQueryDelegate query, TopologySetDelegate set)
+        internal static bool ApplyDisplayTopologyCore(
+            List<DisplayConfigInfo> displayConfigs,
+            bool forceTopologyRecovery,
+            TopologyQueryDelegate query,
+            TopologySetDelegate set)
         {
             if (query == null) throw new ArgumentNullException(nameof(query));
             if (set == null) throw new ArgumentNullException(nameof(set));
+
             try
             {
                 _logger.Info("Applying display topology...");
@@ -903,7 +909,9 @@ namespace DisplayProfileManager.Displays
                 PreparePathsForTopology(paths, displayConfigs);
 
                 // Requested legacy paths need the legacy query and setter representation
-                bool virtualSubmission = paths.Where(p => (p.flags & (uint)DisplayConfigPathInfoFlags.Active) != 0).All(p => (p.flags & (uint)DisplayConfigPathInfoFlags.SupportVirtualMode) != 0);
+                bool virtualSubmission = paths
+                    .Where(p => (p.flags & (uint)DisplayConfigPathInfoFlags.Active) != 0)
+                    .All(p => (p.flags & (uint)DisplayConfigPathInfoFlags.SupportVirtualMode) != 0);
                 QueryDisplayConfigFlags submissionQueryFlags = virtualSubmission ? topologyQueryFlags : compareQueryFlags;
                 if (!virtualSubmission)
                 {
@@ -913,8 +921,7 @@ namespace DisplayProfileManager.Displays
                         _logger.Error($"Display topology legacy query failed with error: {result}");
                         return false;
                     }
-                    if (!TrySnapshotRequestedRoutes(paths, displayConfigs, out var freshRoutes)
-                        || !requestedRoutes.SequenceEqual(freshRoutes))
+                    if (!TrySnapshotRequestedRoutes(paths, displayConfigs, out var freshRoutes) || !requestedRoutes.SequenceEqual(freshRoutes))
                     {
                         _logger.Error("Display topology requested route changed during legacy re-query");
                         return false;
@@ -935,12 +942,10 @@ namespace DisplayProfileManager.Displays
                     return false;
                 }
 
-                int nonVirtualActive = paths.Count(p => (p.flags & (uint)DisplayConfigPathInfoFlags.Active) != 0 && (p.flags & (uint)DisplayConfigPathInfoFlags.SupportVirtualMode) == 0);
+                int nonVirtualActive = paths.Count(p => (p.flags & (uint)DisplayConfigPathInfoFlags.Active) != 0 &&
+                                                        (p.flags & (uint)DisplayConfigPathInfoFlags.SupportVirtualMode) == 0);
                 _logger.Debug($"Topology CCD route={(virtualSubmission ? "virtual" : "legacy")} active={activeCount} nonVirtual={nonVirtualActive} query={submissionQueryFlags}");
-                var topologyFlags =
-                    SetDisplayConfigFlags.TopologySupplied |
-                    SetDisplayConfigFlags.Apply |
-                    SetDisplayConfigFlags.AllowPathOrderChanges;
+                var topologyFlags = SetDisplayConfigFlags.TopologySupplied | SetDisplayConfigFlags.Apply | SetDisplayConfigFlags.AllowPathOrderChanges;
                 if (virtualSubmission)
                     topologyFlags |= SetDisplayConfigFlags.VirtualModeAware;
 
@@ -955,7 +960,7 @@ namespace DisplayProfileManager.Displays
 
                 if (result == ErrorSuccess)
                 {
-                    _logger.Info("Applied display topology.");
+                    _logger.Info("Applied display topology");
                     return true;
                 }
 
@@ -967,10 +972,7 @@ namespace DisplayProfileManager.Displays
 
                 _logger.Warn("Topology database lookup failed (Error 31) -> retrying prepared paths with best-mode selection");
 
-                var recoveryFlags =
-                    SetDisplayConfigFlags.UseSuppliedDisplayConfig |
-                    SetDisplayConfigFlags.Apply |
-                    SetDisplayConfigFlags.SaveToDatabase;
+                var recoveryFlags = SetDisplayConfigFlags.UseSuppliedDisplayConfig | SetDisplayConfigFlags.Apply | SetDisplayConfigFlags.SaveToDatabase;
                 if (virtualSubmission) recoveryFlags |= SetDisplayConfigFlags.VirtualModeAware;
 
                 result = set(pathCount, paths, 0, null, recoveryFlags);
@@ -981,7 +983,7 @@ namespace DisplayProfileManager.Displays
                     return false;
                 }
 
-                _logger.Info("Applied display topology via recovery.");
+                _logger.Info("Applied display topology via recovery");
                 return true;
             }
             catch (Exception ex)
@@ -991,7 +993,10 @@ namespace DisplayProfileManager.Displays
             }
         }
 
-        public static async Task<bool> DeferDisplayLayoutAsync(List<DisplayConfigInfo> displayConfigs, int deferTimeout = 10000, bool traceEnabled = false)
+        public static async Task<bool> DeferDisplayLayoutAsync(
+            List<DisplayConfigInfo> displayConfigs,
+            int deferTimeout = 10000,
+            bool traceEnabled = false)
         {
             var deferWatch = Stopwatch.StartNew();
             bool result = await DeferDisplayLayoutAsync(
@@ -1045,11 +1050,7 @@ namespace DisplayProfileManager.Displays
                 if (traceEnabled)
                 {
                     var expectedTargets = expectedMonitors.Select(CcdAddress.Target).ToHashSet();
-                    int liveTargetCount = liveSnapshot
-                        .Select(CcdAddress.Target)
-                        .Where(expectedTargets.Contains)
-                        .Distinct()
-                        .Count();
+                    int liveTargetCount = liveSnapshot.Select(CcdAddress.Target).Where(expectedTargets.Contains).Distinct().Count();
                     var pending = expectedMonitors
                         .Where(monitor => !verifiedTargetIds.Contains(CcdAddress.Target(monitor)))
                         .Select(monitor =>
@@ -1061,10 +1062,9 @@ namespace DisplayProfileManager.Displays
                             return $"{targetKey} ({name}):{state}";
                         })
                         .ToArray();
-                    debugLog(
-                        $"Display defer poll #{pollNumber} at {elapsedMilliseconds()}ms: " +
-                        $"expected={expectedMonitors.Count} live={liveTargetCount} ready={verifiedTargetIds.Count} " +
-                        $"pending=[{string.Join(", ", pending)}]");
+                    debugLog($"Display defer poll #{pollNumber} at {elapsedMilliseconds()}ms: " +
+                             $"expected={expectedMonitors.Count} live={liveTargetCount} ready={verifiedTargetIds.Count} " +
+                             $"pending=[{string.Join(", ", pending)}]");
                 }
 
                 if (verifiedTargetIds.Count < expectedMonitors.Count)
@@ -1091,18 +1091,29 @@ namespace DisplayProfileManager.Displays
 
         public static bool ApplyDisplayLayout(List<DisplayConfigInfo> displayConfigs, out int errorCode)
         {
+            return ApplyDisplayLayoutCore(
+                displayConfigs,
+                AdvancedColorService.IsWindows11OrGreater(),
+                QueryDisplayConfigWithRetry,
+                SetDisplayConfig,
+                out errorCode);
+        }
+
+        internal static bool ApplyDisplayLayoutCore(
+            List<DisplayConfigInfo> displayConfigs,
+            bool isWindows11OrGreater,
+            TopologyQueryDelegate queryDisplayConfig,
+            TopologySetDelegate setDisplayConfig,
+            out int errorCode)
+        {
             errorCode = ErrorSuccess;
 
             try
             {
                 _logger.Info("Applying display layout...");
 
-                var queryFlags = QueryDisplayConfigFlags.AllPaths;
-                if (AdvancedColorService.IsWindows11OrGreater())
-                    queryFlags |= QueryDisplayConfigFlags.VirtualRefreshRateAware;
-
-                int result = QueryDisplayConfigWithRetry(
-                    queryFlags,
+                int result = queryDisplayConfig(
+                    WithVirtualRefreshRate(QueryDisplayConfigFlags.AllPaths, isWindows11OrGreater),
                     out uint pathCount,
                     out DisplayConfigPathInfo[] paths,
                     out uint modeCount,
@@ -1265,17 +1276,13 @@ namespace DisplayProfileManager.Displays
                 }
 
                 // Commit layout and persist to database
-                var layoutFlags =
-                    SetDisplayConfigFlags.Apply |
-                    SetDisplayConfigFlags.UseSuppliedDisplayConfig |
-                    SetDisplayConfigFlags.SaveToDatabase |
-                    SetDisplayConfigFlags.AllowChanges;
-                if (AdvancedColorService.IsWindows11OrGreater())
+                var layoutFlags = SetDisplayConfigFlags.Apply |
+                                  SetDisplayConfigFlags.UseSuppliedDisplayConfig |
+                                  SetDisplayConfigFlags.SaveToDatabase |
+                                  SetDisplayConfigFlags.AllowChanges;
+                if (isWindows11OrGreater)
                     layoutFlags |= SetDisplayConfigFlags.VirtualRefreshRateAware;
-                result = SetDisplayConfig(
-                    pathCount, paths,
-                    modeCount, modes,
-                    layoutFlags);
+                result = setDisplayConfig(pathCount, paths, modeCount, modes, layoutFlags);
 
                 if (result != ErrorSuccess)
                 {

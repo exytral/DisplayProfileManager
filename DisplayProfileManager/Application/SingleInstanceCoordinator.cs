@@ -9,7 +9,9 @@ using DisplayProfileManager.Integration;
 
 namespace DisplayProfileManager.Application
 {
-    internal sealed class SingleInstanceCoordinator : IDisposable
+    internal sealed class SingleInstanceCoordinator(
+        string mutexName = SingleInstanceCoordinator.MutexName,
+        string showWindowEventName = SingleInstanceCoordinator.ShowWindowEventName) : IDisposable
     {
         private static readonly Logger _logger = LoggerHelper.GetLogger();
 
@@ -33,21 +35,45 @@ namespace DisplayProfileManager.Application
 
         public bool AcquireNormalAuthority(Func<Task> showWindowAsync)
         {
-            _instanceMutex = new Mutex(true, MutexName, out bool isNewInstance);
-            if (!isNewInstance)
-            {
-                return false;
-            }
-
-            _ownsInstanceMutex = true;
+            EventWaitHandle showWindowEvent = null;
             try
             {
-                _showWindowEvent = new EventWaitHandle(false, EventResetMode.ManualReset, ShowWindowEventName);
-                StartShowWindowListener(showWindowAsync);
+                showWindowEvent = new EventWaitHandle(false, EventResetMode.ManualReset, showWindowEventName);
             }
             catch (Exception ex)
             {
                 _logger.Error(ex, "Error setting up show window event");
+            }
+
+            bool isNewInstance;
+            try
+            {
+                _instanceMutex = new Mutex(true, mutexName, out isNewInstance);
+            }
+            catch
+            {
+                showWindowEvent?.Dispose();
+                throw;
+            }
+
+            if (!isNewInstance)
+            {
+                showWindowEvent?.Dispose();
+                return false;
+            }
+
+            _ownsInstanceMutex = true;
+            _showWindowEvent = showWindowEvent;
+            if (_showWindowEvent != null)
+            {
+                try
+                {
+                    StartShowWindowListener(showWindowAsync);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error(ex, "Error starting show window listener");
+                }
             }
 
             return true;
@@ -59,16 +85,11 @@ namespace DisplayProfileManager.Application
             NamedPipeIpcTransport.StartListening(CancellationToken, handler, Authority);
         }
 
-        public Task<bool> SendAsync(string message, IpcAuthorityKind authority, int readyTimeoutMs = 0) =>
-            readyTimeoutMs > 0
-                ? NamedPipeIpcTransport.SendAsync(message, authority, readyTimeoutMs)
-                : NamedPipeIpcTransport.SendAsync(message, authority);
+        public Task<bool> SendAsync(string message, IpcAuthorityKind authority, int readyTimeoutMs = 0) => readyTimeoutMs > 0 ? NamedPipeIpcTransport.SendAsync(message, authority, readyTimeoutMs) : NamedPipeIpcTransport.SendAsync(message, authority);
 
-        public void BringExistingInstanceToFront() =>
-            WindowActivator.BringExistingInstanceToFront("Display Profile Manager", ShowWindowEventName);
+        public void BringExistingInstanceToFront() => WindowActivator.BringExistingInstanceToFront("Display Profile Manager", showWindowEventName);
 
-        private CancellationTokenSource EnsureCancellationSource() =>
-            _cancellationTokenSource ??= new CancellationTokenSource();
+        private CancellationTokenSource EnsureCancellationSource() => _cancellationTokenSource ??= new CancellationTokenSource();
 
         private void StartShowWindowListener(Func<Task> showWindowAsync)
         {
@@ -82,9 +103,7 @@ namespace DisplayProfileManager.Application
                 {
                     while (!cancellationToken.IsCancellationRequested)
                     {
-                        if (showWindowEvent == null)
-                            await Task.Delay(1000, cancellationToken);
-                        else if (showWindowEvent.WaitOne(1000))
+                        if (showWindowEvent.WaitOne(1000))
                         {
                             showWindowEvent.Reset();
                             await showWindowAsync();

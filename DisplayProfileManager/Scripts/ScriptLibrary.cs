@@ -20,7 +20,7 @@ namespace DisplayProfileManager.Scripts
 
         public ScriptLibrary(string appDataFolder)
         {
-            if (string.IsNullOrWhiteSpace(appDataFolder)) throw new ArgumentException("Scripts storage folder is required.", nameof(appDataFolder));
+            if (string.IsNullOrWhiteSpace(appDataFolder)) throw new ArgumentException("Scripts storage folder is required", nameof(appDataFolder));
 
             _scriptsFolderPath = Path.Combine(appDataFolder, "Scripts");
             EnsureScriptsFolderExists();
@@ -32,8 +32,7 @@ namespace DisplayProfileManager.Scripts
                 Directory.CreateDirectory(_scriptsFolderPath);
         }
 
-        internal bool TryResolveSandboxedScriptPath(string fileName, out string resolvedPath) =>
-            TryResolveSandboxedScriptPath(_scriptsFolderPath, fileName, out resolvedPath);
+        internal bool TryResolveSandboxedScriptPath(string fileName, out string resolvedPath) => TryResolveSandboxedScriptPath(_scriptsFolderPath, fileName, out resolvedPath);
 
         internal static bool TryResolveSandboxedScriptPath(string scriptsFolderPath, string fileName, out string resolvedPath)
         {
@@ -76,9 +75,7 @@ namespace DisplayProfileManager.Scripts
                 string originalFileName = Path.GetFileName(sourcePath);
                 string ext = Path.GetExtension(originalFileName).ToLower();
                 bool isExe = ext == ".exe";
-                string fileName = isExe
-                    ? Path.GetFileNameWithoutExtension(originalFileName) + ".lnk"
-                    : originalFileName;
+                string fileName = isExe ? Path.GetFileNameWithoutExtension(originalFileName) + ".lnk" : originalFileName;
 
                 string destinationPath = Path.Combine(_scriptsFolderPath, fileName);
 
@@ -112,17 +109,14 @@ namespace DisplayProfileManager.Scripts
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "Failed to import script to sandbox.");
+                _logger.Error(ex, "Failed to import script to sandbox");
                 return null;
             }
         }
 
-        internal Task<ScriptImportBatchResult> ImportScriptsAsync(IEnumerable<string> sourcePaths) =>
-            ImportScriptsAsync(sourcePaths, ImportScriptAsync);
+        internal Task<ScriptImportBatchResult> ImportScriptsAsync(IEnumerable<string> sourcePaths) => ImportScriptsAsync(sourcePaths, ImportScriptAsync);
 
-        internal static async Task<ScriptImportBatchResult> ImportScriptsAsync(
-            IEnumerable<string> sourcePaths,
-            Func<string, Task<string>> importOneAsync)
+        internal static async Task<ScriptImportBatchResult> ImportScriptsAsync(IEnumerable<string> sourcePaths, Func<string, Task<string>> importOneAsync)
         {
             var batch = new ScriptImportBatchResult();
             if (sourcePaths == null || importOneAsync == null)

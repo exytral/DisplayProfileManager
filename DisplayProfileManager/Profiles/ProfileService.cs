@@ -29,8 +29,7 @@ namespace DisplayProfileManager.Profiles
         private readonly SettingsService _settingsService;
         private readonly Func<List<DisplayConfigInfo>> _getMigrationDisplayConfigs;
         private readonly Func<List<DisplayConfigInfo>> _getMigrationDisplayAddresses;
-        private readonly ConcurrentDictionary<string, SemaphoreSlim> _profilePersistenceLocks =
-            new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, SemaphoreSlim> _profilePersistenceLocks = new(StringComparer.OrdinalIgnoreCase);
 
         private List<Profile> _profiles = [];
         private string _currentProfileId;
@@ -40,6 +39,8 @@ namespace DisplayProfileManager.Profiles
         public event EventHandler<Profile> ProfileUpdated;
         public event EventHandler<string> ProfileDeleted;
         public event EventHandler<ProfileAppliedEventArgs> ProfileApplied;
+        public event EventHandler<ProfileApplyFailedEventArgs> ProfileApplyFailed;
+
         public event EventHandler ProfilesLoaded;
 
         public string CurrentProfileId => _currentProfileId;
@@ -65,18 +66,20 @@ namespace DisplayProfileManager.Profiles
         public void AttachApplyService(ProfileApplyService applyService)
         {
             _applyService?.ProfileApplied -= OnProfileApplied;
+            _applyService?.ProfileApplyFailed -= OnProfileApplyFailed;
 
             _applyService = applyService ?? throw new ArgumentNullException(nameof(applyService));
             _applyService.ProfileApplied += OnProfileApplied;
+            _applyService.ProfileApplyFailed += OnProfileApplyFailed;
         }
 
-        private void OnProfileApplied(object sender, ProfileAppliedEventArgs e) =>
-            ProfileApplied?.Invoke(this, e);
+        private void OnProfileApplied(object sender, ProfileAppliedEventArgs e) => ProfileApplied?.Invoke(this, e);
+
+        private void OnProfileApplyFailed(object sender, ProfileApplyFailedEventArgs e) => ProfileApplyFailed?.Invoke(this, e);
 
         internal void SetCurrentProfileId(string profileId) => _currentProfileId = profileId;
 
-        private SemaphoreSlim GetProfilePersistenceLock(string profileId) =>
-            _profilePersistenceLocks.GetOrAdd(profileId ?? string.Empty, _ => new SemaphoreSlim(1, 1));
+        private SemaphoreSlim GetProfilePersistenceLock(string profileId) => _profilePersistenceLocks.GetOrAdd(profileId ?? string.Empty, _ => new SemaphoreSlim(1, 1));
 
         private async Task<bool> WriteProfileAsync(Profile profile)
         {
@@ -134,8 +137,7 @@ namespace DisplayProfileManager.Profiles
                     return false;
                 }
 
-                if (!ReferenceEquals(canonical, metadataProfile) &&
-                    !ProfileHardwareReconciler.MergeHardwareSelfHealMetadata(canonical, metadataProfile))
+                if (!ReferenceEquals(canonical, metadataProfile) && !ProfileHardwareReconciler.MergeHardwareSelfHealMetadata(canonical, metadataProfile))
                 {
                     _logger.Warn($"Refusing hardware metadata persistence for '{canonical.Name}' -> display relationships are not one-to-one");
                     return false;
@@ -238,11 +240,9 @@ namespace DisplayProfileManager.Profiles
             }
         }
 
-        internal static bool HasTotalProfileLoadFailure(int discoveredProfileFileCount, int loadedProfileCount) =>
-            discoveredProfileFileCount > 0 && loadedProfileCount == 0;
+        internal static bool HasTotalProfileLoadFailure(int discoveredProfileFileCount, int loadedProfileCount) => discoveredProfileFileCount > 0 && loadedProfileCount == 0;
 
-        public Profile DuplicateProfile(string profileId) =>
-            _draftFactory.DuplicateProfile(GetProfile(profileId), _profiles);
+        public Profile DuplicateProfile(string profileId) => _draftFactory.DuplicateProfile(GetProfile(profileId), _profiles);
 
         public async Task<Profile> DuplicateProfileAsync(string profileId)
         {
@@ -254,25 +254,17 @@ namespace DisplayProfileManager.Profiles
             return await AddProfileAsync(duplicatedProfile) ? duplicatedProfile : null;
         }
 
-        public Task<Profile> CreateDefaultProfileAsync() =>
-            _draftFactory.CreateDefaultProfileAsync(
-                _captureService,
-                AddProfileAsync,
-                _settingsService,
-                SetCurrentProfileId);
+        public Task<Profile> CreateDefaultProfileAsync() => _draftFactory.CreateDefaultProfileAsync(_captureService, AddProfileAsync, _settingsService, SetCurrentProfileId);
 
-        public Task<List<DisplaySetting>> GetCurrentDisplaySettingsAsync() =>
-            _captureService.GetCurrentDisplaySettingsAsync();
+        public Task<List<DisplaySetting>> GetCurrentDisplaySettingsAsync() => _captureService.GetCurrentDisplaySettingsAsync();
 
         public Task<ProfileApplyResult> ApplyProfileAsync(Profile profile, ApplySource source = ApplySource.Unknown)
         {
-            if (_applyService == null) throw new InvalidOperationException("Profile apply service has not been composed.");
+            if (_applyService == null) throw new InvalidOperationException("Profile apply service has not been composed");
             return _applyService.ApplyProfileAsync(profile, source);
         }
 
-        internal async Task<List<Profile>> HealAdvancedColorCapabilitiesAsync(
-            List<DisplayConfigInfo> liveConfigs,
-            Func<Profile, Task<bool>> saveProfile = null)
+        internal async Task<List<Profile>> HealAdvancedColorCapabilitiesAsync(List<DisplayConfigInfo> liveConfigs, Func<Profile, Task<bool>> saveProfile = null)
         {
             var changedProfiles = ProfileHardwareReconciler.HealAdvancedColorCapabilitiesAcrossProfiles(_profiles, liveConfigs);
             var persist = saveProfile ?? PersistHardwareSelfHealMetadataAsync;
@@ -286,8 +278,7 @@ namespace DisplayProfileManager.Profiles
             return changedProfiles;
         }
 
-        internal void ObserveAdvancedColorCapabilities(List<DisplayConfigInfo> liveConfigs) =>
-            _ = HealAdvancedColorCapabilitiesAsync(liveConfigs);
+        internal void ObserveAdvancedColorCapabilities(List<DisplayConfigInfo> liveConfigs) => _ = HealAdvancedColorCapabilitiesAsync(liveConfigs);
 
         public Profile GetProfile(string profileId) => _profiles.FirstOrDefault(p => p.Id == profileId);
 
@@ -310,8 +301,7 @@ namespace DisplayProfileManager.Profiles
             return GetProfile(nameOrId) ?? GetProfileByName(nameOrId);
         }
 
-        public Profile GetCurrentProfile() =>
-            string.IsNullOrEmpty(_currentProfileId) ? null : GetProfile(_currentProfileId);
+        public Profile GetCurrentProfile() => string.IsNullOrEmpty(_currentProfileId) ? null : GetProfile(_currentProfileId);
 
         public List<Profile> GetAllProfiles() => [.. _profiles];
 
@@ -356,19 +346,13 @@ namespace DisplayProfileManager.Profiles
             ProfileUpdated?.Invoke(this, profile);
         }
 
-        public Task<bool> UpdateProfileAsync(Profile profile) =>
-            UpdateProfileAsync(profile, null, WriteProfileAsync);
+        public Task<bool> UpdateProfileAsync(Profile profile) => UpdateProfileAsync(profile, null, WriteProfileAsync);
 
-        internal Task<bool> UpdateProfileAsync(Profile profile, IReadOnlyList<DisplaySetting> displayBaseline) =>
-            UpdateProfileAsync(profile, displayBaseline, WriteProfileAsync);
+        internal Task<bool> UpdateProfileAsync(Profile profile, IReadOnlyList<DisplaySetting> displayBaseline) => UpdateProfileAsync(profile, displayBaseline, WriteProfileAsync);
 
-        internal Task<bool> UpdateProfileAsync(Profile profile, Func<Profile, Task<bool>> saveProfile) =>
-            UpdateProfileAsync(profile, null, saveProfile);
+        internal Task<bool> UpdateProfileAsync(Profile profile, Func<Profile, Task<bool>> saveProfile) => UpdateProfileAsync(profile, null, saveProfile);
 
-        private async Task<bool> UpdateProfileAsync(
-            Profile profile,
-            IReadOnlyList<DisplaySetting> displayBaseline,
-            Func<Profile, Task<bool>> saveProfile)
+        private async Task<bool> UpdateProfileAsync(Profile profile, IReadOnlyList<DisplaySetting> displayBaseline, Func<Profile, Task<bool>> saveProfile)
         {
             if (profile == null)
             {
@@ -385,8 +369,7 @@ namespace DisplayProfileManager.Profiles
                     return false;
                 }
 
-                if (displayBaseline != null &&
-                    !TryReconcileEditorDisplayDomain(profile, existingProfile, displayBaseline))
+                if (displayBaseline != null && !TryReconcileEditorDisplayDomain(profile, existingProfile, displayBaseline))
                 {
                     _logger.Warn($"Refusing profile update for '{existingProfile.Name}' -> display domain changed concurrently");
                     return false;
@@ -415,16 +398,12 @@ namespace DisplayProfileManager.Profiles
             }
         }
 
-        private static bool TryReconcileEditorDisplayDomain(
-            Profile draft,
-            Profile canonical,
-            IReadOnlyList<DisplaySetting> baseline)
+        private static bool TryReconcileEditorDisplayDomain(Profile draft, Profile canonical, IReadOnlyList<DisplaySetting> baseline)
         {
             bool editorChanged = !ProfileHardwareReconciler.DisplayDomainEquals(baseline, draft.DisplaySettings);
             bool canonicalChanged = !ProfileHardwareReconciler.DisplayDomainEquals(baseline, canonical.DisplaySettings);
 
-            if (editorChanged && canonicalChanged &&
-                !ProfileHardwareReconciler.DisplayDomainEquals(draft.DisplaySettings, canonical.DisplaySettings))
+            if (editorChanged && canonicalChanged && !ProfileHardwareReconciler.DisplayDomainEquals(draft.DisplaySettings, canonical.DisplaySettings))
             {
                 return false;
             }
@@ -441,8 +420,7 @@ namespace DisplayProfileManager.Profiles
             ProfileDeleted?.Invoke(this, profileId);
         }
 
-        public Task<bool> DeleteProfileAsync(string profileId) =>
-            DeleteProfileAsync(profileId, _store.DeleteProfileAsync);
+        public Task<bool> DeleteProfileAsync(string profileId) => DeleteProfileAsync(profileId, _store.DeleteProfileAsync);
 
         internal async Task<bool> DeleteProfileAsync(string profileId, Func<string, Task<bool>> deleteProfileFile)
         {
@@ -462,8 +440,7 @@ namespace DisplayProfileManager.Profiles
             }
         }
 
-        public Task<bool> SetDefaultProfileAsync(string profileId) =>
-            _settingsService.SetDefaultProfileIdAsync(profileId);
+        public Task<bool> SetDefaultProfileAsync(string profileId) => _settingsService.SetDefaultProfileIdAsync(profileId);
 
         public bool HasProfile(string name) => ProfileNamingPolicy.HasProfile(_profiles, name);
         public string GetDuplicateProfileName(string baseName) => ProfileNamingPolicy.GetDuplicateProfileName(_profiles, baseName);
@@ -471,11 +448,9 @@ namespace DisplayProfileManager.Profiles
         public int GetProfileCount() => _profiles.Count;
         public string GetAppDataFolder() => _store.AppDataFolder;
 
-        public List<Profile> GetProfilesWithHotkeys() =>
-            [.. _profiles.Where(p => p.HotkeyConfig != null && p.HotkeyConfig.Key != System.Windows.Input.Key.None)];
+        public List<Profile> GetProfilesWithHotkeys() => [.. _profiles.Where(p => p.HotkeyConfig != null && p.HotkeyConfig.Key != System.Windows.Input.Key.None)];
 
-        public List<Profile> GetProfilesWithActiveHotkeys() =>
-            [.. _profiles.Where(p => p.HotkeyConfig != null && p.HotkeyConfig.IsEnabled && p.HotkeyConfig.Key != System.Windows.Input.Key.None)];
+        public List<Profile> GetProfilesWithActiveHotkeys() => [.. _profiles.Where(p => p.HotkeyConfig != null && p.HotkeyConfig.IsEnabled && p.HotkeyConfig.Key != System.Windows.Input.Key.None)];
 
         public Dictionary<string, HotkeyConfig> GetAllHotkeys()
         {

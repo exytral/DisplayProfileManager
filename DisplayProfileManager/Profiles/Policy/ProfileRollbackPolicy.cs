@@ -4,18 +4,13 @@ namespace DisplayProfileManager.Profiles.Policy
     {
         public enum RollbackTarget { None, PreviousProfile, Snapshot }
 
-        public static RollbackTarget SelectRollbackTarget(
-            bool rollbackAfterApplyFailure,
-            bool rollbackToPreviousProfile,
-            bool hasPreviousProfile)
+        public static RollbackTarget SelectRollbackTarget(bool rollbackAfterApplyFailure, bool rollbackToPreviousProfile, bool hasPreviousProfile)
         {
             if (!rollbackAfterApplyFailure)
             {
                 return RollbackTarget.None;
             }
-            return rollbackToPreviousProfile && hasPreviousProfile
-                ? RollbackTarget.PreviousProfile
-                : RollbackTarget.Snapshot;
+            return rollbackToPreviousProfile && hasPreviousProfile ? RollbackTarget.PreviousProfile : RollbackTarget.Snapshot;
         }
     }
 }

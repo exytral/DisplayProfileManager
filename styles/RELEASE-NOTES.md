@@ -16,7 +16,7 @@ A minor change may still be included when it fixes a significant user-visible bu
 
 `RELEASE-NOTES.md` contains a current cumulative overview followed by version-specific release sections in descending version order.
 
-The current cumulative overview is part of the current GitHub release. It is not merely repository documentation.
+The current cumulative overview is part of the current GitHub release. It is not merely repository documentation. It describes the whole app compared with the [original project](https://github.com/zac15987/DisplayProfileManager), covering what was added and what was extended, not only what changed in the current release.
 
 A release section uses a second-level heading whose title begins with its literal version:
 
@@ -30,8 +30,8 @@ Do not force every release into the same hierarchy. Small maintenance releases m
 
 Release-note depth should reflect what defines the release rather than a fixed bullet count.
 
-- Minor feature releases such as `2.x.0` may condense numerous supporting fixes into a broader refinement entry when those fixes are secondary to the release's main features.
-- Patch releases such as `2.x.y` may keep more individual user-visible correctness fixes because those fixes can be the primary substance of the release.
+- Minor feature releases (`2.x.0`) may condense numerous supporting fixes into a broader refinement entry when those fixes are secondary to the release's main features.
+- Patch releases (`2.x.y`) may keep more individual user-visible correctness fixes because those fixes can be the primary substance of the release.
 - Do not over-condense a maintenance release merely to make it resemble a feature release.
 - The extra detail allowed for a maintenance release does not make implementation-only changes user-facing; internal schema mechanics, repository maintenance, and routine packaging still follow the normal omission rules.
 
@@ -63,7 +63,7 @@ For the current GitHub release, the published release title uses the tag version
 
 The version-specific heading still identifies the historical section and is used to build that release's title when the release workflow downgrades it to historical form.
 
-Prefer concrete subjects over generic labels such as "Misc features and bug fixes" when the release has identifiable themes.
+Prefer concrete subjects over generic labels when the release has identifiable themes.
 
 Commit messages are historical evidence, not mandatory release titles. A commit message may provide the basis for a better user-facing title, but implementation-heavy commit wording should be rewritten for readers.
 
@@ -81,7 +81,7 @@ A section can have an emoji identifying its product surface.
 
 Use emojis as section or major-surface markers, not as decoration on every individual bullet.
 
-Examples:
+Section markers:
 
 - `🖥️` — display and monitor behavior
 - `🔊` — audio
@@ -130,7 +130,7 @@ Translate technical changes into their user-visible effect.
 
 Prefer a description of what the user can now do or what behavior changed over an explanation of the underlying implementation.
 
-Retain technical terms when they are meaningful to users of the feature, such as HDR, ACM, ICC/ICM, CLI, or Windows Spotlight.
+Retain technical terms when they are meaningful to users of the feature.
 
 Avoid internal class names, method names, registry paths, error codes, struct fields, API types, and implementation flags unless they materially explain a user-visible change.
 
@@ -226,7 +226,7 @@ Use concise, factual, user-facing language.
 
 Avoid marketing exaggeration and self-congratulatory adjectives.
 
-Prefer concrete statements such as "supports", "adds", "fixes", "restores", "allows", "preserves", and "shows" over vague claims such as "massively improves" or "dramatically enhances".
+Prefer concrete statements of what changed over vague claims of improvement.
 
 Do not use implementation jargon simply to make a release sound more technical.
 

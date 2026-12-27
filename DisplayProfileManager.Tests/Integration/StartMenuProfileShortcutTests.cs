@@ -55,11 +55,11 @@ namespace DisplayProfileManager.Tests.Integration
             return path;
         }
 
-        private static Profile CreateProfile(string name = "Profile", string id = ProfileId) =>
-            new(name) { Id = id };
+        private static Profile CreateProfile(string name = "Profile", string id = ProfileId) => new(name) { Id = id };
 
-        private static ProfileShortcutSnapshot Snapshot(ProfileShortcutSpec shortcut) =>
-            new()
+        private static ProfileShortcutSnapshot Snapshot(ProfileShortcutSpec shortcut)
+        {
+            return new()
             {
                 FileName = shortcut.FileName,
                 TargetPath = shortcut.TargetPath,
@@ -68,6 +68,7 @@ namespace DisplayProfileManager.Tests.Integration
                 Description = shortcut.Description,
                 IconPath = shortcut.IconPath
             };
+        }
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -278,6 +279,7 @@ namespace DisplayProfileManager.Tests.Integration
             public string SettingsFilePath => @"C:\Config\Settings.json";
             public string AppDataFolder { get; init; }
             public AppSettings LoadedSettings { get; init; } = new AppSettings();
+
             public Task<AppSettings> LoadAsync() => Task.FromResult(LoadedSettings);
             public Task<bool> SaveAsync(AppSettings settings) => Task.FromResult(true);
         }
@@ -312,9 +314,7 @@ namespace DisplayProfileManager.Tests.Integration
                 _entries.Remove(fileName);
             }
 
-            public void DeleteFolderIfEmpty()
-            {
-            }
+            public void DeleteFolderIfEmpty() { }
 
             public void Clear() => _entries.Clear();
         }
@@ -355,11 +355,7 @@ namespace DisplayProfileManager.Tests.Integration
             Assert.IsTrue(await profiles.AddProfileAsync(profile));
 
             var shortcutStore = new FakeShortcutStore();
-            using var manager = new StartMenuProfileShortcutManager(
-                profiles,
-                settings,
-                shortcutStore,
-                () => @"C:\App\DisplayProfileManager.exe");
+            using var manager = new StartMenuProfileShortcutManager(profiles, settings, shortcutStore, () => @"C:\App\DisplayProfileManager.exe");
 
             Assert.IsTrue(await profiles.LoadProfilesAsync());
             Assert.AreEqual(1, shortcutStore.Entries.Count);
@@ -385,7 +381,7 @@ namespace DisplayProfileManager.Tests.Integration
 
         [TestMethod]
         [TestCategory("Unit")]
-        public async Task RemoveAllAsync_DedicatedManagedStore_RemovesOnlyManagedEntries()
+        public async Task RemoveAllAsync_RemovesEveryEntryInManagedStore()
         {
             var settings = new SettingsService(new FakeSettingsStore { AppDataFolder = _appDataFolder });
             Assert.IsTrue(await settings.LoadSettingsAsync());
@@ -393,11 +389,7 @@ namespace DisplayProfileManager.Tests.Integration
             profiles.AddProfile(new Profile("Profile") { Id = "f16b2268-0208-4cb8-b479-f0206791f014" });
             var shortcutStore = new FakeShortcutStore();
 
-            using var manager = new StartMenuProfileShortcutManager(
-                profiles,
-                settings,
-                shortcutStore,
-                () => @"C:\App\DisplayProfileManager.exe");
+            using var manager = new StartMenuProfileShortcutManager(profiles, settings, shortcutStore, () => @"C:\App\DisplayProfileManager.exe");
 
             Assert.IsTrue(await manager.SynchronizeAsync());
             Assert.AreEqual(1, shortcutStore.Entries.Count);
@@ -431,6 +423,7 @@ namespace DisplayProfileManager.Tests.Integration
             public string AppDataFolder => @"C:\Config";
             public AppSettings LoadedSettings { get; init; } = new AppSettings();
             public bool SaveResult { get; init; } = true;
+
             public Task<AppSettings> LoadAsync() => Task.FromResult(LoadedSettings);
             public Task<bool> SaveAsync(AppSettings settings) => Task.FromResult(SaveResult);
         }
@@ -509,23 +502,24 @@ namespace DisplayProfileManager.Tests.Integration
             return settings;
         }
 
-        private static SettingsCoordinator CreateCoordinator(SettingsService settings, IProfileShortcutManager shortcuts) =>
-            new(settings, new FakeAutoStartService(), new FakeShellRegistrar(), shortcuts);
+        private static SettingsCoordinator CreateCoordinator(SettingsService settings, IProfileShortcutManager shortcuts) => new(settings, new FakeAutoStartService(), new FakeShellRegistrar(), shortcuts);
     }
 
     [TestClass]
     public class ProfileShortcutBoundaryTests
     {
-        private static readonly string Root = Path.Combine(Path.GetTempPath(), "DPM-StartMenuSynthetic-" + Guid.NewGuid().ToString("N"));
+        private static readonly string _root = Path.Combine(Path.GetTempPath(), "DPM-StartMenuSynthetic-" + Guid.NewGuid().ToString("N"));
 
         [TestMethod]
         [TestCategory("Unit")]
         public void Planner_ReservedAndUnicodeNames_ProduceSafeComponents()
         {
-            foreach (string name in new[] { "CON.txt", "NUL.log", "COM¹", "LPT¹.foo", "AUX.csv", "Résumé", ".", "..", "sub\\child", "a:b", new string('x', 400) })
+            foreach (string name in new[] { "CON.txt", "NUL.log", "COM¹", "LPT¹.foo", "AUX.csv", "Résumé", ".", "..", "sub\\child", "a:b", new string(
+                'x',
+                400) })
             {
                 string fileName = ProfileShortcutPlanner.SanitizeShortcutName(name) + ".lnk";
-                string resolved = ProfileShortcutPlanner.GetManagedShortcutPath(Root, fileName);
+                string resolved = ProfileShortcutPlanner.GetManagedShortcutPath(_root, fileName);
                 Assert.AreEqual(fileName, Path.GetFileName(resolved), name);
                 Assert.IsTrue(fileName.Length <= 255, name);
             }
@@ -552,7 +546,7 @@ namespace DisplayProfileManager.Tests.Integration
             foreach (var shortcut in shortcuts)
             {
                 Assert.IsTrue(shortcut.FileName.Length <= 255);
-                ProfileShortcutPlanner.GetManagedShortcutPath(Root, shortcut.FileName);
+                ProfileShortcutPlanner.GetManagedShortcutPath(_root, shortcut.FileName);
             }
         }
 
@@ -560,7 +554,7 @@ namespace DisplayProfileManager.Tests.Integration
         [TestCategory("Unit")]
         public void Store_InvalidName_RejectsBeforeCreatingManagedFolder()
         {
-            string parent = Path.Combine(Root, Guid.NewGuid().ToString("N"));
+            string parent = Path.Combine(_root, Guid.NewGuid().ToString("N"));
             var store = new StartMenuProfileShortcutStore(parent);
             foreach (string name in new[]
             {
@@ -576,7 +570,6 @@ namespace DisplayProfileManager.Tests.Integration
             }
         }
 
-
         [TestMethod]
         [TestCategory("Unit")]
         public void Planner_DotPrefixTruncation_AlwaysProducesNonemptyValidName()
@@ -588,7 +581,7 @@ namespace DisplayProfileManager.Tests.Integration
 
                 Assert.IsTrue(fileName.Length > 4, name);
                 Assert.IsTrue(fileName.Length <= 255, name);
-                ProfileShortcutPlanner.GetManagedShortcutPath(Root, fileName);
+                ProfileShortcutPlanner.GetManagedShortcutPath(_root, fileName);
             }
         }
 
@@ -602,7 +595,7 @@ namespace DisplayProfileManager.Tests.Integration
                 string fileName = ProfileShortcutPlanner.SanitizeShortcutName(name) + ".lnk";
 
                 Assert.IsTrue(fileName.Length <= 255);
-                ProfileShortcutPlanner.GetManagedShortcutPath(Root, fileName);
+                ProfileShortcutPlanner.GetManagedShortcutPath(_root, fileName);
                 Assert.IsFalse(char.IsHighSurrogate(fileName[^5]));
             }
             Assert.AreEqual(new string('A', 249) + "😊", ProfileShortcutPlanner.SanitizeShortcutName(new string('A', 249) + "😊"));
@@ -612,7 +605,7 @@ namespace DisplayProfileManager.Tests.Integration
         [TestCategory("Unit")]
         public void Store_UnpairedSurrogates_RejectBeforeFilesystemEffects()
         {
-            string parent = Path.Combine(Root, Guid.NewGuid().ToString("N"));
+            string parent = Path.Combine(_root, Guid.NewGuid().ToString("N"));
             var store = new StartMenuProfileShortcutStore(parent);
 
             foreach (string name in new[] { "bad\uD83D.lnk", "bad\uDE0A.lnk", "\uD83D\uD83D.lnk", "\uDE0A\uD83D.lnk" })
@@ -625,15 +618,15 @@ namespace DisplayProfileManager.Tests.Integration
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void Planner_ConsoleAliases_SanitizeAndStoreReject()
+        public void Planner_ConsoleAliases_SanitizesAndRejectsRawNames()
         {
             foreach (string name in new[] { "CONIN$", "CONOUT$", "conin$.txt", "ConOut$.foo" })
             {
                 string safe = ProfileShortcutPlanner.SanitizeShortcutName(name) + ".lnk";
 
                 Assert.IsTrue(safe.StartsWith("_", StringComparison.Ordinal));
-                ProfileShortcutPlanner.GetManagedShortcutPath(Root, safe);
-                Assert.ThrowsExactly<ArgumentException>(() => ProfileShortcutPlanner.GetManagedShortcutPath(Root, name + ".lnk"));
+                ProfileShortcutPlanner.GetManagedShortcutPath(_root, safe);
+                Assert.ThrowsExactly<ArgumentException>(() => ProfileShortcutPlanner.GetManagedShortcutPath(_root, name + ".lnk"));
             }
         }
 
@@ -655,23 +648,22 @@ namespace DisplayProfileManager.Tests.Integration
             foreach (var spec in forward)
             {
                 Assert.IsTrue(spec.FileName.Length <= 255);
-                ProfileShortcutPlanner.GetManagedShortcutPath(Root, spec.FileName);
+                ProfileShortcutPlanner.GetManagedShortcutPath(_root, spec.FileName);
                 Assert.IsTrue(profiles.Any(p => spec.Arguments.Contains(p.Id, StringComparison.Ordinal)));
             }
         }
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void Store_CanonicalChild_RejectsTraversalAndAcceptsOrdinaryNamesWithoutEffects()
+        public void Planner_OrdinaryNames_StayInsideFolderWithoutCreatingIt()
         {
             foreach (string name in new[] { "Profile.lnk", "Résumé.lnk", "A.B.lnk", "Profile (f16b2268).lnk" })
             {
-                string path = ProfileShortcutPlanner.GetManagedShortcutPath(Root, name);
-                Assert.AreEqual(Path.GetFullPath(Root), Path.GetDirectoryName(path));
+                string path = ProfileShortcutPlanner.GetManagedShortcutPath(_root, name);
+                Assert.AreEqual(Path.GetFullPath(_root), Path.GetDirectoryName(path));
                 Assert.AreEqual(name, Path.GetFileName(path));
             }
-            Assert.IsFalse(Directory.Exists(Root));
+            Assert.IsFalse(Directory.Exists(_root));
         }
     }
-
 }

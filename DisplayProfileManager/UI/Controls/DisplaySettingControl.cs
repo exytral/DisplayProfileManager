@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -12,6 +13,7 @@ using DisplayProfileManager.Application;
 using DisplayProfileManager.Displays;
 using DisplayProfileManager.Displays.Models;
 using DisplayProfileManager.Displays.Policy;
+using DisplayProfileManager.Vrr.Models;
 
 namespace DisplayProfileManager.UI.Controls
 {
@@ -28,6 +30,7 @@ namespace DisplayProfileManager.UI.Controls
         private CheckBox _enabledCheckBox;
         private CheckBox _hdrCheckBox;
         private CheckBox _wcgCheckBox;
+        private Button _cloneActionButton;
         private bool _preHdrWcgEnabled;
         private bool _hdrSelectionActive;
         private string _preHdrColorProfile;
@@ -41,6 +44,11 @@ namespace DisplayProfileManager.UI.Controls
         private ComboBox _dpiComboBox;
         private ComboBox _colorProfileComboBox;
         private TextBlock _colorProfileLabel;
+        private ProfileChoiceCheckBox _vrrModelAllowCheckBox;
+        private bool _vrrModelEditable;
+        private readonly Dictionary<DisplaySetting, ProfileChoiceCheckBox> _freeSyncCheckBoxes = [];
+        private readonly HashSet<DisplaySetting> _freeSyncAvailable = [];
+        private const string FreeSyncHelp = "Turns FreeSync on or off for this display.";
 
         internal static bool IsWcgControlAvailable(bool usesDedicatedWcgApi, bool isWcgSupported) => usesDedicatedWcgApi && isWcgSupported;
 
@@ -61,32 +69,15 @@ namespace DisplayProfileManager.UI.Controls
             return (false, setting.LastKnownHdrSupported, setting.LastKnownWcgSupported);
         }
 
-        internal static bool ResolveAdvancedColorInfoAvailability(DisplaySetting setting, List<DisplayConfigInfo> displayConfigs)
-        {
-            if (setting == null) throw new ArgumentNullException(nameof(setting));
-
-            return displayConfigs != null &&
-                DisplayAddressResolver.ResolveLiveDisplay(setting, displayConfigs)?.IsAdvancedColorInfoAvailable == true;
-        }
-
         private bool HasHdrCapabilityEvidence => _editorHdrSupported.HasValue;
         private bool HasSecondaryAdvancedColorEvidence => _editorWcgSupported.HasValue;
         private bool IsHdrSupportedForEditor => _editorHdrSupported == true;
 
-        private bool IsSecondaryAdvancedColorSupported() =>
-            UsesDedicatedWcgApi
-                ? IsWcgControlAvailable(true, _editorWcgSupported == true)
-                : AdvancedColorService.IsLegacyAcmSupported(_editorWcgSupported == true);
+        private bool IsSecondaryAdvancedColorSupported() => UsesDedicatedWcgApi ? IsWcgControlAvailable(true, _editorWcgSupported == true) : AdvancedColorService.IsLegacyAcmSupported(_editorWcgSupported == true);
 
-        private string GetHdrControlLabel() =>
-            !HasHdrCapabilityEvidence
-                ? "HDR (Pending)"
-                : (IsHdrSupportedForEditor ? "HDR" : "HDR (Not Supported)");
+        private string GetHdrControlLabel() => !HasHdrCapabilityEvidence ? "HDR (Pending)" : (IsHdrSupportedForEditor ? "HDR" : "HDR (Not Supported)");
 
-        private string GetHdrControlToolTip() =>
-            !HasHdrCapabilityEvidence
-                ? "HDR capability is pending; stored intent will be preserved"
-                : (IsHdrSupportedForEditor ? "Enable HDR for this monitor" : "This monitor does not support HDR");
+        private string GetHdrControlToolTip() => !HasHdrCapabilityEvidence ? "HDR capability is pending; stored intent will be preserved" : (IsHdrSupportedForEditor ? "Enable HDR for this monitor" : "This monitor does not support HDR");
 
         private string GetSecondaryAdvancedColorLabel()
         {
@@ -94,19 +85,25 @@ namespace DisplayProfileManager.UI.Controls
             return HasSecondaryAdvancedColorEvidence ? name : $"{name} (Pending)";
         }
 
-        private string GetSecondaryAdvancedColorToolTip() =>
-            !HasSecondaryAdvancedColorEvidence
+        private string GetSecondaryAdvancedColorToolTip()
+        {
+            return !HasSecondaryAdvancedColorEvidence
                 ? "Advanced Color capability is pending; stored intent will be preserved"
                 : (UsesDedicatedWcgApi ? "Wide Color Gamut" : "Auto Color Management (legacy Advanced Color)");
+        }
 
-        internal static T SetThemeResourceReference<T>(T element, DependencyProperty property, object resourceKey)
-            where T : FrameworkElement
+        internal static T SetThemeResourceReference<T>(T element, DependencyProperty property, object resourceKey) where T : FrameworkElement
         {
             element.SetResourceReference(property, resourceKey);
             return element;
         }
 
-        internal DisplaySettingControl(ProfileEditorService profileEditorService, DisplaySetting setting, bool isCloneGroup = false, List<DisplaySetting> cloneGroupMembers = null, List<DisplayConfigInfo> displayConfigs = null)
+        internal DisplaySettingControl(
+            ProfileEditorService profileEditorService,
+            DisplaySetting setting,
+            bool isCloneGroup = false,
+            List<DisplaySetting> cloneGroupMembers = null,
+            List<DisplayConfigInfo> displayConfigs = null)
         {
             _profileEditorService = profileEditorService ?? throw new ArgumentNullException(nameof(profileEditorService));
 
@@ -158,17 +155,29 @@ namespace DisplayProfileManager.UI.Controls
                 var namesPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
                 foreach (var member in CloneGroupMembers)
                 {
-                    var nameText = member.IsCloneSource ? $"{member.ReadableDeviceName}  (Source)" : $"{member.ReadableDeviceName}  (Clone)";
-                    namesPanel.Children.Add(SetThemeResourceReference(new TextBlock
+                    var roleText = member.IsCloneSource ? "(Source)" : "(Clone)";
+                    var memberName = SetThemeResourceReference(new TextBlock
                     {
-                        Text = nameText,
+                        Text = MemberDisplayName(member, CloneGroupMembers),
+                        ToolTip = MemberDisplayName(member, CloneGroupMembers),
                         FontWeight = FontWeights.Medium,
                         FontSize = 14,
-                        Margin = new Thickness(0, 2, 0, 0),
+                        Margin = new Thickness(0, 2, 8, 0),
                         TextTrimming = TextTrimming.CharacterEllipsis
-                    }, TextBlock.ForegroundProperty, "PrimaryTextBrush"));
+                    }, TextBlock.ForegroundProperty, "PrimaryTextBrush");
+                    var memberRole = SetThemeResourceReference(new TextBlock
+                    {
+                        Text = roleText,
+                        FontWeight = FontWeights.Medium,
+                        FontSize = 14,
+                        Margin = new Thickness(0, 2, 10, 0)
+                    }, TextBlock.ForegroundProperty, "PrimaryTextBrush");
+                    var memberFreeSync = CreateFreeSyncCheckBox(member);
+                    memberFreeSync.Margin = new Thickness(0, 2, 2, 0);
+                    var memberHeader = CreateTrimmingHeader(CreateTrimmingHeader(memberName, memberRole), memberFreeSync);
+                    memberHeader.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    namesPanel.Children.Add(memberHeader);
                 }
-                leftContentPanel.Children.Add(namesPanel);
 
                 _enabledCheckBox = SetThemeResourceReference(new CheckBox
                 {
@@ -178,7 +187,7 @@ namespace DisplayProfileManager.UI.Controls
                     Padding = new Thickness(6, 0, 0, 0),
                     Margin = new Thickness(0, 0, 10, 0),
                     VerticalAlignment = VerticalAlignment.Center,
-                }, Control.ForegroundProperty, "PrimaryTextBrush");
+                }, ForegroundProperty, "PrimaryTextBrush");
                 _enabledCheckBox.Checked += EnabledCheckBox_CheckedChanged;
                 _enabledCheckBox.Unchecked += EnabledCheckBox_CheckedChanged;
                 leftContentPanel.Children.Add(_enabledCheckBox);
@@ -191,7 +200,7 @@ namespace DisplayProfileManager.UI.Controls
                     Padding = new Thickness(6, 0, 0, 0),
                     Margin = new Thickness(0, 0, 10, 0),
                     VerticalAlignment = VerticalAlignment.Center,
-                }, Control.ForegroundProperty, "PrimaryTextBrush");
+                }, ForegroundProperty, "PrimaryTextBrush");
                 _primaryCheckBox.Checked += PrimaryCheckBox_Checked;
                 _primaryCheckBox.Unchecked += PrimaryCheckBox_Unchecked;
                 leftContentPanel.Children.Add(_primaryCheckBox);
@@ -206,7 +215,7 @@ namespace DisplayProfileManager.UI.Controls
                     Margin = new Thickness(0, 0, 10, 0),
                     VerticalAlignment = VerticalAlignment.Center,
                     ToolTip = GetHdrControlToolTip()
-                }, Control.ForegroundProperty, "PrimaryTextBrush");
+                }, ForegroundProperty, "PrimaryTextBrush");
                 _hdrCheckBox.Checked += HdrCheckBox_CheckedChanged;
                 _hdrCheckBox.Unchecked += HdrCheckBox_CheckedChanged;
                 leftContentPanel.Children.Add(_hdrCheckBox);
@@ -223,13 +232,15 @@ namespace DisplayProfileManager.UI.Controls
                     Margin = new Thickness(0, 0, 10, 0),
                     VerticalAlignment = VerticalAlignment.Center,
                     ToolTip = GetSecondaryAdvancedColorToolTip()
-                }, Control.ForegroundProperty, "PrimaryTextBrush");
+                }, ForegroundProperty, "PrimaryTextBrush");
                 _wcgCheckBox.Checked += WcgCheckBox_CheckedChanged;
                 _wcgCheckBox.Unchecked += WcgCheckBox_CheckedChanged;
                 leftContentPanel.Children.Add(_wcgCheckBox);
+                leftContentPanel.Children.Add(CreateVrrModelCheckBox());
 
-                Grid.SetColumn(leftContentPanel, 1);
-                nameGrid.Children.Add(leftContentPanel);
+                var headerGrid = CreateTrimmingHeader(namesPanel, leftContentPanel);
+                Grid.SetColumn(headerGrid, 1);
+                nameGrid.Children.Add(headerGrid);
 
                 var breakBtnContent = new StackPanel { Orientation = Orientation.Horizontal };
                 breakBtnContent.Children.Add(new TextBlock
@@ -247,8 +258,12 @@ namespace DisplayProfileManager.UI.Controls
                     Content = breakBtnContent,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(12, 0, 0, 0),
-                    Style = BuildPrimaryButtonStyle()
+                    Style = (Style)System.Windows.Application.Current.Resources["PrimaryButtonStyle"]
                 };
+                AutomationProperties.SetName(
+                    breakBtn,
+                    $"Break Clone ({string.Join(" and ", CloneGroupMembers.Select(member => $"{MemberDisplayName(member, CloneGroupMembers)}, {(member.IsCloneSource ? "Source" : "Clone")}"))})");
+                _cloneActionButton = breakBtn;
                 breakBtn.Click += (s, e) => BreakCloneGroup();
                 Grid.SetColumn(breakBtn, 2);
                 nameGrid.Children.Add(breakBtn);
@@ -271,9 +286,9 @@ namespace DisplayProfileManager.UI.Controls
                     FontSize = 18,
                     VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis,
+                    ToolTip = _setting.ReadableDeviceName,
                     Margin = new Thickness(0, 0, 12, 0)
                 }, TextBlock.ForegroundProperty, "PrimaryTextBrush");
-                leftPanel.Children.Add(nameBlock);
 
                 _enabledCheckBox = SetThemeResourceReference(new CheckBox
                 {
@@ -283,7 +298,7 @@ namespace DisplayProfileManager.UI.Controls
                     Padding = new Thickness(6, 0, 0, 0),
                     Margin = new Thickness(0, 0, 10, 0),
                     VerticalAlignment = VerticalAlignment.Center,
-                }, Control.ForegroundProperty, "PrimaryTextBrush");
+                }, ForegroundProperty, "PrimaryTextBrush");
                 _enabledCheckBox.Checked += EnabledCheckBox_CheckedChanged;
                 _enabledCheckBox.Unchecked += EnabledCheckBox_CheckedChanged;
                 leftPanel.Children.Add(_enabledCheckBox);
@@ -296,7 +311,7 @@ namespace DisplayProfileManager.UI.Controls
                     Padding = new Thickness(6, 0, 0, 0),
                     Margin = new Thickness(0, 0, 10, 0),
                     VerticalAlignment = VerticalAlignment.Center,
-                }, Control.ForegroundProperty, "PrimaryTextBrush");
+                }, ForegroundProperty, "PrimaryTextBrush");
                 _primaryCheckBox.Checked += PrimaryCheckBox_Checked;
                 _primaryCheckBox.Unchecked += PrimaryCheckBox_Unchecked;
                 leftPanel.Children.Add(_primaryCheckBox);
@@ -311,7 +326,7 @@ namespace DisplayProfileManager.UI.Controls
                     Margin = new Thickness(0, 0, 10, 0),
                     VerticalAlignment = VerticalAlignment.Center,
                     ToolTip = GetHdrControlToolTip()
-                }, Control.ForegroundProperty, "PrimaryTextBrush");
+                }, ForegroundProperty, "PrimaryTextBrush");
                 _hdrCheckBox.Checked += HdrCheckBox_CheckedChanged;
                 _hdrCheckBox.Unchecked += HdrCheckBox_CheckedChanged;
                 leftPanel.Children.Add(_hdrCheckBox);
@@ -328,13 +343,16 @@ namespace DisplayProfileManager.UI.Controls
                     Margin = new Thickness(0, 0, 10, 0),
                     VerticalAlignment = VerticalAlignment.Center,
                     ToolTip = GetSecondaryAdvancedColorToolTip()
-                }, Control.ForegroundProperty, "PrimaryTextBrush");
+                }, ForegroundProperty, "PrimaryTextBrush");
                 _wcgCheckBox.Checked += WcgCheckBox_CheckedChanged;
                 _wcgCheckBox.Unchecked += WcgCheckBox_CheckedChanged;
                 leftPanel.Children.Add(_wcgCheckBox);
+                leftPanel.Children.Add(CreateFreeSyncCheckBox(_setting));
+                leftPanel.Children.Add(CreateVrrModelCheckBox());
 
-                Grid.SetColumn(leftPanel, 0);
-                singleGrid.Children.Add(leftPanel);
+                var headerGrid = CreateTrimmingHeader(nameBlock, leftPanel);
+                Grid.SetColumn(headerGrid, 0);
+                singleGrid.Children.Add(headerGrid);
 
                 var cloneBtnContent = new StackPanel { Orientation = Orientation.Horizontal };
                 cloneBtnContent.Children.Add(new TextBlock { Text = "Clone", VerticalAlignment = VerticalAlignment.Center });
@@ -353,6 +371,8 @@ namespace DisplayProfileManager.UI.Controls
                     Margin = new Thickness(12, 0, 0, 0),
                     Style = BuildDropdownButtonStyle()
                 };
+                AutomationProperties.SetName(cloneBtn, AccessibleChoiceName("Clone", [_setting], false));
+                _cloneActionButton = cloneBtn;
                 cloneBtn.Click += CloneButton_Click;
                 Grid.SetColumn(cloneBtn, 1);
                 singleGrid.Children.Add(cloneBtn);
@@ -363,26 +383,27 @@ namespace DisplayProfileManager.UI.Controls
 
             // Single-row settings grid — Resolution | Refresh Rate | Rotation | DPI | SDR/HDR Color
             var contentGrid = new Grid();
-            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
             contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
-            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.8, GridUnitType.Star) });
             contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
             contentGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             // Resolution
             var resolutionPanel = new StackPanel();
-            resolutionPanel.Children.Add(SetThemeResourceReference(new TextBlock { Text = "Resolution", FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 4) }, TextBlock.ForegroundProperty, "PrimaryTextBrush"));
+            resolutionPanel.Children.Add(SetThemeResourceReference(
+                new TextBlock { Text = "Resolution", FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 4) },
+                TextBlock.ForegroundProperty,
+                "PrimaryTextBrush"));
             _resolutionComboBox = SetThemeResourceReference(new ComboBox
             {
-                Padding = new Thickness(8),
-                BorderThickness = new Thickness(1),
                 Style = (Style)System.Windows.Application.Current.Resources["PrimaryComboBoxStyle"]
-            }, ComboBox.BorderBrushProperty, "ComboBoxBorderBrush");
+            }, BorderBrushProperty, "ComboBoxBorderBrush");
             _resolutionComboBox.SelectionChanged += ResolutionComboBox_SelectionChanged;
             PopulateResolutionComboBox();
             resolutionPanel.Children.Add(_resolutionComboBox);
@@ -391,13 +412,14 @@ namespace DisplayProfileManager.UI.Controls
 
             // Refresh Rate
             var refreshRatePanel = new StackPanel();
-            refreshRatePanel.Children.Add(SetThemeResourceReference(new TextBlock { Text = "Refresh Rate", FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 4) }, TextBlock.ForegroundProperty, "PrimaryTextBrush"));
+            refreshRatePanel.Children.Add(SetThemeResourceReference(
+                new TextBlock { Text = "Refresh Rate", FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 4) },
+                TextBlock.ForegroundProperty,
+                "PrimaryTextBrush"));
             _refreshRateComboBox = SetThemeResourceReference(new ComboBox
             {
-                Padding = new Thickness(8),
-                BorderThickness = new Thickness(1),
                 Style = (Style)System.Windows.Application.Current.Resources["PrimaryComboBoxStyle"]
-            }, ComboBox.BorderBrushProperty, "ComboBoxBorderBrush");
+            }, BorderBrushProperty, "ComboBoxBorderBrush");
             PopulateRefreshRateComboBox();
             refreshRatePanel.Children.Add(_refreshRateComboBox);
             Grid.SetColumn(refreshRatePanel, 2);
@@ -405,13 +427,14 @@ namespace DisplayProfileManager.UI.Controls
 
             // Rotation
             var rotationPanel = new StackPanel();
-            rotationPanel.Children.Add(SetThemeResourceReference(new TextBlock { Text = "Rotation", FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 4) }, TextBlock.ForegroundProperty, "PrimaryTextBrush"));
+            rotationPanel.Children.Add(SetThemeResourceReference(
+                new TextBlock { Text = "Rotation", FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 4) },
+                TextBlock.ForegroundProperty,
+                "PrimaryTextBrush"));
             _rotationComboBox = SetThemeResourceReference(new ComboBox
             {
-                Padding = new Thickness(8),
-                BorderThickness = new Thickness(1),
                 Style = (Style)System.Windows.Application.Current.Resources["PrimaryComboBoxStyle"]
-            }, ComboBox.BorderBrushProperty, "ComboBoxBorderBrush");
+            }, BorderBrushProperty, "ComboBoxBorderBrush");
             PopulateRotationComboBox();
             _rotationComboBox.SelectionChanged += RotationComboBox_SelectionChanged;
             rotationPanel.Children.Add(_rotationComboBox);
@@ -420,13 +443,14 @@ namespace DisplayProfileManager.UI.Controls
 
             // DPI
             var dpiPanel = new StackPanel();
-            dpiPanel.Children.Add(SetThemeResourceReference(new TextBlock { Text = "DPI", FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 4) }, TextBlock.ForegroundProperty, "PrimaryTextBrush"));
+            dpiPanel.Children.Add(SetThemeResourceReference(
+                new TextBlock { Text = "DPI", FontWeight = FontWeights.Medium, Margin = new Thickness(0, 0, 0, 4) },
+                TextBlock.ForegroundProperty,
+                "PrimaryTextBrush"));
             _dpiComboBox = SetThemeResourceReference(new ComboBox
             {
-                Padding = new Thickness(8),
-                BorderThickness = new Thickness(1),
                 Style = (Style)System.Windows.Application.Current.Resources["PrimaryComboBoxStyle"]
-            }, ComboBox.BorderBrushProperty, "ComboBoxBorderBrush");
+            }, BorderBrushProperty, "ComboBoxBorderBrush");
             PopulateDpiComboBox();
             dpiPanel.Children.Add(_dpiComboBox);
             Grid.SetColumn(dpiPanel, 6);
@@ -442,10 +466,8 @@ namespace DisplayProfileManager.UI.Controls
             colorProfilePanel.Children.Add(_colorProfileLabel);
             _colorProfileComboBox = SetThemeResourceReference(new ComboBox
             {
-                Padding = new Thickness(8),
-                BorderThickness = new Thickness(1),
                 Style = (Style)System.Windows.Application.Current.Resources["PrimaryComboBoxStyle"]
-            }, ComboBox.BorderBrushProperty, "ComboBoxBorderBrush");
+            }, BorderBrushProperty, "ComboBoxBorderBrush");
             try { PopulateColorProfileComboBox(); } catch (Exception) { }
             _colorProfileComboBox.SelectionChanged += ColorProfileComboBox_SelectionChanged;
             colorProfilePanel.Children.Add(_colorProfileComboBox);
@@ -455,79 +477,278 @@ namespace DisplayProfileManager.UI.Controls
             UpdateColorProfileLabel();
 
             mainPanel.Children.Add(contentGrid);
+
+            SetVrrModelAvailability(false);
+            SetFreeSyncAvailability([]);
+
             Content = mainPanel;
 
             UpdateControlStates();
         }
-        private static Style BuildPrimaryButtonStyle()
+
+        internal static string FreeSyncLabel(DisplaySetting member, IReadOnlyList<DisplaySetting> members)
         {
-            // Visual tree construction
-            var borderFactory = new FrameworkElementFactory(typeof(Border));
-            borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
-            borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
-            borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
-            borderFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
+            if (members.Count == 1)
+            {
+                return "FreeSync";
+            }
 
-            var contentFactory = new FrameworkElementFactory(typeof(ContentPresenter));
-            contentFactory.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            contentFactory.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
-            borderFactory.AppendChild(contentFactory);
+            string name = member.ReadableDeviceName;
+            if (members.Count(m => string.Equals(m.ReadableDeviceName, name, StringComparison.OrdinalIgnoreCase)) == 1)
+            {
+                return $"FreeSync ({name})";
+            }
 
-            // State triggers
-            var template = new ControlTemplate(typeof(Button)) { VisualTree = borderFactory };
+            string role = member.IsCloneSource ? "Source" : "Clone";
+            string identity = member.EdidSerialNumber is > 0 && members.Count(m => m.EdidSerialNumber == member.EdidSerialNumber) == 1
+                ? $"serial {member.EdidSerialNumber}"
+                : $"target {member.TargetId}";
+            return $"FreeSync ({name}, {role}, {identity})";
+        }
 
-            var hoverTrigger = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
-            hoverTrigger.Setters.Add(new Setter(Button.BackgroundProperty, new DynamicResourceExtension("ButtonHoverBackgroundBrush")));
-            template.Triggers.Add(hoverTrigger);
+        internal static bool ShouldShowFreeSync(bool supported, bool? stored) => supported || stored.HasValue;
 
-            var pressedTrigger = new Trigger { Property = Button.IsPressedProperty, Value = true };
-            pressedTrigger.Setters.Add(new Setter(Button.BackgroundProperty, new DynamicResourceExtension("ButtonPressedBackgroundBrush")));
-            template.Triggers.Add(pressedTrigger);
+        internal void SetFreeSyncAvailability(IReadOnlyCollection<DisplaySetting> supported)
+        {
+            if (_freeSyncCheckBoxes == null) return;
 
-            // Style composition
-            var style = new Style(typeof(Button));
-            style.Setters.Add(new Setter(Button.TemplateProperty, template));
-            style.Setters.Add(new Setter(Button.BackgroundProperty, new DynamicResourceExtension("ButtonBackgroundBrush")));
-            style.Setters.Add(new Setter(Button.ForegroundProperty, new DynamicResourceExtension("ButtonForegroundBrush")));
-            style.Setters.Add(new Setter(Button.BorderThicknessProperty, new Thickness(0)));
-            style.Setters.Add(new Setter(Button.PaddingProperty, new Thickness(10, 6, 10, 6)));
-            style.Setters.Add(new Setter(Button.FontSizeProperty, 13.0));
-            style.Setters.Add(new Setter(Button.FontWeightProperty, FontWeights.Medium));
-            style.Setters.Add(new Setter(Button.CursorProperty, Cursors.Hand));
-            return style;
+            foreach (var (member, checkBox) in _freeSyncCheckBoxes)
+            {
+                bool available = supported.Any(s => string.Equals(s.ManufacturerName, member.ManufacturerName, StringComparison.OrdinalIgnoreCase) &&
+                                                    string.Equals(s.ProductCodeID, member.ProductCodeID, StringComparison.OrdinalIgnoreCase) &&
+                                                    string.Equals(s.ReadableDeviceName, member.ReadableDeviceName, StringComparison.OrdinalIgnoreCase) &&
+                                                    s.EdidSerialNumber == member.EdidSerialNumber);
+                checkBox.Visibility = ShouldShowFreeSync(available, member.IsFreeSyncEnabled) ? Visibility.Visible : Visibility.Collapsed;
+                checkBox.IsEnabled = available || member.IsFreeSyncEnabled.HasValue;
+                if (available) _freeSyncAvailable.Add(member);
+                else _freeSyncAvailable.Remove(member);
+            }
+
+            UpdateFreeSyncState();
+        }
+
+        internal void SetVrrModelAvailability(bool hasNvidia)
+        {
+            // A saved choice stays editable without the hardware so it can be cleared
+            _vrrModelEditable = CloneGroupMembers.Count == 1 && ShouldShowVrrModel(hasNvidia, CloneGroupMembers);
+            if (_vrrModelAllowCheckBox == null) return;
+
+            _vrrModelAllowCheckBox.IsEnabled = _vrrModelEditable;
+            UpdateVrrModelAllowOpacity();
+            string help = "Allows or blocks G-SYNC on this monitor model while global G-SYNC is on. Identical monitors share this choice.";
+            if (!hasNvidia)
+                help = "No NVIDIA G-SYNC display was found. " + help;
+            if (CloneGroupMembers.Count > 1)
+                help += $" Separate cloned displays to edit their individual choices. Saved: {FormatVrrModelChoices(CloneGroupMembers)}.";
+            _vrrModelAllowCheckBox.Help = help;
+            _vrrModelAllowCheckBox.Visibility = ShouldShowVrrModel(hasNvidia, CloneGroupMembers) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        internal static bool ShouldShowVrrModel(bool hasNvidia, IReadOnlyList<DisplaySetting> members) => hasNvidia || members.Any(member => member.VrrModelAllow != VrrModelAllow.DontChange);
+
+        internal static string FormatVrrModelChoices(IReadOnlyList<DisplaySetting> members)
+        {
+            return string.Join("; ", members.Select(member =>
+            {
+                string role = member.IsCloneSource ? "Source" : "Clone";
+                string choice = member.VrrModelAllow switch { VrrModelAllow.Allow => "Allow", VrrModelAllow.Disallow => "Disallow", _ => "Skip" };
+                return $"{MemberDisplayName(member, members)} ({role}) {choice}";
+            }));
+        }
+
+        internal static string MemberDisplayName(DisplaySetting member, IReadOnlyList<DisplaySetting> members)
+        {
+            var alike = members
+                .Where(m => m.IsCloneSource == member.IsCloneSource &&
+                            string.Equals(m.ReadableDeviceName, member.ReadableDeviceName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (alike.Count == 1)
+            {
+                return member.ReadableDeviceName;
+            }
+
+            string number = DisplayNumber(member);
+            if (number.Length > 0 && alike.Count(m => DisplayNumber(m) == number) == 1)
+            {
+                return $"{member.ReadableDeviceName}, display {number}";
+            }
+
+            if (alike.Count(m => m.TargetId == member.TargetId) == 1)
+            {
+                return $"{member.ReadableDeviceName}, target {member.TargetId}";
+            }
+
+            return $"{member.ReadableDeviceName}, no. {alike.IndexOf(member) + 1}";
+        }
+
+        private static string DisplayNumber(DisplaySetting member) => Regex.Match(member.DeviceName ?? string.Empty, @"\d+$").Value;
+
+        internal static string CloneTargetLabel(DisplaySetting target, IReadOnlyList<DisplaySetting> targets)
+        {
+            string number = DisplayNumber(target);
+            string label = number.Length == 0 ? target.ReadableDeviceName : $"Display {number} · {target.ReadableDeviceName}";
+            var alike = targets
+                .Where(t => DisplayNumber(t) == number && string.Equals(t.ReadableDeviceName, target.ReadableDeviceName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (alike.Count == 1)
+            {
+                return label;
+            }
+
+            return alike.Count(t => t.TargetId == target.TargetId) == 1 ? $"{label}, target {target.TargetId}" : $"{label}, no. {alike.IndexOf(target) + 1}";
+        }
+
+        internal static string AccessibleChoiceName(
+            string label,
+            IReadOnlyList<DisplaySetting> members,
+            bool includeRole,
+            IReadOnlyList<DisplaySetting> group = null)
+        {
+            // Identical monitors share a name
+            string names = string.Join(" and ", members.Select(member => member.ReadableDeviceName));
+            string role = !includeRole ? string.Empty : members[0].IsCloneSource ? ", Source" : ", Clone";
+            string number = DisplayNumber(members[0]);
+            string display = number.Length == 0 ? string.Empty : $", display {number}";
+            var alike = (group ?? members)
+                .Where(m => m.IsCloneSource == members[0].IsCloneSource &&
+                            m.TargetId == members[0].TargetId &&
+                            DisplayNumber(m) == number &&
+                            string.Equals(m.ReadableDeviceName, members[0].ReadableDeviceName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            string position = group == null || alike.Count < 2 ? string.Empty : $", no. {alike.IndexOf(members[0]) + 1}";
+            return $"{label} ({names}{role}{display}, target {members[0].TargetId}{position})";
+        }
+
+        private ProfileChoiceCheckBox CreateVrrModelCheckBox()
+        {
+            bool mixed = CloneGroupMembers.Any(member => member.VrrModelAllow != _setting.VrrModelAllow);
+            string label = mixed ? "G-SYNC (mixed)" : "G-SYNC";
+            _vrrModelAllowCheckBox = CreateChoiceCheckBox(label, AccessibleChoiceName(label, CloneGroupMembers, false), _setting.VrrModelAllow switch
+            {
+                _ when mixed => null,
+                VrrModelAllow.Allow => true,
+                VrrModelAllow.Disallow => false,
+                _ => null
+            });
+            if (mixed)
+                _vrrModelAllowCheckBox.UnsetText = "Different saved choices";
+            _vrrModelAllowCheckBox.OnText = "Allow";
+            _vrrModelAllowCheckBox.OffText = "Disallow";
+            _vrrModelAllowCheckBox.ChoiceChanged += (_, _) => UpdateVrrModelAllowOpacity();
+            return _vrrModelAllowCheckBox;
+        }
+
+        private ProfileChoiceCheckBox CreateFreeSyncCheckBox(DisplaySetting member)
+        {
+            var checkBox = CreateChoiceCheckBox(
+                "FreeSync",
+                AccessibleChoiceName("FreeSync", [member], CloneGroupMembers.Count > 1, CloneGroupMembers),
+                member.IsFreeSyncEnabled);
+            checkBox.ChoiceChanged += (_, _) => UpdateFreeSyncState();
+            _freeSyncCheckBoxes.Add(member, checkBox);
+            return checkBox;
+        }
+
+        private static ProfileChoiceCheckBox CreateChoiceCheckBox(string label, string accessibleName, bool? choice)
+        {
+            var checkBox = SetThemeResourceReference(new ProfileChoiceCheckBox
+            {
+                Content = label,
+                IsChecked = choice,
+                FontSize = 14,
+                Padding = new Thickness(6, 0, 0, 0),
+                Margin = new Thickness(0, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            }, ForegroundProperty, "PrimaryTextBrush");
+            AutomationProperties.SetName(checkBox, accessibleName);
+            return checkBox;
+        }
+
+        private static Grid CreateTrimmingHeader(FrameworkElement name, FrameworkElement controls)
+        {
+            var header = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.Children.Add(name);
+            Grid.SetColumn(controls, 1);
+            header.Children.Add(controls);
+            return header;
+        }
+
+        private void UpdateVrrModelAllowOpacity()
+        {
+            if (_vrrModelAllowCheckBox == null) return;
+
+            bool isEnabled = _enabledCheckBox?.IsChecked == true;
+            bool applies = _vrrModelAllowCheckBox.IsChecked.HasValue;
+            _vrrModelAllowCheckBox.Opacity = !_vrrModelEditable ? UiOpacity.Blocked : isEnabled && applies ? 1.0 : UiOpacity.Inactive;
+        }
+
+        private void UpdateFreeSyncState()
+        {
+            if (_freeSyncCheckBoxes == null) return;
+
+            bool isEnabled = _enabledCheckBox?.IsChecked == true;
+            foreach (var (member, checkBox) in _freeSyncCheckBoxes)
+            {
+                bool available = _freeSyncAvailable.Contains(member);
+                checkBox.Opacity = isEnabled && available && checkBox.IsChecked.HasValue ? 1.0 : UiOpacity.Inactive;
+
+                string note = !available
+                    ? "FreeSync is not available for this display right now. "
+                    : !isEnabled ? "Enable this display to use this choice. " : string.Empty;
+                checkBox.Help = note + FreeSyncHelp;
+            }
         }
 
         private static Style BuildDropdownButtonStyle()
         {
             // Visual tree construction
             var borderFactory = new FrameworkElementFactory(typeof(Border));
-            borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
-            borderFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
-            borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
+            borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
+            borderFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(BorderBrushProperty));
+            borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(BorderThicknessProperty));
             borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
-            borderFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
+            borderFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
 
             var content = new FrameworkElementFactory(typeof(ContentPresenter));
-            content.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            content.SetValue(HorizontalAlignmentProperty, new TemplateBindingExtension(HorizontalContentAlignmentProperty));
+            content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
             borderFactory.AppendChild(content);
 
             // State triggers
             var template = new ControlTemplate(typeof(Button)) { VisualTree = borderFactory };
-            var hoverTrigger = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
-            hoverTrigger.Setters.Add(new Setter(Button.BackgroundProperty, new DynamicResourceExtension("ComboBoxHoverBackgroundBrush")));
+            var hoverTrigger = new Trigger { Property = IsMouseOverProperty, Value = true };
+            hoverTrigger.Setters.Add(new Setter(BackgroundProperty, new DynamicResourceExtension("ComboBoxHoverBackgroundBrush")));
             template.Triggers.Add(hoverTrigger);
 
             // Style composition
             var style = new Style(typeof(Button));
-            style.Setters.Add(new Setter(Button.TemplateProperty, template));
-            style.Setters.Add(new Setter(Button.BackgroundProperty, new DynamicResourceExtension("ComboBoxBackgroundBrush")));
-            style.Setters.Add(new Setter(Button.ForegroundProperty, new DynamicResourceExtension("PrimaryTextBrush")));
-            style.Setters.Add(new Setter(Button.BorderBrushProperty, new DynamicResourceExtension("ComboBoxBorderBrush")));
-            style.Setters.Add(new Setter(Button.BorderThicknessProperty, new Thickness(1)));
-            style.Setters.Add(new Setter(Button.PaddingProperty, new Thickness(8, 6, 8, 6)));
-            style.Setters.Add(new Setter(Button.FontSizeProperty, 14.0));
-            style.Setters.Add(new Setter(Button.CursorProperty, Cursors.Hand));
+            style.Setters.Add(new Setter(TemplateProperty, template));
+            style.Setters.Add(new Setter(BackgroundProperty, new DynamicResourceExtension("ComboBoxBackgroundBrush")));
+            style.Setters.Add(new Setter(ForegroundProperty, new DynamicResourceExtension("PrimaryTextBrush")));
+            style.Setters.Add(new Setter(BorderBrushProperty, new DynamicResourceExtension("ComboBoxBorderBrush")));
+            style.Setters.Add(new Setter(BorderThicknessProperty, new Thickness(1)));
+            style.Setters.Add(new Setter(HeightProperty, new DynamicResourceExtension("ControlHeight")));
+            style.Setters.Add(new Setter(PaddingProperty, new Thickness(8, 4, 8, 4)));
+            style.Setters.Add(new Setter(FontSizeProperty, 14.0));
+            style.Setters.Add(new Setter(CursorProperty, Cursors.Hand));
+            return style;
+        }
+
+        internal static Style BuildMenuRowStyle()
+        {
+            var style = new Style(typeof(Button), BuildDropdownButtonStyle());
+            style.Setters.Add(new Setter(HeightProperty, double.NaN));
+            style.Setters.Add(new Setter(BackgroundProperty, Brushes.Transparent));
+            style.Setters.Add(new Setter(BorderThicknessProperty, new Thickness(0)));
+            style.Setters.Add(new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Left));
+            style.Setters.Add(new Setter(PaddingProperty, new Thickness(12, 8, 12, 8)));
+            style.Setters.Add(new Setter(FontSizeProperty, 13.0));
+
+            var focusTrigger = new Trigger { Property = IsKeyboardFocusedProperty, Value = true };
+            focusTrigger.Setters.Add(new Setter(BackgroundProperty, new DynamicResourceExtension("ControlHoverBackgroundBrush")));
+            style.Triggers.Add(focusTrigger);
             return style;
         }
 
@@ -547,6 +768,8 @@ namespace DisplayProfileManager.UI.Controls
             _resolutionComboBox.Opacity = opacity;
             _refreshRateComboBox.Opacity = opacity;
             _dpiComboBox.Opacity = opacity;
+            UpdateVrrModelAllowOpacity();
+            UpdateFreeSyncState();
             _primaryCheckBox.Opacity = opacity;
             _rotationComboBox.Opacity = opacity;
 
@@ -560,11 +783,7 @@ namespace DisplayProfileManager.UI.Controls
                 bool wcgSupported = IsSecondaryAdvancedColorSupported();
 
                 _wcgCheckBox.Visibility = (!HasSecondaryAdvancedColorEvidence || wcgSupported) ? Visibility.Visible : Visibility.Collapsed;
-                var wcgPresentation = ResolveWcgControlPresentation(
-                    HasSecondaryAdvancedColorEvidence,
-                    wcgSupported,
-                    hdrForced,
-                    isEnabled);
+                var wcgPresentation = ResolveWcgControlPresentation(HasSecondaryAdvancedColorEvidence, wcgSupported, hdrForced, isEnabled);
 
                 _wcgCheckBox.IsEnabled = wcgPresentation.IsEnabled;
                 _wcgCheckBox.Opacity = wcgPresentation.Opacity;
@@ -575,7 +794,9 @@ namespace DisplayProfileManager.UI.Controls
             if (_colorProfileComboBox != null)
             {
                 _colorProfileComboBox.IsEnabled = true;
-                _colorProfileComboBox.Opacity = isEnabled ? ((_colorProfileComboBox.SelectedItem as ComboBoxItem)?.Tag == null ? UiOpacity.Inactive : 1.0) : UiOpacity.Inactive;
+                _colorProfileComboBox.Opacity = isEnabled
+                    ? ((_colorProfileComboBox.SelectedItem as ComboBoxItem)?.Tag == null ? UiOpacity.Inactive : 1.0)
+                    : UiOpacity.Inactive;
             }
 
             // Enforce minimum one enabled display
@@ -612,21 +833,20 @@ namespace DisplayProfileManager.UI.Controls
             }
         }
 
-        private void EnabledCheckBox_CheckedChanged(object sender, RoutedEventArgs e)
-        {
-            UpdateControlStates();
-        }
+        private void EnabledCheckBox_CheckedChanged(object sender, RoutedEventArgs e) => UpdateControlStates();
 
         private void PrimaryCheckBox_Checked(object sender, RoutedEventArgs e)
         {
             _setting.IsPrimary = true;
             if (Parent is Panel parent)
+            {
                 foreach (var child in parent.Children)
                     if (child is DisplaySettingControl control && control != this)
                     {
                         control._primaryCheckBox.IsChecked = false;
                         control._setting.IsPrimary = false;
                     }
+            }
         }
 
         private void PrimaryCheckBox_Unchecked(object sender, RoutedEventArgs e)
@@ -642,7 +862,11 @@ namespace DisplayProfileManager.UI.Controls
                 if (primaryCount == 0 && _enabledCheckBox.IsChecked == true)
                 {
                     _primaryCheckBox.IsChecked = true;
-                    MessageBox.Show("At least one enabled display must be set as primary.", "Display Configuration", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show(
+                        "At least one enabled display must be set as primary.",
+                        "Display Configuration",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
                     return;
                 }
             }
@@ -665,9 +889,11 @@ namespace DisplayProfileManager.UI.Controls
             if (isPrimary)
             {
                 if (Parent is Panel parent)
+                {
                     foreach (var child in parent.Children)
                         if (child is DisplaySettingControl control && control != this)
                             control.SetPrimary(false);
+                }
             }
         }
 
@@ -684,17 +910,11 @@ namespace DisplayProfileManager.UI.Controls
                     : (displayEnabled ? 1.0 : UiOpacity.Inactive));
         }
 
-        internal static (bool WcgChecked, bool RememberedWcg) ResolveHdrWcgEditorState(
-            bool hdrOn,
-            bool wasHdrOn,
-            bool currentWcgChecked,
-            bool rememberedWcg)
+        internal static (bool WcgChecked, bool RememberedWcg) ResolveHdrWcgEditorState(bool hdrOn, bool wasHdrOn, bool currentWcgChecked, bool rememberedWcg)
         {
             if (hdrOn)
             {
-                return (
-                    WcgChecked: true,
-                    RememberedWcg: wasHdrOn ? rememberedWcg : currentWcgChecked);
+                return (WcgChecked: true, RememberedWcg: wasHdrOn ? rememberedWcg : currentWcgChecked);
             }
 
             bool restored = wasHdrOn ? rememberedWcg : currentWcgChecked;
@@ -711,10 +931,9 @@ namespace DisplayProfileManager.UI.Controls
         {
             if (hdrOn)
             {
-                return (
-                    SelectedProfile: null,
-                    RememberedSdrProfile: wasHdrOn ? rememberedSdrProfile : currentProfile,
-                    HdrSelectionChanged: wasHdrOn && hdrSelectionChanged);
+                return (SelectedProfile: null, RememberedSdrProfile: wasHdrOn
+                    ? rememberedSdrProfile
+                    : currentProfile, HdrSelectionChanged: wasHdrOn && hdrSelectionChanged);
             }
 
             if (!wasHdrOn)
@@ -723,10 +942,8 @@ namespace DisplayProfileManager.UI.Controls
             }
 
             bool currentCompatible = string.IsNullOrEmpty(currentProfile) ||
-                (sdrCompatibleProfiles?.Any(profile => string.Equals(profile, currentProfile, StringComparison.OrdinalIgnoreCase)) ?? false);
-            string selected = hdrSelectionChanged && currentCompatible
-                ? currentProfile
-                : rememberedSdrProfile;
+                                     sdrCompatibleProfiles?.Contains(currentProfile, StringComparer.OrdinalIgnoreCase) == true;
+            string selected = hdrSelectionChanged && currentCompatible ? currentProfile : rememberedSdrProfile;
             return (selected, selected, false);
         }
 
@@ -765,20 +982,14 @@ namespace DisplayProfileManager.UI.Controls
 
             if (_wcgCheckBox != null)
             {
-                var (wcgChecked, rememberedWcg) = ResolveHdrWcgEditorState(
-                    hdrOn,
-                    wasHdrOn,
-                    _wcgCheckBox.IsChecked == true,
-                    _preHdrWcgEnabled);
+                var (wcgChecked, rememberedWcg) = ResolveHdrWcgEditorState(hdrOn, wasHdrOn, _wcgCheckBox.IsChecked == true, _preHdrWcgEnabled);
 
                 _suppressAdvancedColorEvents = true;
                 try
                 {
                     _preHdrWcgEnabled = rememberedWcg;
                     _wcgCheckBox.IsChecked = wcgChecked;
-                    _wcgCheckBox.IsEnabled = !hdrOn &&
-                        HasSecondaryAdvancedColorEvidence &&
-                        IsSecondaryAdvancedColorSupported();
+                    _wcgCheckBox.IsEnabled = !hdrOn && HasSecondaryAdvancedColorEvidence && IsSecondaryAdvancedColorSupported();
                 }
                 finally
                 {
@@ -819,50 +1030,75 @@ namespace DisplayProfileManager.UI.Controls
                 return;
             }
 
-            var stack = new StackPanel { MinWidth = 220 };
-            foreach (var target in available)
-            {
-                var num = Regex.Match(target._setting.DeviceName ?? "", @"\d+$").Value;
-                var label = string.IsNullOrEmpty(num) ? target._setting.ReadableDeviceName : $"Display {num} · {target._setting.ReadableDeviceName}";
-
-                var row = new Border
-                {
-                    Background = Brushes.Transparent,
-                    Padding = new Thickness(12, 8, 12, 8),
-                    Cursor = Cursors.Hand,
-                    Child = SetThemeResourceReference(new TextBlock { Text = label, FontSize = 13 }, TextBlock.ForegroundProperty, "PrimaryTextBrush")
-                };
-
-                row.MouseEnter += (s, ev) => SetThemeResourceReference(row, Border.BackgroundProperty, "ControlHoverBackgroundBrush");
-                row.MouseLeave += (s, ev) => row.Background = Brushes.Transparent;
-
-                var captured = target;
-                row.MouseLeftButtonUp += (s, ev) =>
-                {
-                    ((Popup)((Border)((StackPanel)row.Parent).Parent).Parent).IsOpen = false;
-                    CreateCloneGroup(captured);
-                };
-                stack.Children.Add(row);
-            }
-
-            var popupBorder = SetThemeResourceReference(new Border
-            {
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(0, 4, 0, 4),
-                Child = stack
-            }, Border.BackgroundProperty, "ContentBackgroundBrush");
-            SetThemeResourceReference(popupBorder, Border.BorderBrushProperty, "BorderBrush");
-
             var popup = new Popup
             {
                 PlacementTarget = button,
                 Placement = PlacementMode.Bottom,
                 StaysOpen = false,
-                AllowsTransparency = true,
-                Child = popupBorder,
-                IsOpen = true
+                AllowsTransparency = true
             };
+
+            var menu = BuildCloneMenu(available, CreateCloneGroup, () => popup.IsOpen = false, () => button.Focus());
+            popup.Child = menu;
+            popup.Opened += (_, _) => ((Panel)menu.Child).Children[0].Focus();
+            popup.IsOpen = true;
+        }
+
+        internal static Border BuildCloneMenu(
+            IReadOnlyList<DisplaySettingControl> targets,
+            Action<DisplaySettingControl> choose,
+            Action close,
+            Action restoreFocus)
+        {
+            var rows = new StackPanel { MinWidth = 220 };
+            KeyboardNavigation.SetDirectionalNavigation(rows, KeyboardNavigationMode.Cycle);
+            KeyboardNavigation.SetTabNavigation(rows, KeyboardNavigationMode.Cycle);
+
+            var settings = targets.Select(target => target._setting).ToList();
+            var rowStyle = BuildMenuRowStyle();
+            foreach (var target in targets)
+            {
+                var row = new Button
+                {
+                    Content = CloneTargetLabel(target._setting, settings),
+                    Style = rowStyle
+                };
+                row.Click += (_, _) =>
+                {
+                    close();
+                    choose(target);
+                };
+                rows.Children.Add(row);
+            }
+
+            var menu = SetThemeResourceReference(new Border
+            {
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(0, 4, 0, 4),
+                Child = rows
+            }, Border.BackgroundProperty, "ContentBackgroundBrush");
+            SetThemeResourceReference(menu, Border.BorderBrushProperty, "BorderBrush");
+            menu.PreviewKeyDown += (_, args) =>
+            {
+                if (args.Key != Key.Escape) return;
+
+                args.Handled = true;
+                close();
+                restoreFocus();
+            };
+            return menu;
+        }
+
+        private void RebuildAndRestoreFocus()
+        {
+            // Rebuilding replaces every display control
+            var source = CloneGroupMembers.FirstOrDefault(member => member.IsCloneSource) ?? CloneGroupMembers[0];
+            var rebuilt = OnCloneGroupChanged?.Invoke(source);
+            if (rebuilt == null) return;
+
+            if (rebuilt._cloneActionButton?.Focus() != true)
+                rebuilt._enabledCheckBox.Focus();
         }
 
         private void CreateCloneGroup(DisplaySettingControl other)
@@ -896,10 +1132,11 @@ namespace DisplayProfileManager.UI.Controls
 
                 // No transfer needed if this control or any other independent control already holds primary
                 bool primaryExistsElsewhere = CloneGroupMembers.Any(m => m.IsPrimary) ||
-                    (panel != null && panel.Children
-                        .OfType<DisplaySettingControl>()
-                        .Where(c => c != this && c != other)
-                        .Any(c => c.CloneGroupMembers.Any(m => m.IsPrimary)));
+                                              (panel != null &&
+                                               panel.Children
+                                                   .OfType<DisplaySettingControl>()
+                                                   .Where(c => c != this && c != other)
+                                                   .Any(c => c.CloneGroupMembers.Any(m => m.IsPrimary)));
 
                 foreach (var m in other.CloneGroupMembers)
                     m.IsPrimary = false;
@@ -922,7 +1159,7 @@ namespace DisplayProfileManager.UI.Controls
                 member.DisplayPositionY = sharedY;
             }
 
-            OnCloneGroupChanged?.Invoke();
+            RebuildAndRestoreFocus();
         }
 
         private void BreakCloneGroup()
@@ -942,7 +1179,8 @@ namespace DisplayProfileManager.UI.Controls
             bool primaryExistsElsewhere = (Parent as Panel)?.Children
                 .OfType<DisplaySettingControl>()
                 .Where(c => c != this)
-                .Any(c => c.CloneGroupMembers.Any(m => m.IsPrimary)) ?? false;
+                .Any(c => c.CloneGroupMembers.Any(m => m.IsPrimary))
+                ?? false;
 
             foreach (var member in sourceMembers)
             {
@@ -961,7 +1199,7 @@ namespace DisplayProfileManager.UI.Controls
             _primaryCheckBox.Checked += PrimaryCheckBox_Checked;
             _primaryCheckBox.Unchecked += PrimaryCheckBox_Unchecked;
 
-            OnCloneGroupChanged?.Invoke();
+            RebuildAndRestoreFocus();
         }
 
         public static void RestoreAttachedMemberState(DisplaySetting member, DisplaySetting cloneSource)
@@ -1013,7 +1251,7 @@ namespace DisplayProfileManager.UI.Controls
             member.OriginalColorProfile = null;
         }
 
-        public Action OnCloneGroupChanged;
+        public Func<DisplaySetting, DisplaySettingControl> OnCloneGroupChanged;
 
         private void PopulateResolutionComboBox()
         {
@@ -1033,7 +1271,9 @@ namespace DisplayProfileManager.UI.Controls
             }
 
             var currentResolution = $"{_setting.Width}x{_setting.Height}";
-            var matchedItem = _resolutionComboBox.Items.Cast<object>().FirstOrDefault(i => i.ToString().StartsWith(currentResolution, StringComparison.OrdinalIgnoreCase));
+            var matchedItem = _resolutionComboBox.Items
+                .Cast<object>()
+                .FirstOrDefault(i => i.ToString().StartsWith(currentResolution, StringComparison.OrdinalIgnoreCase));
 
             if (matchedItem != null)
                 _resolutionComboBox.SelectedItem = matchedItem;
@@ -1071,30 +1311,32 @@ namespace DisplayProfileManager.UI.Controls
             var currentResolution = $"{_setting.Width}x{_setting.Height}";
 
             // Prefer stored rates for current resolution; fall back to live query
-            if (_setting.AvailableRefreshRates != null && _setting.AvailableRefreshRates.ContainsKey(currentResolution) && _setting.AvailableRefreshRates[currentResolution].Count > 0)
+            if (_setting.AvailableRefreshRates != null &&
+                _setting.AvailableRefreshRates.ContainsKey(currentResolution) &&
+                _setting.AvailableRefreshRates[currentResolution].Count > 0)
                 refreshRates = _setting.AvailableRefreshRates[currentResolution];
             else
                 refreshRates = _profileEditorService.GetAvailableRefreshRates(_setting.DeviceName, _setting.Width, _setting.Height);
 
+            var items = BuildRefreshRateItems(refreshRates, _setting.Frequency, out int selected);
+            foreach (string item in items)
+                _refreshRateComboBox.Items.Add(item);
+            _refreshRateComboBox.SelectedIndex = selected;
+        }
+
+        internal static List<string> BuildRefreshRateItems(List<int> refreshRates, int current, out int selected)
+        {
             int maxRate = refreshRates.Count > 0 ? refreshRates.Max() : -1;
-            foreach (var rate in refreshRates)
-                _refreshRateComboBox.Items.Add(rate == maxRate ? $"{rate}Hz ★" : $"{rate}Hz");
+            var items = refreshRates.Select(rate => rate == maxRate ? $"{rate}Hz ★" : $"{rate}Hz").ToList();
 
-            var currentRefreshRate = $"{_setting.Frequency}Hz";
-            var matchedItem = _refreshRateComboBox.Items.Cast<object>().FirstOrDefault(i => i.ToString().StartsWith(currentRefreshRate, StringComparison.OrdinalIgnoreCase));
+            selected = refreshRates.IndexOf(current);
+            if (selected < 0)
+            {
+                items.Insert(0, $"{current}Hz");
+                selected = 0;
+            }
 
-            if (matchedItem != null)
-                _refreshRateComboBox.SelectedItem = matchedItem;
-            else if (_refreshRateComboBox.Items.Count > 0)
-            {
-                _refreshRateComboBox.Items.Insert(0, currentRefreshRate);
-                _refreshRateComboBox.SelectedIndex = 0;
-            }
-            else
-            {
-                _refreshRateComboBox.Items.Add(currentRefreshRate);
-                _refreshRateComboBox.SelectedIndex = 0;
-            }
+            return items;
         }
 
         private void PopulateRotationComboBox()
@@ -1152,18 +1394,16 @@ namespace DisplayProfileManager.UI.Controls
             {
                 Content = "Not Applied",
                 Tag = null
-            }, Control.ForegroundProperty, "PrimaryTextBrush"));
+            }, ForegroundProperty, "PrimaryTextBrush"));
 
-            var installedProfiles = hdrMode
-                ? _profileEditorService.GetColorProfiles(hdrOnly: true)
-                : _profileEditorService.GetColorProfiles(hdrOnly: false);
+            var installedProfiles = hdrMode ? _profileEditorService.GetColorProfiles(hdrOnly: true) : _profileEditorService.GetColorProfiles(hdrOnly: false);
             foreach (var filename in installedProfiles)
             {
                 _colorProfileComboBox.Items.Add(SetThemeResourceReference(new ComboBoxItem
                 {
                     Content = filename,
                     Tag = filename,
-                }, Control.ForegroundProperty, "PrimaryTextBrush"));
+                }, ForegroundProperty, "PrimaryTextBrush"));
             }
 
             SelectColorProfile(previousTag);
@@ -1194,7 +1434,7 @@ namespace DisplayProfileManager.UI.Controls
                 Content = $"{profileValue}  (Not Found)",
                 Tag = profileValue,
                 ToolTip = "This color profile is no longer installed on this system"
-            }, Control.ForegroundProperty, "TertiaryTextBrush");
+            }, ForegroundProperty, "TertiaryTextBrush");
             _colorProfileComboBox.Items.Add(missing);
             _colorProfileComboBox.SelectedItem = missing;
             UpdateColorProfileOpacity();
@@ -1254,24 +1494,6 @@ namespace DisplayProfileManager.UI.Controls
             return (offlineHdrEnabled, offlineWcgEnabled);
         }
 
-        internal static (bool IsHdrEnabled, bool IsWcgEnabled) ResolveAdvancedColorIntentForSave(
-            DisplaySetting originalSetting,
-            bool advancedColorAvailable,
-            bool requestedHdrEnabled,
-            bool requestedWcgEnabled)
-        {
-            if (originalSetting == null) throw new ArgumentNullException(nameof(originalSetting));
-
-            if (!advancedColorAvailable)
-            {
-                return (originalSetting.IsHdrEnabled, originalSetting.IsWcgEnabled);
-            }
-
-            bool hdrEnabled = requestedHdrEnabled && originalSetting.IsHdrSupported;
-            bool wcgEnabled = !hdrEnabled && requestedWcgEnabled;
-            return (hdrEnabled, wcgEnabled);
-        }
-
         public List<DisplaySetting> GetDisplaySettings()
         {
             var settings = new List<DisplaySetting>();
@@ -1315,6 +1537,14 @@ namespace DisplayProfileManager.UI.Controls
             var isWcgEnabled = _wcgCheckBox?.IsChecked == true && !isHdrEnabled;
             var rotation = _rotationComboBox.SelectedIndex == 0 ? 0 : _rotationComboBox.SelectedIndex;
             var colorProfile = (_colorProfileComboBox?.SelectedItem is ComboBoxItem cp) ? cp.Tag as string : null;
+            var vrrModelAllow = _vrrModelAllowCheckBox == null
+                ? _setting?.VrrModelAllow ?? VrrModelAllow.DontChange
+                : _vrrModelAllowCheckBox.IsChecked switch
+                {
+                    true => VrrModelAllow.Allow,
+                    false => VrrModelAllow.Disallow,
+                    _ => VrrModelAllow.DontChange
+                };
 
             // Source always reads combo; attached reads own restored params only after BreakCloneGroup (CloneGroupId cleared)
             foreach (var originalSetting in CloneGroupMembers)
@@ -1336,6 +1566,7 @@ namespace DisplayProfileManager.UI.Controls
                     ReadableDeviceName = originalSetting.ReadableDeviceName,
                     ManufacturerName = originalSetting.ManufacturerName,
                     ProductCodeID = originalSetting.ProductCodeID,
+                    EdidSerialNumber = originalSetting.EdidSerialNumber,
                     TargetId = originalSetting.TargetId,
                     CloneGroupId = originalSetting.CloneGroupId,
                     IsCloneSource = originalSetting.IsCloneSource && !string.IsNullOrEmpty(originalSetting.CloneGroupId),
@@ -1358,8 +1589,11 @@ namespace DisplayProfileManager.UI.Controls
                     IsHdrEnabled = resolvedHdrEnabled,
                     IsWcgEnabled = resolvedWcgEnabled,
                     ColorProfile = useOriginalSettings ? originalSetting.ColorProfile : colorProfile,
+                    IsFreeSyncEnabled = _freeSyncCheckBoxes != null && _freeSyncCheckBoxes.TryGetValue(originalSetting, out var freeSync) && freeSync.IsEnabled
+                        ? freeSync.IsChecked
+                        : originalSetting.IsFreeSyncEnabled,
+                    VrrModelAllow = !useOriginalSettings && _vrrModelEditable && CloneGroupMembers.Count == 1 ? vrrModelAllow : originalSetting.VrrModelAllow,
                     // Clone
-                    // Restoration is consumed by this rebuild projection; later editor Save reads new selections.
                     OriginalSettings = originalSetting.OriginalSettings && !string.IsNullOrEmpty(originalSetting.CloneGroupId),
                     OriginalPositionX = originalSetting.OriginalPositionX,
                     OriginalPositionY = originalSetting.OriginalPositionY,
@@ -1425,7 +1659,11 @@ namespace DisplayProfileManager.UI.Controls
 
                     if (!hasPrimary)
                     {
-                        MessageBox.Show("At least one enabled display must be set as primary.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        MessageBox.Show(
+                            "At least one enabled display must be set as primary.",
+                            "Validation Error",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
                         _primaryCheckBox.Focus();
                         return false;
                     }

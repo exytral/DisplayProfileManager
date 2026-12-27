@@ -1,6 +1,6 @@
 # Creating and Managing Profiles
 
-Profiles store display settings such as monitor layout, resolution, refresh rate, rotation, HDR/WCG state, and DPI scaling. A profile can also store wallpaper, audio, scripts, and a global hotkey.
+Profiles store display settings such as monitor layout, resolution, refresh rate, variable refresh rate, rotation, HDR/WCG state, and DPI scaling. A profile can also store wallpaper, audio, mouse, scripts, and a global hotkey.
 
 ---
 
@@ -22,7 +22,7 @@ The selected-profile Details panel includes a read-only saved-layout preview pro
 
 ## Per-monitor settings
 
-The profile editor shows one panel per detected monitor under **Display Settings**. Each panel can expose:
+The profile editor shows one panel per detected monitor under **Displays**. Each panel can expose:
 
 - **Enable** — include or exclude the monitor from the profile
 - **Primary** — designate the primary display
@@ -33,6 +33,10 @@ The profile editor shows one panel per detected monitor under **Display Settings
 - **Rotation** — Not Applied, 0°, 90°, 180°, or 270°
 - **DPI** — desired Windows scaling percentage
 - **SDR/HDR Color** — ICC/ICM color profile association
+- **FreeSync** — whether AMD FreeSync is on for the display
+- **G-SYNC** — whether NVIDIA G-SYNC may be used on the monitor model
+
+> See [Variable refresh rate](#variable-refresh-rate) for the FreeSync and G-SYNC choices.
 
 Click **"Identify"** to briefly overlay each physical monitor with its number.
 
@@ -54,6 +58,30 @@ Clone groups can coexist with independent extended displays in the same profile.
 
 ---
 
+## Variable refresh rate
+
+Variable refresh rate lets a display follow the frame rate of a game or video. The controls are in the **Displays** section and appear when your hardware supports them or the profile already stores a choice.
+
+| Control                    | Location            | Choices                                         |
+| -------------------------- | ------------------- | ----------------------------------------------- |
+| **FreeSync** (AMD)         | Each display        | Skip, Off, or On                                |
+| **G-SYNC** (NVIDIA)        | Each display        | Skip, Disallow, or Allow                        |
+| **Global G-SYNC** (NVIDIA) | **Displays** header | Skip, Off, Fullscreen, or Fullscreen + Windowed |
+
+On a display's checkbox, a check means **On** or **Allow**, an empty box means **Off** or **Disallow**, and a dash means **Skip**. **Skip** leaves the current setting unchanged.
+
+FreeSync has its own switch for each display. NVIDIA has one main switch for the whole PC, and each monitor model is then allowed or not allowed to use it. A display's **G-SYNC** choice therefore has no effect while G-SYNC is off.
+
+- Identical monitors share one **G-SYNC** choice. If a profile allows one and disallows the other, both are skipped with a warning.
+- NVIDIA's instructions ask for the G-SYNC display to be the primary display. Display Profile Manager does not check this.
+- **Global G-SYNC** stays in effect until another profile or the NVIDIA Control Panel changes it.
+- Cloned displays keep their **G-SYNC** choices. Break the clone to change them.
+- FreeSync is not available in the ARM64 edition. When two displays cannot be told apart, their FreeSync choices are skipped with a warning.
+
+Displays can go dark for a moment when these settings change. If the graphics driver refuses a change, the rest of the profile is still applied and a **Variable Refresh Rate** warning is shown. Applications that are already running may need to restart to pick up the change.
+
+---
+
 ## Wallpaper
 
 When **Enable Wallpaper** is active, the profile applies its saved Windows wallpaper state.
@@ -71,13 +99,41 @@ The profile editor shows a wallpaper preview and provides mode-specific controls
 
 When **Enable Audio** is active, the profile applies its configured playback and recording devices. Each playback or recording row has an **Apply** setting that controls whether that endpoint changes when the profile runs.
 
-The device dropdown menus enumerate currently available devices when opened. A saved device that is no longer available remains selected until another device is chosen, and is shown as **Unavailable** in the editor and Details panel. Closing the dropdown without selecting another device preserves the saved endpoint, which can still be saved with the profile.
+Windows can give a device a new ID, for example after you move it to another USB port. The profile then looks for the device again:
+
+1. The name must match. A number that Windows adds, such as `2-`, is ignored. The number in front of a monitor's name is ignored only when it is the same monitor.
+2. The same physical device is used first, then the same model.
+3. If nothing fits, or several devices do, the default device does not change. The notification shows the saved device as **not connected, skipped**. If Windows cannot read every device, no other device is tried and an **Audio** warning is shown.
+
+The profile keeps its saved device until you open and save it, which stores the new ID. A device you renamed in Windows may need to be chosen again after its ID changes.
+
+The dropdowns list connected devices. A saved device that is not connected stays selected and is shown as **Unavailable**.
+
+---
+
+## Mouse
+
+When **Enable Mouse** is active, the profile applies each checked mouse setting. Unchecked settings are left unchanged.
+
+Pointer speed, scrolling, and double-click speed each have a slider and a box you can type in. Moving the slider updates the box, and typing a number moves the slider. A number outside the range Windows supports is pulled into range when you press Enter or leave the box. Changing either one checks the setting.
+
+| Setting                | Values                                                                    |
+| ---------------------- | ------------------------------------------------------------------------- |
+| **Pointer Speed**      | 1 (slowest) to 20 (fastest); 10 is the Windows default                    |
+| **Vertical Scroll**    | 1 to 100 lines per wheel notch                                            |
+| **Horizontal Scroll**  | 1 to 100 characters per horizontal wheel notch                            |
+| **Double-Click Speed** | 200 to 900 ms between clicks; 500 is the Windows default                  |
+| **Pointer Precision**  | On or Off (Windows mouse acceleration)                                    |
+| **Primary Button**     | Left or Right                                                             |
+| **Mouse Trails**       | Off or 2–7. Loading an existing value of 8–16 keeps that value available. |
+
+**Load** fills available, supported values from the current Windows mouse settings without changing which settings are checked. Unavailable or unsupported values are kept as they were and listed in the editor status. New profiles start from the current Windows values with every setting unchecked. The settings are the per-user values from the Windows Mouse control panel and apply to every connected mouse.
 
 ---
 
 ## Scripts
 
-When **Enable Scripts** is active, the profile runs its enabled scripts after the display, wallpaper, and audio stages. Imported scripts are copied into the application-managed Scripts folder.
+When **Enable Scripts** is active, the profile runs its enabled scripts after the display, wallpaper, audio, and mouse stages. Imported scripts are copied into the application-managed Scripts folder.
 
 Each script has its own enable checkbox. Disabling a row keeps the script, its file, and its arguments in the profile but skips that script during apply.
 
@@ -89,7 +145,9 @@ The **"Enable"** toggle in the Scripts section header controls whether the scrip
 
 ## Global hotkeys
 
-Assign or clear a system-wide hotkey from a profile from the profile editor. Hotkeys are temporarily disabled while a profile editor window is open. Configured hotkeys are listed under **Settings → Global Hotkeys**.
+Assign or clear a system-wide hotkey from a profile in the profile editor. Configured hotkeys are listed under [Settings → Global Hotkeys](./settings.md#global-hotkeys).
+
+Caps Lock, Num Lock, and Scroll Lock can be bound as the main key (with or without modifiers) only when **Allow lock keys as hotkeys** is enabled under [Settings → Global Hotkeys](./settings.md#global-hotkeys). If that setting is later turned off, existing lock-key bindings stay saved in the profile, are not active, and appear as unavailable until the setting is re-enabled. Using a lock key as a shortcut may also change its normal lock state.
 
 ---
 

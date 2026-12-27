@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using DisplayProfileManager.Common;
 using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Profiles.Models;
+using DisplayProfileManager.Settings;
 
 namespace DisplayProfileManager.UI.Tray
 {
@@ -13,6 +14,7 @@ namespace DisplayProfileManager.UI.Tray
     {
         private readonly ProfileService _profiles;
         private readonly ProfileApplyService _apply;
+        private readonly SettingsService _settings;
 
         public event EventHandler<Profile> ProfileAdded
         {
@@ -46,15 +48,18 @@ namespace DisplayProfileManager.UI.Tray
 
         public string CurrentProfileId => _profiles.CurrentProfileId;
 
-        internal TrayMenuController(ProfileService profiles, ProfileApplyService apply)
+        internal TrayMenuController(ProfileService profiles, ProfileApplyService apply, SettingsService settings = null)
         {
             _profiles = profiles ?? throw new ArgumentNullException(nameof(profiles));
             _apply = apply ?? throw new ArgumentNullException(nameof(apply));
+            _settings = settings;
         }
 
         public List<Profile> GetProfiles() => [.. _profiles.GetAllProfiles().OrderBy(p => p.Name, NaturalStringComparer.Instance)];
 
         public Profile GetCurrentProfile() => _profiles.GetCurrentProfile();
+
+        public bool AreLockKeysAsHotkeysAllowed() => _settings?.AreLockKeysAsHotkeysAllowed() ?? false;
 
         public Task<ProfileApplyResult> ApplyProfileAsync(Profile profile) => _apply.ApplyProfileAsync(profile, ApplySource.Tray);
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using System.Windows.Input;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -10,6 +11,9 @@ using DisplayProfileManager.Audio;
 using DisplayProfileManager.Audio.Models;
 using DisplayProfileManager.Displays;
 using DisplayProfileManager.Displays.Models;
+using DisplayProfileManager.Hotkeys.Models;
+using DisplayProfileManager.Pointer;
+using DisplayProfileManager.Pointer.Models;
 using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Profiles.Persistence;
@@ -17,6 +21,8 @@ using DisplayProfileManager.Scripts;
 using DisplayProfileManager.Settings;
 using DisplayProfileManager.Settings.Models;
 using DisplayProfileManager.Settings.Persistence;
+using DisplayProfileManager.Vrr;
+using DisplayProfileManager.Vrr.Models;
 using DisplayProfileManager.Wallpapers;
 using DisplayProfileManager.Wallpapers.Models;
 
@@ -86,14 +92,54 @@ namespace DisplayProfileManager.Tests.Application
         {
             using var harness = new EditorHarness();
 
-            Assert.AreSame(harness.Audio.PlaybackDevices, harness.Editor.GetPlaybackDevices());
-            Assert.AreSame(harness.Audio.CaptureDevices, harness.Editor.GetCaptureDevices());
-            Assert.AreSame(harness.Audio.DefaultPlaybackDevice, harness.Editor.GetDefaultPlaybackDevice());
-            Assert.AreSame(harness.Audio.DefaultCaptureDevice, harness.Editor.GetDefaultCaptureDevice());
-            Assert.AreEqual(1, harness.Audio.PlaybackCalls);
-            Assert.AreEqual(1, harness.Audio.CaptureCalls);
-            Assert.AreEqual(1, harness.Audio.DefaultPlaybackCalls);
-            Assert.AreEqual(1, harness.Audio.DefaultCaptureCalls);
+            Assert.AreSame(harness.Audio.Devices, harness.Editor.GetAudioDevices(DeviceType.Capture));
+            Assert.AreSame(harness.Audio.Devices.Devices[0], harness.Editor.GetDefaultAudioDevice(DeviceType.Playback));
+            CollectionAssert.AreEqual(new[] { DeviceType.Capture }, harness.Audio.ListCalls);
+            CollectionAssert.AreEqual(new[] { DeviceType.Playback }, harness.Audio.DefaultCalls);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void ModelVrrAvailability_UsesReadableModelWhenGlobalProbeIsUnavailable()
+        {
+            using var harness = new EditorHarness();
+            harness.Vrr.ModelAllows["MAN:1001"] = VrrModelAllow.Allow;
+
+            var globalCapability = harness.Editor.GetVrrCapability();
+
+            Assert.IsFalse(globalCapability.HasNvidia);
+            Assert.IsTrue(harness.Editor.IsVrrModelAvailable(globalCapability));
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void ModelVrrAvailability_NoGlobalOrModelEvidence_IsUnavailable()
+        {
+            using var harness = new EditorHarness();
+
+            Assert.IsFalse(harness.Editor.IsVrrModelAvailable(harness.Editor.GetVrrCapability()));
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void FreeSyncAvailability_DisabledProfileDisplay_ProbesConnectedIdentityWithoutChangingIntent()
+        {
+            using var harness = new EditorHarness();
+            var stored = new DisplaySetting
+            {
+                IsEnabled = false,
+                ManufacturerName = "MAN",
+                ProductCodeID = "1001",
+                ReadableDeviceName = "Monitor",
+                EdidSerialNumber = 42
+            };
+
+            var states = harness.Editor.GetFreeSyncStates([stored]);
+
+            Assert.IsTrue(states.ContainsKey(stored));
+            Assert.IsNull(states[stored]);
+            Assert.IsFalse(stored.IsEnabled);
+            Assert.IsNull(stored.IsFreeSyncEnabled);
         }
 
         [TestMethod]
@@ -115,22 +161,22 @@ namespace DisplayProfileManager.Tests.Application
             using var harness = new EditorHarness();
             var stored = new DisplaySetting
             {
-                TargetId = 1,
+                TargetId = 11,
                 ManufacturerName = "MAN",
-                ProductCodeID = "A1B2"
+                ProductCodeID = "1001"
             };
             var live = new List<DisplayConfigInfo>
             {
                 new() {
-                    TargetId = 2,
+                    TargetId = 22,
                     ManufacturerName = "DEV",
-                    ProductCodeID = "C3D4",
+                    ProductCodeID = "1002",
                     DeviceName = @"\\.\DISPLAY2"
                 },
                 new() {
-                    TargetId = 3,
+                    TargetId = 33,
                     ManufacturerName = "MAN",
-                    ProductCodeID = "A1B2",
+                    ProductCodeID = "1001",
                     DeviceName = @"\\.\DISPLAY3"
                 }
             };
@@ -138,32 +184,51 @@ namespace DisplayProfileManager.Tests.Application
             var resolved = harness.Editor.ResolveLiveDisplay(stored, live);
 
             Assert.IsNotNull(resolved);
-            Assert.AreEqual(3u, resolved.TargetId);
+            Assert.AreEqual(33u, resolved.TargetId);
             Assert.AreEqual(@"\\.\DISPLAY3", resolved.DeviceName);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DisplayApplicationSeam_ExposesAcceptedOperations()
+        public async Task FindHotkeyConflict_IgnoresOwnProfileAndDisabledDrafts()
         {
-            string[] methodNames =
-            [
-                nameof(ProfileEditorService.GetLiveDisplays),
-                nameof(ProfileEditorService.GetGdiDisplays),
-                nameof(ProfileEditorService.GetDisplayCapabilities),
-                nameof(ProfileEditorService.GetAvailableResolutions),
-                nameof(ProfileEditorService.GetDpiScaling),
-                nameof(ProfileEditorService.GetColorProfiles),
-                nameof(ProfileEditorService.GetDefaultColorProfile),
-                nameof(ProfileEditorService.TryGetMonitorBounds),
-                nameof(ProfileEditorService.IsMonitorConnected),
-                nameof(ProfileEditorService.ResolveLiveDisplay)
-            ];
+            using var harness = new EditorHarness();
+            var hotkey = new HotkeyConfig(Key.F5, ModifierKeys.Control, true);
+            var owner = ProfileDraftFactory.CreateNewProfile("Profile 1");
+            owner.HotkeyConfig = hotkey;
+            Assert.IsTrue(await harness.Editor.SaveAsync(owner, isNew: true));
+            var other = ProfileDraftFactory.CreateNewProfile("Profile 2");
+            other.HotkeyConfig = hotkey.Clone();
 
-            foreach (string methodName in methodNames)
-            {
-                Assert.IsNotNull(typeof(ProfileEditorService).GetMethod(methodName), methodName);
-            }
+            Assert.AreEqual(owner.Id, harness.Editor.FindHotkeyConflict(other)?.Id);
+            Assert.IsNull(harness.Editor.FindHotkeyConflict(harness.Editor.CreateWorkingDraft(owner)));
+
+            other.HotkeyConfig.IsEnabled = false;
+            Assert.IsNull(harness.Editor.FindHotkeyConflict(other));
+            Assert.AreEqual(owner.Id, harness.Editor.FindHotkeyConflict(other, hotkey)?.Id);
+            Assert.IsNull(harness.Editor.FindHotkeyConflict(null));
+            Assert.IsNull(harness.Editor.FindHotkeyConflict(null, hotkey));
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task SaveAsync_EditedDraft_IsRefusedWhenDisplaysChangedMeanwhile(bool changed)
+        {
+            using var harness = new EditorHarness();
+            var profile = ProfileDraftFactory.CreateNewProfile("Profile");
+            profile.DisplaySettings.Add(new DisplaySetting { TargetId = 11, ManufacturerName = "MAN", ProductCodeID = "1001", Width = 1800, Height = 900 });
+            Assert.IsTrue(await harness.Editor.SaveAsync(profile, isNew: true));
+
+            var draft = harness.Editor.CreateWorkingDraft(harness.Profiles.GetProfile(profile.Id));
+            draft.Name = "Edited";
+            draft.DisplaySettings[0].Width = 1600;
+            if (changed)
+                harness.Profiles.GetProfile(profile.Id).DisplaySettings[0].Width = 1200;
+
+            Assert.AreEqual(!changed, await harness.Editor.SaveAsync(draft, isNew: false));
+            Assert.AreEqual(changed ? "Profile" : "Edited", harness.Profiles.GetProfile(profile.Id).Name);
         }
 
         private sealed class EditorHarness : IDisposable
@@ -174,6 +239,7 @@ namespace DisplayProfileManager.Tests.Application
             public ProfileService Profiles { get; }
             public FakeAudioDeviceService Audio { get; }
             public FakeWallpaperService Wallpaper { get; }
+            public FakeVrrService Vrr { get; } = new();
             public ProfileEditorService Editor { get; }
 
             public EditorHarness()
@@ -199,6 +265,8 @@ namespace DisplayProfileManager.Tests.Application
                     new DisplayEditorService(),
                     new ScriptLibrary(_tempFolder),
                     Audio,
+                    new FakeMouseSettingsService(),
+                    Vrr,
                     Wallpaper);
             }
 
@@ -235,51 +303,58 @@ namespace DisplayProfileManager.Tests.Application
             public Task<bool> SaveAsync(AppSettings settings) => Task.FromResult(true);
         }
 
+        private sealed class FakeMouseSettingsService : IMouseSettingsService
+        {
+            public MouseSetting CaptureCurrent() => new();
+
+            public bool ApplyMouseSettings(MouseSetting settings) => true;
+        }
+
+        private sealed class FakeVrrService : IVrrService
+        {
+            public Dictionary<string, VrrModelAllow> ModelAllows { get; } = [];
+
+            public IReadOnlyDictionary<string, VrrModelAllow> CaptureModelAllows() => ModelAllows;
+
+            public IReadOnlyDictionary<DisplaySetting, bool?> CaptureFreeSyncStates(IReadOnlyList<DisplaySetting> displays)
+            {
+                var captured = new Dictionary<DisplaySetting, bool?>();
+                foreach (var display in displays)
+                {
+                    if (display.IsEnabled &&
+                        display.ManufacturerName == "MAN" &&
+                        display.ProductCodeID == "1001" &&
+                        display.ReadableDeviceName == "Monitor" &&
+                        display.EdidSerialNumber == 42)
+                        captured[display] = null;
+                }
+                return captured;
+            }
+
+            public VrrCapability GetCapability() => VrrCapability.Unavailable;
+
+            public bool ApplyVrrSettings(VrrSetting settings) => true;
+        }
+
         private sealed class FakeAudioDeviceService : IAudioDeviceService
         {
-            public List<AudioDeviceInfo> PlaybackDevices { get; } =
-            [
-                new AudioDeviceInfo { Id = "playback", Name = "Speakers", Type = DeviceType.Playback }
-            ];
-            public List<AudioDeviceInfo> CaptureDevices { get; } =
-            [
-                new AudioDeviceInfo { Id = "capture", Name = "Microphone", Type = DeviceType.Capture }
-            ];
-            public AudioDeviceInfo DefaultPlaybackDevice => PlaybackDevices[0];
-            public AudioDeviceInfo DefaultCaptureDevice => CaptureDevices[0];
+            public AudioDeviceList Devices { get; } = new([new AudioDeviceInfo { Id = "capture", Name = "Microphone", Type = DeviceType.Capture }]);
+            public List<DeviceType> ListCalls { get; } = [];
+            public List<DeviceType> DefaultCalls { get; } = [];
 
-            public int PlaybackCalls { get; private set; }
-            public int CaptureCalls { get; private set; }
-            public int DefaultPlaybackCalls { get; private set; }
-            public int DefaultCaptureCalls { get; private set; }
-
-            public List<AudioDeviceInfo> GetPlaybackDevices()
+            public AudioDeviceList GetDevices(DeviceType type)
             {
-                PlaybackCalls++;
-                return PlaybackDevices;
+                ListCalls.Add(type);
+                return Devices;
             }
 
-            public List<AudioDeviceInfo> GetCaptureDevices()
+            public AudioDeviceInfo GetDefaultDevice(DeviceType type)
             {
-                CaptureCalls++;
-                return CaptureDevices;
+                DefaultCalls.Add(type);
+                return Devices.Devices[0];
             }
 
-            public AudioDeviceInfo GetDefaultPlaybackDevice()
-            {
-                DefaultPlaybackCalls++;
-                return DefaultPlaybackDevice;
-            }
-
-            public AudioDeviceInfo GetDefaultCaptureDevice()
-            {
-                DefaultCaptureCalls++;
-                return DefaultCaptureDevice;
-            }
-
-            public bool SetDefaultPlaybackDevice(string deviceId) => true;
-            public bool SetDefaultCaptureDevice(string deviceId) => true;
-            public bool ApplyAudioSettings(AudioSetting settings) => true;
+            public AudioApplyOutcome ApplyAudioSettings(AudioSetting settings) => new();
         }
 
         private sealed class FakeWallpaperService : IWallpaperService

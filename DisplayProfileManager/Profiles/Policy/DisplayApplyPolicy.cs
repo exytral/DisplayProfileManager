@@ -89,9 +89,7 @@ namespace DisplayProfileManager.Profiles.Policy
                 if (setting == null || mapped == null) continue;
 
                 string adapterKey = CcdAddress.FormatLuid(mapped.AdapterId);
-                string semanticGroup = setting.IsPartOfCloneGroup()
-                    ? $"clone:{setting.CloneGroupId}"
-                    : $"display:{independentOrdinal++}";
+                string semanticGroup = setting.IsPartOfCloneGroup() ? $"clone:{setting.CloneGroupId}" : $"display:{independentOrdinal++}";
                 string key = $"{adapterKey}|{semanticGroup}";
 
                 if (!sourceByGroup.TryGetValue(key, out uint sourceId))
@@ -181,11 +179,14 @@ namespace DisplayProfileManager.Profiles.Policy
             foreach (var setting in pendingSettings)
             {
                 bool mappedSafely = TryMapDisplaySettingForApply(
-                    setting, activeDisplayConfigs, addressDisplayConfigs, out var mapped, out var resolutionStatus);
-                CcdTargetKey? authorizedTarget =
-                    resolutionStatus == DisplayAddressResolver.CurrentAddressResolutionStatus.Resolved && mapped != null
-                        ? CcdAddress.Target(mapped)
-                        : null;
+                    setting,
+                    activeDisplayConfigs,
+                    addressDisplayConfigs,
+                    out var mapped,
+                    out var resolutionStatus);
+                CcdTargetKey? authorizedTarget = resolutionStatus == DisplayAddressResolver.CurrentAddressResolutionStatus.Resolved && mapped != null
+                    ? CcdAddress.Target(mapped)
+                    : null;
 
                 authorizations.Add(new DisplayApplyAddressAuthorization(setting, resolutionStatus, authorizedTarget));
                 if (!mappedSafely)
@@ -214,7 +215,10 @@ namespace DisplayProfileManager.Profiles.Policy
                     var authorization = authorizations[i];
                     if (!authorization.AuthorizedTarget.HasValue || !duplicateTargets.Contains(authorization.AuthorizedTarget.Value)) continue;
 
-                    authorizations[i] = new DisplayApplyAddressAuthorization(authorization.Setting, DisplayAddressResolver.CurrentAddressResolutionStatus.Ambiguous, null);
+                    authorizations[i] = new DisplayApplyAddressAuthorization(
+                        authorization.Setting,
+                        DisplayAddressResolver.CurrentAddressResolutionStatus.Ambiguous,
+                        null);
                     unsafeResolution?.Invoke(authorization.Setting, DisplayAddressResolver.CurrentAddressResolutionStatus.Ambiguous);
                 }
             }
@@ -231,14 +235,11 @@ namespace DisplayProfileManager.Profiles.Policy
             if (displayAdapter == null) throw new ArgumentNullException(nameof(displayAdapter));
 
             var enabledAuthorizations = (authorizations ?? [])
-                .Where(authorization =>
-                    authorization.Setting.IsEnabled &&
-                    authorization.Status == DisplayAddressResolver.CurrentAddressResolutionStatus.Resolved &&
-                    authorization.AuthorizedTarget.HasValue)
+                .Where(authorization => authorization.Setting.IsEnabled &&
+                                        authorization.Status == DisplayAddressResolver.CurrentAddressResolutionStatus.Resolved &&
+                                        authorization.AuthorizedTarget.HasValue)
                 .ToList();
-            if (enabledAuthorizations
-                .GroupBy(authorization => authorization.AuthorizedTarget.Value)
-                .Any(group => group.Count() > 1))
+            if (enabledAuthorizations.GroupBy(authorization => authorization.AuthorizedTarget.Value).Any(group => group.Count() > 1))
             {
                 _logger.Warn("Skipping DPI -> multiple saved display relationships claim one authorized target");
                 return false;
@@ -252,15 +253,13 @@ namespace DisplayProfileManager.Profiles.Policy
             {
                 if (!authorization.Setting.IsEnabled) continue;
 
-                if (authorization.Status != DisplayAddressResolver.CurrentAddressResolutionStatus.Resolved ||
-                    !authorization.AuthorizedTarget.HasValue)
+                if (authorization.Status != DisplayAddressResolver.CurrentAddressResolutionStatus.Resolved || !authorization.AuthorizedTarget.HasValue)
                 {
                     allDpiChanged = false;
                     continue;
                 }
 
-                var live = currentEndpoints.FirstOrDefault(config =>
-                    CcdAddress.Target(config).Equals(authorization.AuthorizedTarget.Value));
+                var live = currentEndpoints.FirstOrDefault(config => CcdAddress.Target(config).Equals(authorization.AuthorizedTarget.Value));
                 if (live == null)
                 {
                     _logger.Warn($"Skipping DPI for '{authorization.Setting.ReadableDeviceName}' -> authorized display endpoint is no longer active");

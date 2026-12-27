@@ -21,9 +21,7 @@ namespace DisplayProfileManager.Tests.UI
             {
                 var dictionary = new ResourceDictionary
                 {
-                    Source = new Uri(
-                        "/DisplayProfileManager;component/UI/Windows/QuickSwitchOverlayResources.xaml",
-                        UriKind.Relative)
+                    Source = new Uri("/DisplayProfileManager;component/UI/Windows/QuickSwitchOverlayResources.xaml", UriKind.Relative)
                 };
 
                 var style = (Style)dictionary["QuickSwitchItemContainerStyle"];
@@ -41,10 +39,8 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void ProfileList_GlobalFocusAuthorityPreservesKeyboardFocusAndSelection()
         {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
 
             int listStart = xaml.IndexOf("<ListBox x:Name=\"ProfileList\"", StringComparison.Ordinal);
             int listTemplate = xaml.IndexOf("<ListBox.Template>", listStart, StringComparison.Ordinal);
@@ -67,26 +63,18 @@ namespace DisplayProfileManager.Tests.UI
             {
                 var dictionary = new ResourceDictionary
                 {
-                    Source = new Uri(
-                        "/DisplayProfileManager;component/UI/Windows/QuickSwitchOverlayResources.xaml",
-                        UriKind.Relative)
+                    Source = new Uri("/DisplayProfileManager;component/UI/Windows/QuickSwitchOverlayResources.xaml", UriKind.Relative)
                 };
 
                 var style = (Style)dictionary["QuickSwitchItemContainerStyle"];
-                var templateSetter = style.Setters
-                    .OfType<Setter>()
-                    .Single(setter => setter.Property == Control.TemplateProperty);
+                var templateSetter = style.Setters.OfType<Setter>().Single(setter => setter.Property == Control.TemplateProperty);
                 var template = (ControlTemplate)templateSetter.Value;
                 var triggers = template.Triggers;
 
-                var hover = triggers
-                    .OfType<Trigger>()
-                    .Single(trigger => trigger.Property == UIElement.IsMouseOverProperty && Equals(trigger.Value, true));
+                var hover = triggers.OfType<Trigger>().Single(trigger => trigger.Property == UIElement.IsMouseOverProperty && Equals(trigger.Value, true));
                 AssertDynamicResource(hover.Setters, Control.BackgroundProperty, "ControlHoverBackgroundBrush");
 
-                var selected = triggers
-                    .OfType<Trigger>()
-                    .Single(trigger => trigger.Property == ListBoxItem.IsSelectedProperty && Equals(trigger.Value, true));
+                var selected = triggers.OfType<Trigger>().Single(trigger => trigger.Property == ListBoxItem.IsSelectedProperty && Equals(trigger.Value, true));
                 AssertDynamicResource(selected.Setters, Control.BackgroundProperty, "SecondaryButtonBackgroundBrush");
                 AssertDynamicResource(selected.Setters, Control.BorderBrushProperty, "PrimaryTextBrush");
                 Assert.AreEqual(0, triggers.OfType<DataTrigger>().Count());
@@ -111,9 +99,7 @@ namespace DisplayProfileManager.Tests.UI
             {
                 var dictionary = new ResourceDictionary
                 {
-                    Source = new Uri(
-                        "/DisplayProfileManager;component/UI/Themes/Base.xaml",
-                        UriKind.Relative)
+                    Source = new Uri("/DisplayProfileManager;component/UI/Themes/Base.xaml", UriKind.Relative)
                 };
 
                 var style = (Style)dictionary["OverlayScrollViewerStyle"];
@@ -133,25 +119,18 @@ namespace DisplayProfileManager.Tests.UI
                 var scrollBar = (System.Windows.Controls.Primitives.ScrollBar)template.FindName("PART_VerticalScrollBar", viewer);
                 Assert.IsNotNull(scrollBar);
                 Assert.AreEqual(HorizontalAlignment.Right, scrollBar.HorizontalAlignment);
-                Assert.AreEqual(1, System.Windows.Controls.Panel.GetZIndex(scrollBar));
+                Assert.AreEqual(1, Panel.GetZIndex(scrollBar));
             });
         }
 
-        private static void AssertDynamicResource(
-            SetterBaseCollection setters,
-            DependencyProperty property,
-            object expectedResourceKey)
+        private static void AssertDynamicResource(SetterBaseCollection setters, DependencyProperty property, object expectedResourceKey)
         {
-            var setter = setters
-                .OfType<Setter>()
-                .Single(candidate => candidate.Property == property);
+            var setter = setters.OfType<Setter>().Single(candidate => candidate.Property == property);
 
             object value = setter.Value;
             object resourceKey = value is DynamicResourceExtension extension
                 ? extension.ResourceKey
-                : value?.GetType()
-                    .GetProperty("ResourceKey", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                    ?.GetValue(value);
+                : value?.GetType().GetProperty("ResourceKey", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(value);
 
             Assert.AreEqual(expectedResourceKey, resourceKey);
         }
@@ -195,8 +174,7 @@ namespace DisplayProfileManager.Tests.UI
             thread.Start();
             thread.Join();
 
-            if (error != null)
-                throw error;
+            if (error != null) throw error;
         }
     }
 }

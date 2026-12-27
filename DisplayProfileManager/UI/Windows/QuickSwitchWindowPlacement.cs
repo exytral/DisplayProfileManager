@@ -10,11 +10,7 @@ namespace DisplayProfileManager.UI.Windows
 {
     internal readonly record struct QuickSwitchMonitorRect(int Left, int Top, int Right, int Bottom);
 
-    internal readonly record struct QuickSwitchAutoHideEdge(
-        IntPtr Hwnd,
-        bool GeometryAvailable,
-        QuickSwitchMonitorRect Bounds,
-        bool UsedExtendedFrameBounds)
+    internal readonly record struct QuickSwitchAutoHideEdge(IntPtr Hwnd, bool GeometryAvailable, QuickSwitchMonitorRect Bounds, bool UsedExtendedFrameBounds)
     {
         internal bool Present => Hwnd != IntPtr.Zero;
     }
@@ -43,11 +39,7 @@ namespace DisplayProfileManager.UI.Windows
         WindowFocus
     }
 
-    internal readonly record struct QuickSwitchMonitorSelection(
-        IntPtr Monitor,
-        uint? ForegroundDpi,
-        QuickSwitchTargetSource Source,
-        bool FellBackToPrimary);
+    internal readonly record struct QuickSwitchMonitorSelection(IntPtr Monitor, uint? ForegroundDpi, QuickSwitchTargetSource Source, bool FellBackToPrimary);
 
     internal readonly record struct QuickSwitchWorkArea(int Left, int Top, int Right, int Bottom, uint Dpi)
     {
@@ -165,11 +157,7 @@ namespace DisplayProfileManager.UI.Windows
         private static extern UIntPtr SHAppBarMessage(uint message, ref AppBarData data);
 
         [DllImport("dwmapi.dll")]
-        private static extern int DwmGetWindowAttribute(
-            IntPtr hwnd,
-            int attribute,
-            out RectNative value,
-            uint size);
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RectNative value, uint size);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -177,14 +165,7 @@ namespace DisplayProfileManager.UI.Windows
 
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetWindowPos(
-            IntPtr hwnd,
-            IntPtr insertAfter,
-            int x,
-            int y,
-            int width,
-            int height,
-            uint flags);
+        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
         internal static QuickSwitchWorkArea CreateWorkArea(
             QuickSwitchMonitorRect monitor,
@@ -238,11 +219,7 @@ namespace DisplayProfileManager.UI.Windows
                 return effective;
             }
 
-            var shellEdge = new QuickSwitchAutoHideEdge(
-                shellTaskbar.Hwnd,
-                true,
-                shellTaskbar.Bounds,
-                shellTaskbar.UsedExtendedFrameBounds);
+            var shellEdge = new QuickSwitchAutoHideEdge(shellTaskbar.Hwnd, true, shellTaskbar.Bounds, shellTaskbar.UsedExtendedFrameBounds);
 
             return shellTaskbar.Edge.Value switch
             {
@@ -254,8 +231,7 @@ namespace DisplayProfileManager.UI.Windows
             };
         }
 
-        internal static QuickSwitchShellTaskbar SelectUniqueShellTaskbar(
-            IEnumerable<QuickSwitchShellTaskbar> candidates)
+        internal static QuickSwitchShellTaskbar SelectUniqueShellTaskbar(IEnumerable<QuickSwitchShellTaskbar> candidates)
         {
             if (candidates == null)
             {
@@ -266,8 +242,7 @@ namespace DisplayProfileManager.UI.Windows
             int count = 0;
             foreach (var candidate in candidates)
             {
-                if (!candidate.Present)
-                    continue;
+                if (!candidate.Present) continue;
 
                 selected = candidate;
                 count++;
@@ -326,18 +301,13 @@ namespace DisplayProfileManager.UI.Windows
                 edge = leftEdge ? AppBarEdge.Left : AppBarEdge.Right;
             }
 
-            return new QuickSwitchShellTaskbar(
-                hwnd,
-                className,
-                true,
-                intersection,
-                usedExtendedFrameBounds,
-                edge);
+            return new QuickSwitchShellTaskbar(hwnd, className, true, intersection, usedExtendedFrameBounds, edge);
         }
 
         private static int ResolveLeft(QuickSwitchMonitorRect monitor, int raw, QuickSwitchAutoHideEdge edge)
         {
-            if (!edge.GeometryAvailable || !HasVerticalIntersection(monitor, edge.Bounds) ||
+            if (!edge.GeometryAvailable ||
+                !HasVerticalIntersection(monitor, edge.Bounds) ||
                 !(edge.Bounds.Left <= monitor.Left && monitor.Left < edge.Bounds.Right))
             {
                 return raw;
@@ -349,7 +319,8 @@ namespace DisplayProfileManager.UI.Windows
 
         private static int ResolveTop(QuickSwitchMonitorRect monitor, int raw, QuickSwitchAutoHideEdge edge)
         {
-            if (!edge.GeometryAvailable || !HasHorizontalIntersection(monitor, edge.Bounds) ||
+            if (!edge.GeometryAvailable ||
+                !HasHorizontalIntersection(monitor, edge.Bounds) ||
                 !(edge.Bounds.Top <= monitor.Top && monitor.Top < edge.Bounds.Bottom))
             {
                 return raw;
@@ -361,7 +332,8 @@ namespace DisplayProfileManager.UI.Windows
 
         private static int ResolveRight(QuickSwitchMonitorRect monitor, int raw, QuickSwitchAutoHideEdge edge)
         {
-            if (!edge.GeometryAvailable || !HasVerticalIntersection(monitor, edge.Bounds) ||
+            if (!edge.GeometryAvailable ||
+                !HasVerticalIntersection(monitor, edge.Bounds) ||
                 !(edge.Bounds.Left < monitor.Right && monitor.Right <= edge.Bounds.Right))
             {
                 return raw;
@@ -373,7 +345,8 @@ namespace DisplayProfileManager.UI.Windows
 
         private static int ResolveBottom(QuickSwitchMonitorRect monitor, int raw, QuickSwitchAutoHideEdge edge)
         {
-            if (!edge.GeometryAvailable || !HasHorizontalIntersection(monitor, edge.Bounds) ||
+            if (!edge.GeometryAvailable ||
+                !HasHorizontalIntersection(monitor, edge.Bounds) ||
                 !(edge.Bounds.Top < monitor.Bottom && monitor.Bottom <= edge.Bounds.Bottom))
             {
                 return raw;
@@ -387,9 +360,7 @@ namespace DisplayProfileManager.UI.Windows
 
         private static bool HasHorizontalIntersection(QuickSwitchMonitorRect a, QuickSwitchMonitorRect b) => Math.Min(a.Right, b.Right) > Math.Max(a.Left, b.Left);
 
-        internal static QuickSwitchAutoHideEdges ProbeAutoHideEdges(
-            QuickSwitchMonitorRect monitor,
-            AutoHideBarProbe probe)
+        internal static QuickSwitchAutoHideEdges ProbeAutoHideEdges(QuickSwitchMonitorRect monitor, AutoHideBarProbe probe)
         {
             if (probe == null)
             {
@@ -422,13 +393,11 @@ namespace DisplayProfileManager.UI.Windows
             Func<QuickSwitchMonitorSelection> mouseProvider,
             Func<QuickSwitchMonitorSelection> focusProvider)
         {
-            QuickSwitchMonitorSelection primary() =>
-                primaryProvider?.Invoke() ?? default;
+            QuickSwitchMonitorSelection Primary() => primaryProvider?.Invoke() ?? default;
 
-            if (!useActiveMonitor ||
-                !Enum.IsDefined(typeof(QuickSwitchActiveMonitorSource), activeSource))
+            if (!useActiveMonitor || !Enum.IsDefined(typeof(QuickSwitchActiveMonitorSource), activeSource))
             {
-                return primary();
+                return Primary();
             }
 
             QuickSwitchMonitorSelection selected = activeSource switch
@@ -443,7 +412,7 @@ namespace DisplayProfileManager.UI.Windows
                 return selected;
             }
 
-            var fallback = primary();
+            var fallback = Primary();
             QuickSwitchTargetSource requestedSource = activeSource == QuickSwitchActiveMonitorSource.WindowFocus
                 ? QuickSwitchTargetSource.WindowFocus
                 : QuickSwitchTargetSource.MousePosition;
@@ -455,9 +424,7 @@ namespace DisplayProfileManager.UI.Windows
             };
         }
 
-        internal static QuickSwitchWorkArea? CaptureTarget(
-            bool useActiveMonitor,
-            QuickSwitchActiveMonitorSource activeSource)
+        internal static QuickSwitchWorkArea? CaptureTarget(bool useActiveMonitor, QuickSwitchActiveMonitorSource activeSource)
         {
             try
             {
@@ -468,11 +435,7 @@ namespace DisplayProfileManager.UI.Windows
                     GetMouseSelection,
                     GetFocusSelection);
 
-                return Capture(
-                    selection.Monitor,
-                    selection.ForegroundDpi,
-                    selection.Source,
-                    selection.FellBackToPrimary);
+                return Capture(selection.Monitor, selection.ForegroundDpi, selection.Source, selection.FellBackToPrimary);
             }
             catch
             {
@@ -485,11 +448,7 @@ namespace DisplayProfileManager.UI.Windows
         private static QuickSwitchMonitorSelection GetPrimarySelection()
         {
             var origin = new PointNative { X = 0, Y = 0 };
-            return new QuickSwitchMonitorSelection(
-                MonitorFromPoint(origin, MonitorDefaultToPrimary),
-                null,
-                QuickSwitchTargetSource.Primary,
-                false);
+            return new QuickSwitchMonitorSelection(MonitorFromPoint(origin, MonitorDefaultToPrimary), null, QuickSwitchTargetSource.Primary, false);
         }
 
         private static QuickSwitchMonitorSelection GetMouseSelection()
@@ -499,11 +458,7 @@ namespace DisplayProfileManager.UI.Windows
                 return default;
             }
 
-            return new QuickSwitchMonitorSelection(
-                MonitorFromPoint(point, MonitorDefaultToNearest),
-                null,
-                QuickSwitchTargetSource.MousePosition,
-                false);
+            return new QuickSwitchMonitorSelection(MonitorFromPoint(point, MonitorDefaultToNearest), null, QuickSwitchTargetSource.MousePosition, false);
         }
 
         private static QuickSwitchMonitorSelection GetFocusSelection()
@@ -530,11 +485,7 @@ namespace DisplayProfileManager.UI.Windows
                 IntPtr hwnd = new WindowInteropHelper(window).Handle;
                 if (hwnd == IntPtr.Zero) { return null; }
 
-                return Capture(
-                    MonitorFromWindow(hwnd, MonitorDefaultToNearest),
-                    null,
-                    QuickSwitchTargetSource.Primary,
-                    false);
+                return Capture(MonitorFromWindow(hwnd, MonitorDefaultToNearest), null, QuickSwitchTargetSource.Primary, false);
             }
             catch
             {
@@ -566,10 +517,7 @@ namespace DisplayProfileManager.UI.Windows
                 return false;
             }
 
-            return TrySetWindowPos(
-                window,
-                CalculatePreShowStagingBounds(workArea),
-                GetPreShowParkingFlags());
+            return TrySetWindowPos(window, CalculatePreShowStagingBounds(workArea), GetPreShowParkingFlags());
         }
 
         internal static bool TryPlace(Window window, QuickSwitchWindowBounds bounds)
@@ -598,11 +546,7 @@ namespace DisplayProfileManager.UI.Windows
                     return false;
                 }
 
-                bounds = new QuickSwitchWindowBounds(
-                    rect.Left,
-                    rect.Top,
-                    rect.Right - rect.Left,
-                    rect.Bottom - rect.Top);
+                bounds = new QuickSwitchWindowBounds(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
                 return bounds.Width > 0 && bounds.Height > 0;
             }
             catch
@@ -621,14 +565,7 @@ namespace DisplayProfileManager.UI.Windows
                     return false;
                 }
 
-                return SetWindowPos(
-                    hwnd,
-                    IntPtr.Zero,
-                    bounds.X,
-                    bounds.Y,
-                    bounds.Width,
-                    bounds.Height,
-                    flags);
+                return SetWindowPos(hwnd, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height, flags);
             }
             catch
             {
@@ -636,11 +573,7 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
-        private static QuickSwitchWorkArea? Capture(
-            IntPtr monitor,
-            uint? foregroundDpi,
-            QuickSwitchTargetSource targetSource,
-            bool targetFallbackToPrimary)
+        private static QuickSwitchWorkArea? Capture(IntPtr monitor, uint? foregroundDpi, QuickSwitchTargetSource targetSource, bool targetFallbackToPrimary)
         {
             if (monitor == IntPtr.Zero) { return null; }
 
@@ -650,34 +583,16 @@ namespace DisplayProfileManager.UI.Windows
                 return null;
             }
 
-            var monitorRect = new QuickSwitchMonitorRect(
-                info.Monitor.Left,
-                info.Monitor.Top,
-                info.Monitor.Right,
-                info.Monitor.Bottom);
-            var workRect = new QuickSwitchMonitorRect(
-                info.Work.Left,
-                info.Work.Top,
-                info.Work.Right,
-                info.Work.Bottom);
+            var monitorRect = new QuickSwitchMonitorRect(info.Monitor.Left, info.Monitor.Top, info.Monitor.Right, info.Monitor.Bottom);
+            var workRect = new QuickSwitchMonitorRect(info.Work.Left, info.Work.Top, info.Work.Right, info.Work.Bottom);
             uint dpi = GetEffectiveDpi(monitor);
             var autoHideEdges = ProbeAutoHideEdges(monitorRect, ProbeAutoHideBar);
             var shellTaskbar = ProbeSelectedMonitorShellTaskbar(monitor, monitorRect);
 
-            return CreateWorkArea(
-                monitorRect,
-                workRect,
-                dpi,
-                foregroundDpi,
-                autoHideEdges,
-                shellTaskbar,
-                targetSource,
-                targetFallbackToPrimary);
+            return CreateWorkArea(monitorRect, workRect, dpi, foregroundDpi, autoHideEdges, shellTaskbar, targetSource, targetFallbackToPrimary);
         }
 
-        private static QuickSwitchShellTaskbar ProbeSelectedMonitorShellTaskbar(
-            IntPtr selectedMonitor,
-            QuickSwitchMonitorRect monitorRect)
+        private static QuickSwitchShellTaskbar ProbeSelectedMonitorShellTaskbar(IntPtr selectedMonitor, QuickSwitchMonitorRect monitorRect)
         {
             var qualified = new List<QuickSwitchShellTaskbar>();
 
@@ -691,12 +606,7 @@ namespace DisplayProfileManager.UI.Windows
                     return;
                 }
 
-                var candidate = QualifyShellTaskbar(
-                    hwnd,
-                    className,
-                    monitorRect,
-                    bounds,
-                    usedExtendedFrameBounds);
+                var candidate = QualifyShellTaskbar(hwnd, className, monitorRect, bounds, usedExtendedFrameBounds);
                 if (candidate.Present)
                     qualified.Add(candidate);
             }
@@ -707,8 +617,7 @@ namespace DisplayProfileManager.UI.Windows
             while (true)
             {
                 IntPtr hwnd = FindWindowEx(IntPtr.Zero, previous, "Shell_SecondaryTrayWnd", null);
-                if (hwnd == IntPtr.Zero)
-                    break;
+                if (hwnd == IntPtr.Zero) break;
 
                 AddCandidate(hwnd, "Shell_SecondaryTrayWnd");
                 previous = hwnd;
@@ -790,29 +699,18 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
-        private static bool TryGetVisibleBounds(
-            IntPtr hwnd,
-            out QuickSwitchMonitorRect bounds,
-            out bool usedExtendedFrameBounds)
+        private static bool TryGetVisibleBounds(IntPtr hwnd, out QuickSwitchMonitorRect bounds, out bool usedExtendedFrameBounds)
         {
             bounds = default;
             usedExtendedFrameBounds = false;
 
             try
             {
-                if (DwmGetWindowAttribute(
-                    hwnd,
-                    DwmwaExtendedFrameBounds,
-                    out var extended,
-                    (uint)Marshal.SizeOf<RectNative>()) == 0 &&
+                if (DwmGetWindowAttribute(hwnd, DwmwaExtendedFrameBounds, out var extended, (uint)Marshal.SizeOf<RectNative>()) == 0 &&
                     extended.Right > extended.Left &&
                     extended.Bottom > extended.Top)
                 {
-                    bounds = new QuickSwitchMonitorRect(
-                        extended.Left,
-                        extended.Top,
-                        extended.Right,
-                        extended.Bottom);
+                    bounds = new QuickSwitchMonitorRect(extended.Left, extended.Top, extended.Right, extended.Bottom);
                     usedExtendedFrameBounds = true;
                     return true;
                 }
@@ -826,9 +724,7 @@ namespace DisplayProfileManager.UI.Windows
 
             try
             {
-                if (!GetWindowRect(hwnd, out var rect) ||
-                    rect.Right <= rect.Left ||
-                    rect.Bottom <= rect.Top)
+                if (!GetWindowRect(hwnd, out var rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
                 {
                     return false;
                 }

@@ -19,21 +19,24 @@ env:
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      release-id: ${{ steps.publish.outputs.id }}
     concurrency:
-      group: release-publish-${{ github.repository }}-${{ github.ref_name }}
+      group: release-${{ github.repository }}
       cancel-in-progress: false
+      queue: max
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@v3
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
@@ -74,8 +77,7 @@ jobs:
           }
 
           $lookup = "repos/${{ github.repository }}/releases/tags/$tag"
-          # The actual HTTP status is the first stdout line of gh --include.
-          # Do not scan stderr, body or diagnostics for a spoofed 404.
+          # The HTTP status comes only from the first stdout line of gh --include, so a spoofed 404 in stderr, the body, or diagnostics cannot count
           $httpOutput = @(gh api --include $lookup 2>$null)
           $ghExit = $LASTEXITCODE
           $statusLine = if ($httpOutput.Count -gt 0) { [string]$httpOutput[0] } else { '' }
@@ -97,6 +99,7 @@ jobs:
         run: |
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue DisplayProfileManager/bin, DisplayProfileManager/obj
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue DisplayProfileManager.ShellExt/bin, DisplayProfileManager.ShellExt/obj
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue DisplayProfileManager.AmdVrr/obj, DisplayProfileManager.AmdVrr/.sdk
 
       - name: Build x64
         run: >
@@ -162,6 +165,18 @@ jobs:
           & "./DisplayProfileManager.ShellExt.Tests/bin/x64/Release/JsonReaderTests.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Build the FreeSync module x64
+        run: >
+          msbuild DisplayProfileManager.AmdVrr/AmdVrr.vcxproj
+          /p:Configuration=Release
+          /p:Platform=x64
+
+      - name: Build the FreeSync module x86
+        run: >
+          msbuild DisplayProfileManager.AmdVrr/AmdVrr.vcxproj
+          /p:Configuration=Release
+          /p:Platform=Win32
+
       - name: Validate release architecture payloads
         shell: pwsh
         run: |
@@ -188,9 +203,11 @@ jobs:
             @{ Path='DisplayProfileManager/bin/x64/Release/DisplayProfileManager.exe'; Machine=0x8664 },
             @{ Path='DisplayProfileManager/bin/x64/Release/DisplayProfileManager.dll'; Machine=0x8664 },
             @{ Path='DisplayProfileManager/bin/x64/Release/ShellExt.dll'; Machine=0x8664 },
+            @{ Path='DisplayProfileManager/bin/x64/Release/AmdVrr.dll'; Machine=0x8664 },
             @{ Path='DisplayProfileManager/bin/x86/Release/DisplayProfileManager.exe'; Machine=0x014c },
             @{ Path='DisplayProfileManager/bin/x86/Release/DisplayProfileManager.dll'; Machine=0x014c },
             @{ Path='DisplayProfileManager/bin/x86/Release/ShellExt.dll'; Machine=0x014c },
+            @{ Path='DisplayProfileManager/bin/x86/Release/AmdVrr.dll'; Machine=0x014c },
             @{ Path='DisplayProfileManager/bin/ARM64/Release/DisplayProfileManager.exe'; Machine=0xAA64 },
             @{ Path='DisplayProfileManager/bin/ARM64/Release/DisplayProfileManager.dll'; Machine=0xAA64 },
             @{ Path='DisplayProfileManager/bin/ARM64/Release/ShellExt.dll'; Machine=0xAA64 }
@@ -241,9 +258,9 @@ jobs:
           }
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.13.15"
+          python-version: "3.15.3"
 
       - name: Install PyInstaller and dependencies
         run: pip install -r DPMBuilder/requirements-build.txt
@@ -251,9 +268,9 @@ jobs:
       - name: Verify Builder dependencies
         shell: pwsh
         run: |
-          python -c "import sys; from importlib.metadata import version; import PyInstaller, pythoncom, win32com.client; assert sys.version_info[:3] == (3, 13, 15); assert PyInstaller.__version__ == '6.22.3'; assert version('pywin32') == '312'; assert version('pyinstaller-hooks-contrib') == '2026.9'; print('Builder dependency imports PASS')"
+          python -c "import sys; assert sys.version_info[:2] == (3, 15), sys.version"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip check
+          python DPMBuilder/verify-build-dependencies.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Shortcut Builder unit tests
@@ -275,14 +292,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build DPMShortcutBuilder executable
+        id: build-shortcut
         shell: pwsh
         run: ./DPMBuilder/build-release.ps1 -Builder DPMShortcutBuilder
 
       - name: Validate DPMShortcutBuilder bundle dependencies
         shell: pwsh
+        env:
+          ANALYSIS: ${{ steps.build-shortcut.outputs.analysis }}
         run: |
-          $analysis = Get-Content (Join-Path (Join-Path $env:TEMP "dpm-2.3-builder-release") "work/DPMShortcutBuilder/Analysis-00.toc") -Raw
-          $package = Get-Content (Join-Path (Join-Path $env:TEMP "dpm-2.3-builder-release") "work/DPMShortcutBuilder/PKG-00.toc") -Raw
+          $analysis = Get-Content (Join-Path $env:ANALYSIS "Analysis-00.toc") -Raw
+          $package = Get-Content (Join-Path $env:ANALYSIS "PKG-00.toc") -Raw
 
           foreach ($required in @('win32com', 'pythoncom')) {
             if ($analysis -notmatch $required) {
@@ -291,7 +311,7 @@ jobs:
           }
 
           foreach ($required in @(
-            'pythoncom313.dll', 'pywintypes313.dll', 'tcl86t.dll', 'tk86t.dll',
+            'pythoncom315.dll', 'pywintypes315.dll', 'tcl90.dll', 'tcl9tk90.dll', 'libtommath.dll',
             'libcrypto-3.dll', 'libffi-8.dll', 'zlib1.dll', '_bz2.pyd', '_lzma.pyd', '_decimal.pyd',
             'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll'
           )) {
@@ -307,17 +327,20 @@ jobs:
           }
 
       - name: Build DPMThemeBuilder executable
+        id: build-theme
         shell: pwsh
         run: ./DPMBuilder/build-release.ps1 -Builder DPMThemeBuilder
 
       - name: Validate DPMThemeBuilder bundle dependencies
         shell: pwsh
+        env:
+          ANALYSIS: ${{ steps.build-theme.outputs.analysis }}
         run: |
-          $analysis = Get-Content (Join-Path (Join-Path $env:TEMP "dpm-2.3-builder-release") "work/DPMThemeBuilder/Analysis-00.toc") -Raw
-          $package = Get-Content (Join-Path (Join-Path $env:TEMP "dpm-2.3-builder-release") "work/DPMThemeBuilder/PKG-00.toc") -Raw
+          $analysis = Get-Content (Join-Path $env:ANALYSIS "Analysis-00.toc") -Raw
+          $package = Get-Content (Join-Path $env:ANALYSIS "PKG-00.toc") -Raw
 
           foreach ($required in @(
-            'tcl86t.dll', 'tk86t.dll', 'libcrypto-3.dll', 'libssl-3.dll',
+            'tcl90.dll', 'tcl9tk90.dll', 'libtommath.dll', 'libcrypto-3.dll', 'libssl-3.dll',
             'libffi-8.dll', 'zlib1.dll', '_bz2.pyd', '_lzma.pyd', '_decimal.pyd', 'VCRUNTIME140.dll'
           )) {
             if ($package -notmatch [regex]::Escape($required)) {
@@ -498,7 +521,8 @@ jobs:
           echo "release_title=$finalTitle" >> $env:GITHUB_OUTPUT
 
       - name: Create release
-        uses: softprops/action-gh-release@v2
+        id: publish
+        uses: softprops/action-gh-release@v3
         with:
           name: ${{ steps.parse_release.outputs.release_title }}
           body_path: RELEASE-BODY.md
@@ -510,79 +534,30 @@ jobs:
             dist/*.zip
             dist/builders/*.zip
 
-      - name: Downgrade previous release
+      - name: Shorten previous release notes
         if: ${{ inputs.prerelease != true }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+        run: ./.github/scripts/finish-release.ps1 -Repository $env:GITHUB_REPOSITORY -Version $env:GITHUB_REF_NAME -ShortenOnly
+
+  # The environment's wait timer holds this job for 72 hours without a runner. Deleting the release page is enough to stop the promotion.
+  promote-later:
+    name: Promote after 72 hours
+    needs: build
+    if: ${{ inputs.prerelease == true }}
+    runs-on: ubuntu-latest
+    environment:
+      name: promote-after-72-hours
+      deployment: false
+    permissions:
+      actions: write
+
+    steps:
+      - name: Start the promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.build.outputs.release-id }}
         run: |
-          $currentTag = "${{ github.ref_name }}"
-          $currentVersion = $currentTag.TrimStart('v')
-          $tags = gh api repos/${{ github.repository }}/tags --paginate --jq '.[].name' |
-            Where-Object { $_ -match '^v?\d+\.\d+\.\d+$' } |
-            ForEach-Object {
-              [PSCustomObject]@{
-                Tag = $_
-                Version = $_.TrimStart('v')
-              }
-            } |
-            Sort-Object { [version]$_.Version } -Descending
-
-          $previous = $tags |
-            Where-Object { [version]$_.Version -lt [version]$currentVersion } |
-            Select-Object -First 1
-
-          if (-not $previous) {
-            Write-Host "No previous semver tag found."
-            exit 0
-          }
-
-          $previousVersion = $previous.Version
-          $previousTag = $previous.Tag
-          $releaseJson = gh api "repos/${{ github.repository }}/releases/tags/$previousTag" 2>$null
-          if (-not $releaseJson) {
-            Write-Host "No published release found for $previousTag."
-            exit 0
-          }
-
-          $release = $releaseJson | ConvertFrom-Json
-          $body = [string]$release.body
-
-          $versionHeadingPattern = '(?m)^##\s+' + [regex]::Escape($previousVersion) + '\b.*$'
-          $versionHeadingMatch = [regex]::Match($body, $versionHeadingPattern)
-          if (-not $versionHeadingMatch.Success) {
-            throw "Could not locate the $previousVersion version-specific heading in its published release body."
-          }
-
-          $firstHeadingMatch = [regex]::Match($body, '(?m)^##\s+.*$')
-          if ($firstHeadingMatch.Success -and $firstHeadingMatch.Index -eq $versionHeadingMatch.Index) {
-            Write-Host "Release $previousVersion is already historical-only; leaving it unchanged."
-            exit 0
-          }
-
-          $newBody = $body.Substring($versionHeadingMatch.Index).Trim()
-
-          $titleMatch = [regex]::Match($versionHeadingMatch.Value, '^##\s+' + [regex]::Escape($previousVersion) + '\s*(?:[—\-:]\s*)?(.*)$')
-          if (-not $titleMatch.Success) {
-            throw "Could not extract the previous release's version-specific title."
-          }
-          $versionTitle = $titleMatch.Groups[1].Value.Trim()
-
-          $releaseTitle = if ($versionTitle) { "$previousVersion`: $versionTitle" } else { "$previousVersion" }
-          $bodyPath = "PREVIOUS-RELEASE-BODY.md"
-          [System.IO.File]::WriteAllText($bodyPath, $newBody.TrimEnd(), [System.Text.UTF8Encoding]::new($false))
-
-          $payload = @{
-            name = $releaseTitle
-            body = Get-Content -Raw $bodyPath
-          } | ConvertTo-Json -Compress
-
-          $payloadPath = "PREVIOUS-RELEASE-PATCH.json"
-          $payload | Out-File -FilePath $payloadPath -Encoding utf8
-
-          gh api --method PATCH "repos/${{ github.repository }}/releases/$($release.id)" `
-            --input $payloadPath
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to downgrade release $previousVersion."
-          }
+          test -n "$RELEASE_ID"
+          gh workflow run promote-release.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$GITHUB_REF_NAME" -f release-id="$RELEASE_ID"

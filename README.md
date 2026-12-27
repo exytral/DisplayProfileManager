@@ -4,7 +4,7 @@
 [![.NET](https://img.shields.io/badge/.NET-10-purple.svg)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![License: MIT + Commons Clause](https://img.shields.io/badge/License-MIT%20%2B%20Commons%20Clause-green.svg)](LICENSE)
 
-A lightweight Windows desktop application for managing display profiles — save the desktop layout, monitor settings, current wallpaper, audio devices, and helper scripts. Then, switch between presets on demand!
+A lightweight Windows desktop application for managing display profiles — save the desktop layout, monitor settings, current wallpaper, audio devices, mouse settings, and helper scripts. Then, switch between presets on demand!
 
 ![Main Window](./docs/img/main-window.webp)
 
@@ -15,7 +15,7 @@ A lightweight Windows desktop application for managing display profiles — save
 ### 🖥️ Display Profiles
 
 - 🗂️ **Custom display profiles** — save, edit, and switch desktop presets
-- 📺 **Full per-monitor control** — configure enable/disable state, primary display, resolution, refresh rate, rotation, DPI, HDR/WCG, and color profile
+- 📺 **Full per-monitor control** — configure enable/disable state, primary display, resolution, maximum and variable refresh rate, rotation, DPI, HDR/WCG, and color profile
 - 🪞 **Flexible monitor layouts** — extend or clone displays in any combination
 - 🛡️ **Apply failure recovery** — stop on display-configuration failure and safely roll back to the previous profile or a desktop snapshot
 - 🗺️ **Saved layout preview** — view a read-only projection of each profile's stored display coordinates
@@ -31,6 +31,10 @@ A lightweight Windows desktop application for managing display profiles — save
 ### 🔊 Audio
 
 - 🔊 **Audio device switching** — switch default playback and recording devices
+
+### 🖱️ Mouse
+
+Save pointer speed, scrolling, double-click speed, pointer precision, primary button, and mouse trails with a profile.
 
 ### 🎨 Themes
 
@@ -75,6 +79,7 @@ A lightweight Windows desktop application for managing display profiles — save
 - **HDR:** Windows 10 version 1709 or later provides the legacy Advanced Color API path
 - **ACM/WCG:** Windows 11 22H2 or later provides Auto Color Management on eligible SDR displays
 - **Dedicated HDR/WCG APIs:** Windows 11 24H2 or later
+- **Variable refresh rate:** a FreeSync display with an AMD GPU and the x64 or x86 edition, or a G-SYNC or G-SYNC Compatible display with an NVIDIA GPU
 
 > The HDR and color-management versions above show when those Windows features became available; they do not mean Display Profile Manager supports every Windows release back to those versions. The application still requires a Windows version supported by .NET 10.
 
@@ -82,7 +87,7 @@ A lightweight Windows desktop application for managing display profiles — save
 
 ## 📖 Documentation
 
-- **[Creating and Managing Profiles](./docs/wiki/profiles.md)** — profiles, displays, wallpaper, audio, scripts, and hotkeys
+- **[Creating and Managing Profiles](./docs/wiki/profiles.md)** — profiles, displays, wallpaper, audio, mouse settings, scripts, and hotkeys
 - **[Synthetic Desk and TV profile examples](./docs/demo/README.md)** - [Desk Setup](./docs/demo/profiles/00000000-0000-4000-8000-000000000001.dpm) and [TV Setup](./docs/demo/profiles/00000000-0000-4000-8000-000000000002.dpm) sample files; see Open Folder/Profiles copying precautions (no general profile import button)
 - **[Scripts](./docs/wiki/scripts.md)** — supported types, execution, arguments, configuration, and examples
 - **[Settings](./docs/wiki/settings.md)** — application settings, startup, integrations, notifications, and hotkeys
@@ -101,6 +106,9 @@ Display Profile Manager uses MIT + Commons Clause — see [LICENSE](LICENSE) for
 - **[Newtonsoft.Json](https://www.newtonsoft.com/json)** (MIT) — JSON serialization
 - **[NLog](https://nlog-project.org/)** (BSD-3-Clause) — logging
 - **[System.Management](https://www.nuget.org/packages/System.Management/)** (MIT) — Windows system-management APIs
+- **[AMD ADLX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX)** (MIT) — FreeSync support in the compiled x64 and x86 module
+- **[NVIDIA NVAPI](https://github.com/NVIDIA/nvapi)** (MIT) — NVIDIA driver API structure layouts and function IDs
+- **[GsyncStatusTrayToggle](https://github.com/Fr0stX76/GsyncStatusTrayToggle)** by Frost (MIT) — G-SYNC setting IDs and the save and modeset sequence, adapted in `Vrr/Nvidia/`
 
 ### 🤝 Contributors
 
@@ -108,8 +116,9 @@ Display Profile Manager uses MIT + Commons Clause — see [LICENSE](LICENSE) for
 
 - **[@vivittel](https://github.com/vivittel)** ([PR #1](https://github.com/vivittel/DisplayProfileManager/pull/1)) — Windows 11 24H2 HDR/WCG detection and dedicated Advanced Color API foundation
 - **[@jason-murray](https://github.com/jason-murray)** ([PR #17](https://github.com/exytral/DisplayProfileManager/pull/17)) — Improved display topology compatibility through virtual-mode capability-aware submission
+- **[@datbird](https://github.com/datbird)** ([PR #20](https://github.com/exytral/DisplayProfileManager/pull/20), [PR #21](https://github.com/exytral/DisplayProfileManager/pull/21)) — Initial per-profile mouse settings, NVIDIA G-SYNC support, and audio device matching improvements
 
-**Upstream**
+**Original Project**
 
 - **[@zac15987](https://github.com/zac15987)** ([Original Project](https://github.com/zac15987/DisplayProfileManager/releases)) — Display profiles, themes, system tray, auto-start, global hotkeys
 - **[@jarandal](https://github.com/jarandal)** ([PR #8](https://github.com/zac15987/DisplayProfileManager/pull/8)) — Initial HDR support, screen rotation
@@ -123,6 +132,7 @@ Display Profile Manager uses MIT + Commons Clause — see [LICENSE](LICENSE) for
 - **[@xtrilla](https://github.com/xtrilla)** ([#4](https://github.com/zac15987/DisplayProfileManager/issues/4)) — Requested monitor enable/disable configuration
 - **[@ffgtthr](https://github.com/ffgtthr)** ([#2](https://github.com/zac15987/DisplayProfileManager/issues/2)) — Requested custom profile icons
 - **[@Stormers16](https://github.com/Stormers16)** ([PR #14](https://github.com/exytral/DisplayProfileManager/pull/14)) — Investigated and reported display-topology submission failures on paths without virtual-mode support
+- **[@Tison6](https://github.com/Tison6)** ([commit](https://github.com/Tison6/DisplayProfileManager/commit/1d15b3df75b56638c782b7c92b82832bad30e855)) — Investigated and fixed missing displays on Windows 10
 
 ---
 

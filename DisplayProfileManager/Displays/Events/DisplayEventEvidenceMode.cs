@@ -26,18 +26,14 @@ namespace DisplayProfileManager.Displays.Events
         internal DisplayEventEvidenceMode EvidenceMode { get; }
         internal bool TraceEnabled { get; }
 
-        internal static DisplayEventEngineeringOptions Resolve(
-            Func<string, string> readVariable,
-            Action<string> warningSink = null)
+        internal static DisplayEventEngineeringOptions Resolve(Func<string, string> readVariable, Action<string> warningSink = null)
         {
             if (readVariable == null) throw new ArgumentNullException(nameof(readVariable));
 
             string evidenceValue = readVariable(EvidenceEnvironmentVariableName)?.Trim();
             string traceValue = readVariable(TraceEnvironmentVariableName)?.Trim();
 
-            return new DisplayEventEngineeringOptions(
-                ResolveEvidenceMode(evidenceValue, warningSink),
-                ResolveTrace(traceValue, warningSink));
+            return new DisplayEventEngineeringOptions(ResolveEvidenceMode(evidenceValue, warningSink), ResolveTrace(traceValue, warningSink));
         }
 
         private static DisplayEventEvidenceMode ResolveEvidenceMode(string value, Action<string> warningSink)
@@ -57,8 +53,7 @@ namespace DisplayProfileManager.Displays.Events
                 return DisplayEventEvidenceMode.AppLifetime;
             }
 
-            warningSink?.Invoke(
-                $"event=DisplayEventControlInvalid variable={EvidenceEnvironmentVariableName} value='{value}' -> disabled");
+            warningSink?.Invoke($"event=DisplayEventControlInvalid variable={EvidenceEnvironmentVariableName} value='{value}' -> disabled");
             return DisplayEventEvidenceMode.Disabled;
         }
 
@@ -74,8 +69,7 @@ namespace DisplayProfileManager.Displays.Events
                 return true;
             }
 
-            warningSink?.Invoke(
-                $"event=DisplayEventControlInvalid variable={TraceEnvironmentVariableName} value='{value}' -> disabled");
+            warningSink?.Invoke($"event=DisplayEventControlInvalid variable={TraceEnvironmentVariableName} value='{value}' -> disabled");
             return false;
         }
     }

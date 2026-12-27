@@ -63,7 +63,7 @@ namespace DisplayProfileManager.Tests.Profiles
             return info;
         }
 
-        private static readonly string[] CurrentProfilePropertyNames =
+        private static readonly string[] _currentProfilePropertyNames =
         [
             "id",
             "name",
@@ -73,16 +73,18 @@ namespace DisplayProfileManager.Tests.Profiles
             "lastModifiedDate",
             "schemaVersion",
             "displaySettings",
+            "vrrSettings",
             "wallpaperSettings",
             "audioSettings",
+            "mouseSettings",
             "scriptSettings",
             "hotkeyConfig"
         ];
 
         private static void AssertCurrentProfileShape(JObject root)
         {
-            Assert.AreEqual(6, root["schemaVersion"]?.Value<int>());
-            CollectionAssert.AreEqual(CurrentProfilePropertyNames, root.Properties().Select(property => property.Name).ToArray());
+            Assert.AreEqual(ProfileSerializer.CurrentSchemaVersion, root["schemaVersion"]?.Value<int>());
+            CollectionAssert.AreEqual(_currentProfilePropertyNames, root.Properties().Select(property => property.Name).ToArray());
         }
 
         private static string CreateTempAppDataFolder()
@@ -94,7 +96,7 @@ namespace DisplayProfileManager.Tests.Profiles
 
         private static string ManagedProfilePath(string appDataFolder, string profileId) => Path.Combine(appDataFolder, "Profiles", $"{profileId}.dpm");
 
-        private static void AssertCanonicalSchema6Migration(string profilePath)
+        private static void AssertCanonicalMigration(string profilePath)
         {
             var root = JObject.Parse(File.ReadAllText(profilePath));
             AssertCurrentProfileShape(root);
@@ -108,17 +110,14 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void SerializeProfile_CurrentSchema_UsesCanonicalProfileAndDisplayShape()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithTargetId(33)
-                .WithEdid("MAN", "C003")
-                .Build();
+            var setting = new DisplaySettingBuilder().WithTargetId(33).WithEdid("MAN", "1001").Build();
             setting.AdapterLuid = new AdapterLuid { LowPart = 2 };
             setting.IsHdrSupported = true;
             setting.IsWcgSupported = true;
             setting.LastKnownHdrSupported = true;
             setting.LastKnownWcgSupported = false;
             setting.IsHdrEnabled = true;
-            var profile = ProfileDraftFactory.CreateNewProfile("Current");
+            var profile = ProfileDraftFactory.CreateNewProfile("Profile");
             profile.DisplaySettings.Add(setting);
 
             var root = JObject.Parse(JsonConvert.SerializeObject(profile));
@@ -445,9 +444,9 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void DeserializeProfile_CurrentSchemaShape_RemainsCurrent()
         {
-            var profile = Deserialize(@"{ ""schemaVersion"": 6, ""name"": ""Current"", ""displaySettings"": [ {} ] }");
+            var profile = Deserialize(@"{ ""schemaVersion"": 7, ""name"": ""Profile"", ""displaySettings"": [ {} ] }");
 
-            Assert.AreEqual(6, profile.SchemaVersion);
+            Assert.AreEqual(ProfileSerializer.CurrentSchemaVersion, profile.SchemaVersion);
             Assert.IsFalse(ProfileSerializer.NeedsProfileMigration(profile));
         }
 
@@ -516,17 +515,14 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void DeserializeProfile_MissingOptionalCurrentFields_DoesNotLowerSchema()
         {
-            var profile = Deserialize(@"{ ""schemaVersion"": 6, ""name"": ""Sparse current"", ""displaySettings"": [] }");
+            var profile = Deserialize(@"{ ""schemaVersion"": 7, ""name"": ""Sparse current"", ""displaySettings"": [] }");
 
-            Assert.AreEqual(6, profile.SchemaVersion);
+            Assert.AreEqual(ProfileSerializer.CurrentSchemaVersion, profile.SchemaVersion);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DeserializeProfile_FutureSchema_FailsClosed()
-        {
-            Assert.ThrowsExactly<InvalidDataException>(() => Deserialize(@"{ ""schemaVersion"": 7, ""name"": ""Future"", ""displaySettings"": [] }"));
-        }
+        public void DeserializeProfile_FutureSchema_FailsClosed() => Assert.ThrowsExactly<InvalidDataException>(() => Deserialize(@"{ ""schemaVersion"": 8, ""name"": ""Future"", ""displaySettings"": [] }"));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -537,10 +533,7 @@ namespace DisplayProfileManager.Tests.Profiles
             {
                 string profileId = Guid.NewGuid().ToString();
                 var inactive = Address(33, 1800, 900, enabled: false);
-                var manager = CreateIsolatedManager(
-                    appDataFolder,
-                    [],
-                    [inactive]);
+                var manager = CreateIsolatedManager(appDataFolder, [], [inactive]);
                 string profilePath = ManagedProfilePath(appDataFolder, profileId);
                 File.WriteAllText(profilePath, $@"{{
                     ""schemaVersion"": 5,
@@ -556,7 +549,7 @@ namespace DisplayProfileManager.Tests.Profiles
                 Assert.IsTrue(await manager.LoadProfilesAsync());
 
                 var profile = manager.GetProfile(profileId);
-                Assert.AreEqual(6, profile.SchemaVersion);
+                Assert.AreEqual(ProfileSerializer.CurrentSchemaVersion, profile.SchemaVersion);
                 Assert.AreEqual(1800, profile.DisplaySettings[0].NativeWidth);
                 Assert.AreEqual(900, profile.DisplaySettings[0].NativeHeight);
                 AssertCurrentProfileShape(JObject.Parse(File.ReadAllText(profilePath)));
@@ -590,7 +583,7 @@ namespace DisplayProfileManager.Tests.Profiles
                 Assert.IsTrue(await manager.LoadProfilesAsync());
 
                 var profile = manager.GetProfile(profileId);
-                Assert.AreEqual(6, profile.SchemaVersion);
+                Assert.AreEqual(ProfileSerializer.CurrentSchemaVersion, profile.SchemaVersion);
                 Assert.AreEqual(0, profile.DisplaySettings[0].NativeWidth);
                 Assert.AreEqual(0, profile.DisplaySettings[0].NativeHeight);
             }
@@ -612,10 +605,7 @@ namespace DisplayProfileManager.Tests.Profiles
                 active.DeviceName = @"\\.\DISPLAY1";
                 active.FriendlyName = "Current display";
                 var preferred = Address(33, 1800, 900, enabled: false);
-                var manager = CreateIsolatedManager(
-                    appDataFolder,
-                    [active],
-                    [preferred]);
+                var manager = CreateIsolatedManager(appDataFolder, [active], [preferred]);
                 File.WriteAllText(ManagedProfilePath(appDataFolder, profileId), $@"{{
                     ""schemaVersion"": 0,
                     ""id"": ""{profileId}"",
@@ -650,14 +640,11 @@ namespace DisplayProfileManager.Tests.Profiles
             {
                 string profileId = Guid.NewGuid().ToString();
                 var preferred = Address(33, 1800, 900, enabled: false);
-                var manager = CreateIsolatedManager(
-                    appDataFolder,
-                    [],
-                    [preferred]);
+                var manager = CreateIsolatedManager(appDataFolder, [], [preferred]);
                 File.WriteAllText(ManagedProfilePath(appDataFolder, profileId), $@"{{
-                    ""schemaVersion"": 6,
+                    ""schemaVersion"": 7,
                     ""id"": ""{profileId}"",
-                    ""name"": ""Current"",
+                    ""name"": ""Profile"",
                     ""displaySettings"": [ {{
                         ""targetId"": 33,
                         ""nativeWidth"": 2000,
@@ -674,6 +661,60 @@ namespace DisplayProfileManager.Tests.Profiles
             finally
             {
                 Directory.Delete(appDataFolder, recursive: true);
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task LoadProfilesAsync_SchemaSix_PreservesChoicesAndStableBytesOnReload(bool configured)
+        {
+            string folder = CreateTempAppDataFolder();
+            try
+            {
+                string id = Guid.NewGuid().ToString();
+                string path = ManagedProfilePath(folder, id);
+                var source = JObject.Parse("""{"schemaVersion":6,"name":"Profile","displaySettings":[{"targetId":11,"width":1920,"height":1080,"frequency":144}]}""");
+                source["id"] = id;
+                if (configured)
+                {
+                    source["mouseSettings"] = JObject.Parse("""{"enabled":true,"applyPointerSpeed":true,"pointerSpeed":12}""");
+                    source["vrrSettings"] = JObject.Parse("""{"enabled":true,"mode":"On"}""");
+                    source["displaySettings"][0]["vrrModelAllow"] = "Allow";
+                    source["displaySettings"][0]["isFreeSyncEnabled"] = false;
+                    source["displaySettings"][0]["edidSerialNumber"] = 123;
+                }
+                var manager = CreateIsolatedManager(folder, [], []);
+                File.WriteAllText(path, source.ToString());
+
+                Assert.IsTrue(await manager.LoadProfilesAsync());
+
+                var profile = manager.GetProfile(id);
+                Assert.AreEqual(7, profile.SchemaVersion);
+                Assert.AreEqual(configured, profile.MouseSettings.Enabled);
+                Assert.AreEqual(configured, profile.VrrSettings.Enabled);
+                Assert.AreEqual(configured ? false : null, profile.DisplaySettings[0].IsFreeSyncEnabled);
+                Assert.AreEqual(144, profile.DisplaySettings[0].Frequency);
+                string saved = File.ReadAllText(path);
+                var root = JObject.Parse(saved);
+                Assert.AreEqual(7, root["schemaVersion"].Value<int>());
+                if (configured)
+                {
+                    Assert.AreEqual(12, root["mouseSettings"]["pointerSpeed"].Value<int>());
+                    Assert.IsTrue(root["mouseSettings"]["applyPointerSpeed"].Value<bool>());
+                    Assert.AreEqual("On", root["vrrSettings"]["mode"].Value<string>());
+                    Assert.AreEqual("Allow", root["displaySettings"][0]["vrrModelAllow"].Value<string>());
+                    Assert.IsFalse(root["displaySettings"][0]["isFreeSyncEnabled"].Value<bool>());
+                    Assert.AreEqual(123u, root["displaySettings"][0]["edidSerialNumber"].Value<uint>());
+                }
+
+                Assert.IsTrue(await CreateIsolatedManager(folder, [], []).LoadProfilesAsync());
+                Assert.AreEqual(saved, File.ReadAllText(path));
+            }
+            finally
+            {
+                Directory.Delete(folder, recursive: true);
             }
         }
 
@@ -700,10 +741,10 @@ namespace DisplayProfileManager.Tests.Profiles
                 Assert.IsTrue(loaded);
                 var profile = manager.GetProfile(profileId);
                 Assert.IsNotNull(profile);
-                Assert.AreEqual(6, profile.SchemaVersion);
+                Assert.AreEqual(ProfileSerializer.CurrentSchemaVersion, profile.SchemaVersion);
                 Assert.IsTrue(profile.DisplaySettings[0].IsWcgEnabled);
                 Assert.IsFalse(profile.WallpaperSettings.Enabled);
-                AssertCanonicalSchema6Migration(profilePath);
+                AssertCanonicalMigration(profilePath);
             }
             finally
             {
@@ -721,7 +762,7 @@ namespace DisplayProfileManager.Tests.Profiles
                 var manager = CreateIsolatedManager(appDataFolder);
                 string profileId = Guid.NewGuid().ToString();
                 string profilePath = ManagedProfilePath(appDataFolder, profileId);
-                string source = $@"{{ ""schemaVersion"": 7, ""id"": ""{profileId}"", ""name"": ""Future"", ""displaySettings"": [] }}";
+                string source = $@"{{ ""schemaVersion"": 8, ""id"": ""{profileId}"", ""name"": ""Future"", ""displaySettings"": [] }}";
                 File.WriteAllText(profilePath, source);
 
                 bool loaded = await manager.LoadProfilesAsync();
@@ -743,7 +784,10 @@ namespace DisplayProfileManager.Tests.Profiles
             while (directory != null)
             {
                 string candidate = Path.Combine(directory.FullName, "docs", "demo", "profiles", id + ".dpm");
-                if (File.Exists(candidate)) return candidate;
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
                 directory = directory.Parent;
             }
             throw new FileNotFoundException("Repository demo fixture is missing", id);
@@ -777,8 +821,8 @@ namespace DisplayProfileManager.Tests.Profiles
                 Assert.AreEqual("TV Setup", tv.Name);
                 Assert.AreEqual("4K HDR layout for games and media.", tv.Description);
                 Assert.AreEqual(1, tv.DisplaySettings.Count);
-                Assert.AreEqual(6, desk.SchemaVersion);
-                Assert.AreEqual(6, tv.SchemaVersion);
+                Assert.AreEqual(ProfileSerializer.CurrentSchemaVersion, desk.SchemaVersion);
+                Assert.AreEqual(ProfileSerializer.CurrentSchemaVersion, tv.SchemaVersion);
                 Assert.IsFalse(desk.ScriptSettings.Enabled);
                 Assert.IsFalse(tv.ScriptSettings.Enabled);
                 Assert.IsFalse(desk.AudioSettings.Enabled);
@@ -812,37 +856,54 @@ namespace DisplayProfileManager.Tests.Profiles
 
         [TestMethod]
         [TestCategory("Unit")]
-        public async Task LoadProfilesAsync_DemoIdCollision_DoesNotReplaceExistingManagedProfile()
+        [DataRow("", true)]
+        [DataRow("f16b2268-0208-4cb8-b479-f0206791f014", false)]
+        public async Task LoadProfilesAsync_SchemaThree_MovesDefaultAndIdentity(string existingDefault, bool becomesDefault)
         {
-            string root = CreateTempAppDataFolder();
+            string folder = CreateTempAppDataFolder();
             try
             {
-                const string deskId = "00000000-0000-4000-8000-000000000001";
-                var manager = CreateIsolatedManager(root);
-                var existing = ProfileDraftFactory.CreateNewProfile("Keep Existing");
-                existing.Id = deskId;
-                Assert.IsTrue(await manager.AddProfileAsync(existing));
-                string managed = ManagedProfilePath(root, deskId);
-                string prior = File.ReadAllText(managed);
-                // Copying with no overwrite must reject an occupied managed GUID filename.
-                Assert.Throws<IOException>(() => File.Copy(DemoFixturePath(deskId), managed, overwrite: false));
-                Assert.IsTrue(File.Exists(managed));
+                string id = Guid.NewGuid().ToString();
+                var settings = new SettingsService(new SettingsStore(folder));
+                Assert.IsTrue(await settings.LoadSettingsAsync());
+                Assert.IsTrue(await settings.SetDefaultProfileIdAsync(existingDefault));
+                List<DisplayConfigInfo> live = [Address(33, 1800, 900, manufacturer: "MAN", product: "1001")];
+                var manager = new ProfileService(
+                    new ProfileStore(folder),
+                    new ProfileMigrationService(settings),
+                    new ProfileDraftFactory(),
+                    new ProfileCaptureService(),
+                    settings,
+                    () => live,
+                    () => live);
+                string path = ManagedProfilePath(folder, id);
+                File.WriteAllText(path, $$"""{"schemaVersion":3,"id":"{{id}}","name":"Profile","isDefault":true,"displaySettings":[{"targetId":33}]}""");
+
                 Assert.IsTrue(await manager.LoadProfilesAsync());
-                Assert.AreEqual("Keep Existing", manager.GetProfile(deskId).Name);
-                Assert.AreEqual(prior, File.ReadAllText(managed));
-                Assert.AreEqual(1, manager.GetProfileCount());
+
+                var saved = new SettingsService(new SettingsStore(folder));
+                Assert.IsTrue(await saved.LoadSettingsAsync());
+                Assert.AreEqual(becomesDefault ? id : existingDefault, saved.GetDefaultProfileId());
+                var profile = manager.GetProfile(id);
+                Assert.AreEqual(ProfileSerializer.CurrentSchemaVersion, profile.SchemaVersion);
+                Assert.AreEqual("MAN", profile.DisplaySettings[0].ManufacturerName);
+                Assert.AreEqual("1001", profile.DisplaySettings[0].ProductCodeID);
+                AssertCurrentProfileShape(JObject.Parse(File.ReadAllText(path)));
             }
-            finally { Directory.Delete(root, recursive: true); }
+            finally
+            {
+                Directory.Delete(folder, recursive: true);
+            }
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void CanPersistProfileSchema_AcceptsOnlyCurrentSchema()
         {
-            Assert.IsTrue(ProfileSerializer.CanPersistProfileSchema(ProfileDraftFactory.CreateNewProfile("Current")));
+            Assert.IsTrue(ProfileSerializer.CanPersistProfileSchema(ProfileDraftFactory.CreateNewProfile("Profile")));
             Assert.IsFalse(ProfileSerializer.CanPersistProfileSchema(new Profile("Model default")));
-            Assert.IsFalse(ProfileSerializer.CanPersistProfileSchema(new Profile { SchemaVersion = 5 }));
-            Assert.IsFalse(ProfileSerializer.CanPersistProfileSchema(new Profile { SchemaVersion = 7 }));
+            Assert.IsFalse(ProfileSerializer.CanPersistProfileSchema(new Profile { SchemaVersion = 6 }));
+            Assert.IsFalse(ProfileSerializer.CanPersistProfileSchema(new Profile { SchemaVersion = 8 }));
             Assert.IsFalse(ProfileSerializer.CanPersistProfileSchema(null));
         }
     }

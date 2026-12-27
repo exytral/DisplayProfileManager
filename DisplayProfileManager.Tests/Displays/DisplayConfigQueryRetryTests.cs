@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -17,6 +17,14 @@ namespace DisplayProfileManager.Tests.Displays
     {
         [TestMethod]
         [TestCategory("Unit")]
+        public void WithVirtualRefreshRate_AddsTheFlagOnlyOnWindows11()
+        {
+            Assert.AreEqual(0x00000002u, (uint)DisplayConfigService.WithVirtualRefreshRate(DisplayConfigNative.QueryDisplayConfigFlags.OnlyActivePaths, false));
+            Assert.AreEqual(0x00000042u, (uint)DisplayConfigService.WithVirtualRefreshRate(DisplayConfigNative.QueryDisplayConfigFlags.OnlyActivePaths, true));
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
         public void QueryDisplayConfigWithRetry_InsufficientBuffer_RefreshesSizesAndTrimsResults()
         {
             int sizeCalls = 0, queryCalls = 0;
@@ -29,9 +37,13 @@ namespace DisplayProfileManager.Tests.Displays
                 return 0;
             }
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, ref uint pc,
-                DisplayConfigNative.DisplayConfigPathInfo[] paths, ref uint mc,
-                DisplayConfigNative.DisplayConfigModeInfo[] modes, IntPtr topologyId)
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                ref uint pc,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                ref uint mc,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
+                IntPtr topologyId)
             {
                 queryCalls++;
                 if (queryCalls == 1)
@@ -50,8 +62,12 @@ namespace DisplayProfileManager.Tests.Displays
 
             int result = DisplayConfigService.QueryDisplayConfigWithRetry(
                 DisplayConfigNative.QueryDisplayConfigFlags.AllPaths,
-                out uint pc, out DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                out uint mc, out DisplayConfigNative.DisplayConfigModeInfo[] modes, GetSizes, Query);
+                out uint pc,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint mc,
+                out DisplayConfigNative.DisplayConfigModeInfo[] modes,
+                GetSizes,
+                Query);
 
             Assert.AreEqual(0, result);
             Assert.AreEqual(2, sizeCalls);
@@ -76,16 +92,26 @@ namespace DisplayProfileManager.Tests.Displays
                 return 0;
             }
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, ref uint pc,
-                DisplayConfigNative.DisplayConfigPathInfo[] paths, ref uint mc,
-                DisplayConfigNative.DisplayConfigModeInfo[] modes, IntPtr topologyId)
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                ref uint pc,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                ref uint mc,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
+                IntPtr topologyId)
             {
                 queryCalls++;
                 return 87;
             }
 
             int result = DisplayConfigService.QueryDisplayConfigWithRetry(
-                DisplayConfigNative.QueryDisplayConfigFlags.AllPaths, out _, out _, out _, out _, GetSizes, Query);
+                DisplayConfigNative.QueryDisplayConfigFlags.AllPaths,
+                out _,
+                out _,
+                out _,
+                out _,
+                GetSizes,
+                Query);
 
             Assert.AreEqual(87, result);
             Assert.AreEqual(1, sizeCalls);
@@ -98,11 +124,11 @@ namespace DisplayProfileManager.Tests.Displays
         {
             async Task<(bool Result, int Queries, int[] Delays, string[] Logs)> RunAsync(bool traceEnabled)
             {
-                var expectedOne = new DisplayConfigInfoBuilder().WithTargetId(1).WithFriendlyName("One").Build();
-                var expectedTwo = new DisplayConfigInfoBuilder().WithTargetId(2).WithFriendlyName("Two").Build();
-                var liveOne = new DisplayConfigInfoBuilder().WithTargetId(1).WithFriendlyName("One").Build();
-                var liveTwoDisabled = new DisplayConfigInfoBuilder().WithTargetId(2).WithFriendlyName("Two").Disabled().Build();
-                var liveTwoEnabled = new DisplayConfigInfoBuilder().WithTargetId(2).WithFriendlyName("Two").Build();
+                var expectedOne = new DisplayConfigInfoBuilder().WithTargetId(11).WithFriendlyName("One").Build();
+                var expectedTwo = new DisplayConfigInfoBuilder().WithTargetId(22).WithFriendlyName("Two").Build();
+                var liveOne = new DisplayConfigInfoBuilder().WithTargetId(11).WithFriendlyName("One").Build();
+                var liveTwoDisabled = new DisplayConfigInfoBuilder().WithTargetId(22).WithFriendlyName("Two").Disabled().Build();
+                var liveTwoEnabled = new DisplayConfigInfoBuilder().WithTargetId(22).WithFriendlyName("Two").Build();
                 var snapshots = new Queue<List<DisplayConfigInfo>>();
                 snapshots.Enqueue([liveOne, liveTwoDisabled]);
                 snapshots.Enqueue([liveOne]);
@@ -168,16 +194,26 @@ namespace DisplayProfileManager.Tests.Displays
                 return 0;
             }
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, ref uint pc,
-                DisplayConfigNative.DisplayConfigPathInfo[] paths, ref uint mc,
-                DisplayConfigNative.DisplayConfigModeInfo[] modes, IntPtr topologyId)
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                ref uint pc,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                ref uint mc,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
+                IntPtr topologyId)
             {
                 queryCalls++;
                 return 122;
             }
 
             int result = DisplayConfigService.QueryDisplayConfigWithRetry(
-                DisplayConfigNative.QueryDisplayConfigFlags.AllPaths, out _, out _, out _, out _, GetSizes, Query);
+                DisplayConfigNative.QueryDisplayConfigFlags.AllPaths,
+                out _,
+                out _,
+                out _,
+                out _,
+                GetSizes,
+                Query);
 
             Assert.AreEqual(122, result);
             Assert.AreEqual(DisplayConfigService.QueryDisplayConfigMaxAttempts, sizeCalls);

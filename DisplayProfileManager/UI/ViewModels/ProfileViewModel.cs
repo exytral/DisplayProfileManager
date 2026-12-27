@@ -2,10 +2,12 @@ using System;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Windows.Input;
 
 using DisplayProfileManager.Displays.Models;
 using DisplayProfileManager.Hotkeys.Models;
 using DisplayProfileManager.Profiles.Models;
+using DisplayProfileManager.UI.Windows;
 
 namespace DisplayProfileManager.UI.ViewModels
 {
@@ -14,6 +16,7 @@ namespace DisplayProfileManager.UI.ViewModels
         private readonly Profile _profile = profile ?? throw new ArgumentNullException(nameof(profile));
         private bool _isDefault;
         private bool _isActive;
+        private bool _allowLockKeysAsHotkeys;
 
         public Profile Profile => _profile;
 
@@ -28,6 +31,26 @@ namespace DisplayProfileManager.UI.ViewModels
         public int TotalDisplayCount => _profile.DisplaySettings.Count;
         public string DisplayCountText => $"{EnabledDisplayCount}/{TotalDisplayCount} {(TotalDisplayCount == 1 ? "display" : "displays")}";
         public HotkeyConfig HotkeyConfig => _profile.HotkeyConfig;
+        public bool IsHotkeyActive => IsHotkeyActiveFor(_profile.HotkeyConfig, _allowLockKeysAsHotkeys);
+
+        public string HotkeyDisplayText => SettingsWindow.IsHotkeyUnavailable(HotkeyConfig, _allowLockKeysAsHotkeys) ? $"{HotkeyConfig} (Unavailable)" : HotkeyConfig?.ToString();
+
+        public bool AllowLockKeysAsHotkeys
+        {
+            get => _allowLockKeysAsHotkeys;
+            set
+            {
+                if (_allowLockKeysAsHotkeys != value)
+                {
+                    _allowLockKeysAsHotkeys = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(IsHotkeyActive));
+                    OnPropertyChanged(nameof(HotkeyDisplayText));
+                }
+            }
+        }
+
+        public static bool IsHotkeyActiveFor(HotkeyConfig hotkeyConfig, bool allowLockKeys) => hotkeyConfig != null && hotkeyConfig.Key != Key.None && hotkeyConfig.IsEnabled && !SettingsWindow.IsHotkeyUnavailable(hotkeyConfig, allowLockKeys);
 
         public bool IsDefault
         {
@@ -57,9 +80,6 @@ namespace DisplayProfileManager.UI.ViewModels
 
         public event PropertyChangedEventHandler PropertyChanged;
 
-        protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
-        {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-        }
+        protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }

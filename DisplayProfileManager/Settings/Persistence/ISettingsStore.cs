@@ -8,6 +8,7 @@ namespace DisplayProfileManager.Settings.Persistence
     {
         string SettingsFilePath { get; }
         string AppDataFolder { get; }
+
         Task<AppSettings> LoadAsync();
         Task<bool> SaveAsync(AppSettings settings);
     }

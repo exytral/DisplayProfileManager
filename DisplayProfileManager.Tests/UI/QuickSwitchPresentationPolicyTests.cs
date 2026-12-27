@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows.Media;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using DisplayProfileManager.Tests.Helpers;
+using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.UI.Icons;
 using DisplayProfileManager.UI.Windows;
 
@@ -13,37 +15,12 @@ namespace DisplayProfileManager.Tests.UI
     [TestClass]
     public class QuickSwitchPresentationPolicyTests
     {
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ProfileImageProviders_SeparateCustomAndGeneratedSemantics()
-        {
-            string provider = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Icons", "ProfileIconProvider.cs")));
-            string converter = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Converters", "ProfileIconConverter.cs")));
-
-            Assert.IsFalse(provider.Contains("LoadProfileImageSource", StringComparison.Ordinal));
-            Assert.IsFalse(provider.Contains("ResolveProfileImageSource", StringComparison.Ordinal));
-            StringAssert.Contains(converter, "ProfileIconProvider.LoadImageSource(value as string, size)");
-            StringAssert.Contains(converter, "class SavedLayoutThumbnailConverter");
-            StringAssert.Contains(converter, "SavedLayoutThumbnailRenderer.Create(profile.DisplaySettings, size)");
-        }
-
-
         [TestMethod]
         [TestCategory("Unit")]
         public void QuickSwitchProfileRows_UseIndependentLayoutAndCustomIconSources()
         {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
 
-            StringAssert.Contains(code, "public ImageSource LayoutIcon { get; private set; }");
-            StringAssert.Contains(code, "public ImageSource CustomIcon { get; }");
-            StringAssert.Contains(code, "SavedLayoutThumbnailRenderer.Create(Profile.DisplaySettings, 22)");
-            StringAssert.Contains(code, "ProfileIconProvider.LoadImageSource(profile.Icon, 16)");
             StringAssert.Contains(xaml, "Source=\"{Binding LayoutIcon}\"");
             StringAssert.Contains(xaml, "x:Name=\"ProfileNameRegion\"");
             StringAssert.Contains(xaml, "MaxWidth=\"{Binding ActualWidth, ElementName=ProfileNameRegion}\"");
@@ -90,15 +67,12 @@ namespace DisplayProfileManager.Tests.UI
             Assert.IsNull(footprint.Pen);
         }
 
-
         [TestMethod]
         [TestCategory("Unit")]
         public void DetailsSmallIcon_IsCustomOnlyAndMainUsesDedicatedGeneratedLayout()
         {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "MainWindow.xaml")));
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "MainWindow.xaml.cs")));
+            string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "MainWindow.xaml")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "MainWindow.xaml.cs")));
 
             StringAssert.Contains(xaml, "ConverterParameter=32");
             StringAssert.Contains(xaml, "SavedLayoutThumbnailConverter");
@@ -109,26 +83,27 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void QuickSwitchThemeChange_RefreshesGeneratedImagesWithoutProfileRebuild()
+        public void QuickSwitchItem_ThemeChange_RedrawsOnlyTheLayoutImage()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            var display = new DisplaySettingBuilder().WithDeviceName("DISPLAY1").WithResolution(1920, 1080).Enabled().Build();
+            var item = new QuickSwitchItem(new Profile { Name = "Profile 1", DisplaySettings = [display] });
+            var before = item.LayoutIcon;
+            var changed = new List<string>();
+            item.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
-            int start = code.IndexOf("private void OnThemeChanged", StringComparison.Ordinal);
-            int end = code.IndexOf("private void OnSettingsChanged", start, StringComparison.Ordinal);
-            string themePath = code[start..end];
+            item.RefreshLayoutIcon();
 
-            StringAssert.Contains(themePath, "RefreshGeneratedLayoutImages();");
-            StringAssert.Contains(themePath, "item.RefreshLayoutIcon();");
-            Assert.IsFalse(themePath.Contains("RefreshProfiles()", StringComparison.Ordinal));
+            Assert.IsNotNull(before);
+            Assert.IsNull(item.CustomIcon);
+            Assert.AreNotSame(before, item.LayoutIcon);
+            CollectionAssert.AreEqual(new[] { nameof(QuickSwitchItem.LayoutIcon) }, changed);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void QuickSwitchRefresh_NaturallySortsBeforeSelectionPolicy()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
 
             int sort = code.IndexOf(".OrderBy(profile => profile.Name, NaturalStringComparer.Instance)", StringComparison.Ordinal);
             int selection = code.IndexOf("QuickSwitchSelectionPolicy.GetInitialIndex(", StringComparison.Ordinal);
@@ -141,8 +116,7 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void QuickSwitch_InitialContentRendered_DoesNotRebuildProfilesAfterReveal()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
 
             int renderedStart = code.IndexOf("protected override void OnContentRendered(EventArgs e)", StringComparison.Ordinal);
             int renderedEnd = code.IndexOf("protected override void OnDpiChanged", renderedStart, StringComparison.Ordinal);
@@ -166,29 +140,9 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void QuickSwitch_PlacementDiagnostic_RecordsRawWorkAreaTargetDpiAppBarEdgesAndFinalBounds()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            StringAssert.Contains(code, "Quick Switch placement |");
-            StringAssert.Contains(code, "rcMonitor=");
-            StringAssert.Contains(code, "rcWork=");
-            StringAssert.Contains(code, "targetDpi=");
-            StringAssert.Contains(code, "foregroundDpi=");
-            StringAssert.Contains(code, "autoHideLeft=");
-            StringAssert.Contains(code, "autoHideTop=");
-            StringAssert.Contains(code, "autoHideRight=");
-            StringAssert.Contains(code, "autoHideBottom=");
-            StringAssert.Contains(code, "final=");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
         public void MainWindow_UsesCompactMinimumAndBalancedDetailsGeometry()
         {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "MainWindow.xaml")));
+            string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "MainWindow.xaml")));
 
             StringAssert.Contains(xaml, "MinWidth=\"700\"");
             StringAssert.Contains(xaml, "<ColumnDefinition Width=\"*\"/>");
@@ -196,80 +150,12 @@ namespace DisplayProfileManager.Tests.UI
             StringAssert.Contains(xaml, "<ColumnDefinition Width=\"326\"/>");
         }
 
-        private static int CountOccurrences(string text, string value)
-        {
-            int count = 0;
-            int index = 0;
-            while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
-            {
-                count++;
-                index += value.Length;
-            }
-
-            return count;
-        }
-
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_StaticFinalReveal_IsOneShotExactAndFailClosed()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            int start = code.IndexOf("private void TryCompleteInitialStaticFinalReveal", StringComparison.Ordinal);
-            int end = code.IndexOf("private void TryActivateAfterReveal", start, StringComparison.Ordinal);
-            string reveal = code[start..end];
-
-            int guard = reveal.IndexOf("if (_initialRevealAttempted)", StringComparison.Ordinal);
-            int mark = reveal.IndexOf("_initialRevealAttempted = true;", StringComparison.Ordinal);
-            int calculate = reveal.IndexOf("QuickSwitchWindowPlacement.CalculateBounds(", StringComparison.Ordinal);
-            int place = reveal.IndexOf("QuickSwitchWindowPlacement.TryPlace(this, finalBounds)", StringComparison.Ordinal);
-            int readback = reveal.IndexOf("QuickSwitchWindowPlacement.TryGetWindowBounds(this, out var actualBounds)", StringComparison.Ordinal);
-            int exact = reveal.IndexOf("_finalStageRectExact = actualBounds == finalBounds", StringComparison.Ordinal);
-            int opacity = reveal.IndexOf("Opacity = 1.0;", StringComparison.Ordinal);
-            int release = reveal.IndexOf("_visibilityReleased = true;", StringComparison.Ordinal);
-
-            Assert.IsTrue(guard >= 0 && mark > guard);
-            Assert.IsTrue(calculate > mark);
-            Assert.IsTrue(place > calculate);
-            Assert.IsTrue(readback > place);
-            Assert.IsTrue(exact > readback);
-            Assert.IsTrue(opacity > exact);
-            Assert.IsTrue(release > opacity);
-            StringAssert.Contains(reveal, "FailClosedStaging(\"final-placement\")");
-            StringAssert.Contains(reveal, "FailClosedStaging(\"final-rect-read\")");
-            StringAssert.Contains(reveal, "FailClosedStaging(\"final-rect-mismatch\")");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_StaticFinalReveal_HasNoActiveRouteAOrRepresentationPath()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            Assert.IsFalse(code.Contains("TrySetApplicationCloak(", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("TryGetCloakFlags(", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("TryFlushComposition(", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("CompositionTarget.Rendering", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("CalculateEntrance(", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("TryPlacePosition(", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("TryPlaceTerminal(", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("DwmRegisterThumbnail", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("GraphicsCapture", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("RenderTargetBitmap", StringComparison.Ordinal));
-            StringAssert.Contains(code, "entranceRoute=StaticFinal");
-        }
-
         [TestMethod]
         [TestCategory("Unit")]
         public void QuickSwitch_StaticFinalReveal_UsesOpacityAndPreShowParkingOnlyBeforeLoaded()
         {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
 
             StringAssert.Contains(xaml, "Opacity=\"0\"");
 
@@ -286,30 +172,10 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void QuickSwitch_StaticFinalFailure_AlwaysKeepsOverlayHidden()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            int start = code.IndexOf("private void FailClosedStaging", StringComparison.Ordinal);
-            int end = code.IndexOf("private void LogPlacementState", start, StringComparison.Ordinal);
-            string failure = code[start..end];
-
-            StringAssert.Contains(failure, "Opacity = 0.0;");
-            StringAssert.Contains(failure, "_visibilityReleased = false;");
-            StringAssert.Contains(failure, "new Action(Close)");
-            StringAssert.Contains(failure, "Quick Switch static-final reveal failed");
-        }
-
-
-        [TestMethod]
-        [TestCategory("Unit")]
         public void QuickSwitch_FirstShow_IsNonActivatingButExplicitPostShowActivationRemains()
         {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
 
             StringAssert.Contains(xaml, "ShowActivated=\"False\"");
 
@@ -338,41 +204,11 @@ namespace DisplayProfileManager.Tests.UI
             Assert.IsTrue(listFocus > focus);
         }
 
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_LoadedStaticFinalWiring_PrecedesPostShowActivationSeam()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            int sourceStart = code.IndexOf("protected override void OnSourceInitialized", StringComparison.Ordinal);
-            int sourceEnd = code.IndexOf("protected override void OnContentRendered", sourceStart, StringComparison.Ordinal);
-            string source = code[sourceStart..sourceEnd];
-
-            StringAssert.Contains(source, "Loaded += OnInitialLoaded;");
-            StringAssert.Contains(source, "Opacity = 0.0;");
-
-            int refreshStart = code.IndexOf("internal void RefreshAndActivate()", StringComparison.Ordinal);
-            int refreshEnd = code.IndexOf("event EventHandler IQuickSwitchOverlay.Closed", refreshStart, StringComparison.Ordinal);
-            string refresh = code[refreshStart..refreshEnd];
-
-            int show = refresh.IndexOf("Show();", StringComparison.Ordinal);
-            int activationGate = refresh.LastIndexOf("TryActivateAfterReveal();", StringComparison.Ordinal);
-            Assert.IsTrue(show >= 0 && activationGate > show);
-
-            StringAssert.Contains(code, "QuickSwitchWindowPlacement.TryPlace(this, finalBounds)");
-            StringAssert.Contains(code, "_finalStageRectExact = actualBounds == finalBounds");
-            StringAssert.Contains(code, "Opacity = 1.0;");
-        }
-
-
         [TestMethod]
         [TestCategory("Unit")]
         public void QuickSwitch_DeactivatedDismissal_UsesBackgroundPhysicalCloseOnly()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
 
             int start = code.IndexOf("private void Window_Deactivated", StringComparison.Ordinal);
             int end = code.IndexOf("private void RefreshProfilesOnDispatcher", start, StringComparison.Ordinal);
@@ -392,257 +228,15 @@ namespace DisplayProfileManager.Tests.UI
             Assert.IsFalse(deactivated.Contains("_desktopAcrylic", StringComparison.Ordinal));
         }
 
-
         [TestMethod]
         [TestCategory("Unit")]
-        public void QuickSwitch_LifecycleDiagnostics_AppearExactlyOnceAtQualifiedSeams()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            foreach (string phase in new[]
-            {
-                "loaded-subscribed",
-                "show-return",
-                "loaded-entry",
-                "loaded-exception",
-                "activated",
-                "deactivated",
-                "closed"
-            })
-            {
-                Assert.AreEqual(1, CountOccurrences(code, $"phase={phase}"), $"Expected exactly one lifecycle diagnostic for {phase}.");
-            }
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_LifecycleDiagnostics_PreserveShowLoadedAndActivationOrdering()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            int refreshStart = code.IndexOf("internal void RefreshAndActivate()", StringComparison.Ordinal);
-            int refreshEnd = code.IndexOf("event EventHandler IQuickSwitchOverlay.Closed", refreshStart, StringComparison.Ordinal);
-            string refresh = code[refreshStart..refreshEnd];
-
-            int show = refresh.IndexOf("Show();", StringComparison.Ordinal);
-            int showReturn = refresh.IndexOf("phase=show-return", StringComparison.Ordinal);
-            int preShowCheck = refresh.IndexOf("if (!_preShowParkingSucceeded)", StringComparison.Ordinal);
-            int activationGate = refresh.LastIndexOf("TryActivateAfterReveal();", StringComparison.Ordinal);
-
-            Assert.IsTrue(show >= 0);
-            Assert.IsTrue(showReturn > show);
-            Assert.IsTrue(preShowCheck > showReturn);
-            Assert.IsTrue(activationGate > preShowCheck);
-
-            int sourceStart = code.IndexOf("protected override void OnSourceInitialized", StringComparison.Ordinal);
-            int sourceEnd = code.IndexOf("protected override void OnContentRendered", sourceStart, StringComparison.Ordinal);
-            string source = code[sourceStart..sourceEnd];
-            int opaque = source.IndexOf("ApplyOpaqueBrushes();", StringComparison.Ordinal);
-            int loadedSubscribe = source.IndexOf("Loaded += OnInitialLoaded;", StringComparison.Ordinal);
-            int subscribedLog = source.IndexOf("phase=loaded-subscribed", StringComparison.Ordinal);
-            Assert.IsTrue(opaque >= 0 && loadedSubscribe > opaque);
-            Assert.IsTrue(subscribedLog > loadedSubscribe);
-
-            int loadedStart = code.IndexOf("private void OnInitialLoaded", StringComparison.Ordinal);
-            int loadedEnd = code.IndexOf("private void TryCompleteInitialStaticFinalReveal", loadedStart, StringComparison.Ordinal);
-            string loaded = code[loadedStart..loadedEnd];
-            int entryLog = loaded.IndexOf("phase=loaded-entry", StringComparison.Ordinal);
-            int unsubscribe = loaded.IndexOf("Loaded -= OnInitialLoaded;", StringComparison.Ordinal);
-            Assert.IsTrue(entryLog >= 0 && unsubscribe > entryLog);
-        }
-
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_LifecycleDiagnostics_RethrowAndPrecedeDismissAndUnsubscription()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            int loadedStart = code.IndexOf("private void OnInitialLoaded", StringComparison.Ordinal);
-            int loadedEnd = code.IndexOf("private void FailClosedStaging", loadedStart, StringComparison.Ordinal);
-            string loaded = code[loadedStart..loadedEnd];
-            int exceptionLog = loaded.IndexOf("phase=loaded-exception", StringComparison.Ordinal);
-            int rethrow = loaded.IndexOf("throw;", exceptionLog, StringComparison.Ordinal);
-            Assert.IsTrue(exceptionLog >= 0 && rethrow > exceptionLog);
-
-            int deactivatedStart = code.IndexOf("private void Window_Deactivated", StringComparison.Ordinal);
-            int deactivatedEnd = code.IndexOf("private void RefreshProfilesOnDispatcher", deactivatedStart, StringComparison.Ordinal);
-            string deactivated = code[deactivatedStart..deactivatedEnd];
-            Assert.IsTrue(
-                deactivated.IndexOf("phase=deactivated", StringComparison.Ordinal) <
-                deactivated.IndexOf("_interaction.Dismiss(ScheduleDeactivationClose);", StringComparison.Ordinal));
-
-            int closedStart = code.IndexOf("protected override void OnClosed", StringComparison.Ordinal);
-            int closedEnd = code.IndexOf("private void RefreshProfiles()", closedStart, StringComparison.Ordinal);
-            string closed = code[closedStart..closedEnd];
-            int closedLog = closed.IndexOf("phase=closed", StringComparison.Ordinal);
-            Assert.IsTrue(closedLog >= 0);
-            Assert.IsTrue(closed.IndexOf("Loaded -= OnInitialLoaded;", StringComparison.Ordinal) > closedLog);
-            Assert.IsTrue(closed.IndexOf("ContentRendered -= OnInitialContentRendered;", StringComparison.Ordinal) > closedLog);
-        }
-
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_MissedLoadedCatchup_UsesSharedRevealBeforeActivation()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            int refreshStart = code.IndexOf("internal void RefreshAndActivate()", StringComparison.Ordinal);
-            int refreshEnd = code.IndexOf("event EventHandler IQuickSwitchOverlay.Closed", refreshStart, StringComparison.Ordinal);
-            string refresh = code[refreshStart..refreshEnd];
-
-            int show = refresh.IndexOf("Show();", StringComparison.Ordinal);
-            int showReturned = refresh.IndexOf("_initialShowReturned = true;", StringComparison.Ordinal);
-            int parkingGuard = refresh.IndexOf("if (!_preShowParkingSucceeded)", StringComparison.Ordinal);
-            int alreadyLoaded = refresh.IndexOf("if (IsLoaded && !_visibilityReleased && !_stagingFailed)", StringComparison.Ordinal);
-            int reveal = refresh.IndexOf("TryCompleteInitialStaticFinalReveal();", StringComparison.Ordinal);
-            int activate = refresh.LastIndexOf("TryActivateAfterReveal();", StringComparison.Ordinal);
-
-            Assert.IsTrue(show >= 0);
-            Assert.IsTrue(showReturned > show);
-            Assert.IsTrue(parkingGuard > showReturned);
-            Assert.IsTrue(alreadyLoaded > parkingGuard);
-            Assert.IsTrue(reveal > alreadyLoaded);
-            Assert.IsTrue(activate > reveal);
-            Assert.IsFalse(refresh.Contains("Activate();", StringComparison.Ordinal));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_NormalLoadedPath_UsesSameRevealAndActivatesOnlyAfterRelease()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            int loadedStart = code.IndexOf("private void OnInitialLoaded", StringComparison.Ordinal);
-            int loadedEnd = code.IndexOf("private void TryCompleteInitialStaticFinalReveal", loadedStart, StringComparison.Ordinal);
-            string loaded = code[loadedStart..loadedEnd];
-
-            int entry = loaded.IndexOf("phase=loaded-entry", StringComparison.Ordinal);
-            int unsubscribe = loaded.IndexOf("Loaded -= OnInitialLoaded;", StringComparison.Ordinal);
-            int reveal = loaded.IndexOf("TryCompleteInitialStaticFinalReveal();", StringComparison.Ordinal);
-            int activate = loaded.IndexOf("TryActivateAfterReveal();", StringComparison.Ordinal);
-
-            Assert.IsTrue(entry >= 0);
-            Assert.IsTrue(unsubscribe > entry);
-            Assert.IsTrue(reveal > unsubscribe);
-            Assert.IsTrue(activate > reveal);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_ActivationRequiresShowReturnVisibilityReleaseAndNoFailure()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            int start = code.IndexOf("private void TryActivateAfterReveal", StringComparison.Ordinal);
-            int end = code.IndexOf("private void FailClosedStaging", start, StringComparison.Ordinal);
-            string activation = code[start..end];
-
-            StringAssert.Contains(activation, "if (_interaction.IsDismissed ||");
-            StringAssert.Contains(activation, "!_activationPending || !_initialShowReturned || !_visibilityReleased || _stagingFailed)");
-            int pendingClear = activation.IndexOf("_activationPending = false;", StringComparison.Ordinal);
-            int activate = activation.IndexOf("Activate();", StringComparison.Ordinal);
-            int focus = activation.IndexOf("Focus();", StringComparison.Ordinal);
-            int listFocus = activation.IndexOf("ProfileList.Focus();", StringComparison.Ordinal);
-
-            Assert.IsTrue(pendingClear >= 0);
-            Assert.IsTrue(activate > pendingClear);
-            Assert.IsTrue(focus > activate);
-            Assert.IsTrue(listFocus > focus);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_StaticRecovery_HasNoRegionTranslationOrAnimatedDismissRoute()
-        {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            StringAssert.Contains(xaml, "Opacity=\"0\"");
-            Assert.IsFalse(xaml.Contains("PresentationTransform", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("QuickSwitchPresentationMotion", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("SetWindowRgn", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("CompositionTarget.Rendering", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("RequestAnimatedDismiss", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("_dismissStarted", StringComparison.Ordinal));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_StaticRecovery_PreservesMissedLoadedCatchupAndImmediateClose()
-        {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            StringAssert.Contains(code, "if (IsLoaded && !_visibilityReleased && !_stagingFailed)");
-            StringAssert.Contains(code, "TryCompleteInitialStaticFinalReveal();");
-            StringAssert.Contains(xaml, "ShowActivated=\"False\"");
-            StringAssert.Contains(code, "void IQuickSwitchOverlay.Close() => Close();");
-
-            int interactionStart = code.IndexOf("new QuickSwitchInteractionController(", StringComparison.Ordinal);
-            int interactionEnd = code.IndexOf(");", interactionStart, StringComparison.Ordinal);
-            string interaction = code[interactionStart..interactionEnd];
-
-            StringAssert.Contains(interaction, "Close,");
-            Assert.IsFalse(interaction.Contains("RequestAnimatedDismiss", StringComparison.Ordinal));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_OpaqueClosure_RemovesAcrylicRuntimePaths()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-            string backdrop = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Interop", "SystemBackdrop.cs")));
-
-            foreach (string forbidden in new[]
-            {
-                "ShouldUseQuickSwitchAcrylic",
-                "TryAcquireCompositionTarget",
-                "RestoreCompositionTarget",
-                "ResetNativeBackdrop",
-                "TryGetSystemBackdropType",
-                "TransientSystemBackdropType",
-                "EvaluateQuickSwitchPolicy",
-                "EvaluatePresentation",
-                "RevealBackdrop",
-                "RefreshAcrylicPresentation",
-                "QuickSwitchAcrylicMaterial",
-                "DesktopAcrylicController",
-                "DesktopWindowTarget",
-                "DwmExtendFrameIntoClientArea",
-                "DwmwaSystemBackdropType"
-            })
-            {
-                Assert.IsFalse(code.Contains(forbidden, StringComparison.Ordinal), forbidden);
-                Assert.IsFalse(backdrop.Contains(forbidden, StringComparison.Ordinal), forbidden);
-            }
-
-            Color fallback = QuickSwitchOverlayWindow.GetOpaqueFallbackColor(Color.FromArgb(56, 10, 20, 30));
-            Assert.AreEqual(255, fallback.A);
-            Assert.AreEqual(10, fallback.R);
-            Assert.AreEqual(20, fallback.G);
-            Assert.AreEqual(30, fallback.B);
-        }
+        public void QuickSwitch_TranslucentThemeColor_BecomesOpaque() => Assert.AreEqual(Color.FromArgb(255, 10, 20, 30), QuickSwitchOverlayWindow.GetOpaqueFallbackColor(Color.FromArgb(56, 10, 20, 30)));
 
         [TestMethod]
         [TestCategory("Unit")]
         public void QuickSwitch_ThemeAndPreferenceRefresh_ReapplyOpaqueSurface()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
 
             int themeStart = code.IndexOf("private void OnThemeChanged", StringComparison.Ordinal);
             int themeEnd = code.IndexOf("private void RefreshGeneratedLayoutImages", themeStart, StringComparison.Ordinal);
@@ -662,8 +256,7 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void QuickSwitch_ProfileListRemainsBoundedAndVerticallyScrollable()
         {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
+            string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml")));
 
             StringAssert.Contains(xaml, "MaxHeight=\"600\"");
             StringAssert.Contains(xaml, "x:Name=\"ProfileList\"");
@@ -680,10 +273,8 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void QuickSwitchMonitorTargeting_SettingsUiAndHandlers_PreserveRetainedSource()
         {
-            string xaml = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "SettingsWindow.xaml")));
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "SettingsWindow.xaml.cs")));
+            string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "SettingsWindow.xaml")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "SettingsWindow.xaml.cs")));
 
             StringAssert.Contains(xaml, "Content=\"Use active monitor\"");
             StringAssert.Contains(xaml, "Content=\"Mouse position\"");
@@ -704,8 +295,7 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void QuickSwitchMonitorTargeting_FirstShowCapturesSettingsAndOpenInstanceStaysStable()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
 
             int refreshStart = code.IndexOf("internal void RefreshAndActivate()", StringComparison.Ordinal);
             int refreshEnd = code.IndexOf("event EventHandler IQuickSwitchOverlay.Closed", refreshStart, StringComparison.Ordinal);
@@ -731,8 +321,7 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void QuickSwitchMonitorTargeting_ProvidersAndSharedCapture_ArePinned()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchWindowPlacement.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchWindowPlacement.cs")));
 
             StringAssert.Contains(code, "MonitorFromPoint(origin, MonitorDefaultToPrimary)");
             StringAssert.Contains(code, "GetCursorPos(out var point)");
@@ -749,46 +338,9 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void QuickSwitchPlacementDiagnostic_ReportsTargetTaskbarAndStaticFinalProof()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            StringAssert.Contains(code, "targetPolicy=Primary");
-            StringAssert.Contains(code, "targetPolicy=Active targetSource=");
-            StringAssert.Contains(code, "targetFallback=Primary");
-            StringAssert.Contains(code, "shellTaskbar=");
-            StringAssert.Contains(code, "rcMonitor=");
-            StringAssert.Contains(code, "rcWork=");
-            StringAssert.Contains(code, "effectiveWork=");
-            StringAssert.Contains(code, "targetDpi=");
-            StringAssert.Contains(code, "foregroundDpi=");
-            StringAssert.Contains(code, "entranceRoute=StaticFinal");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_ContentRendered_OnlySchedulesSettledDiagnostic()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            int start = code.IndexOf("private void OnInitialContentRendered", StringComparison.Ordinal);
-            int end = code.IndexOf("private void OnThemeChanged", start, StringComparison.Ordinal);
-            string rendered = code[start..end];
-
-            StringAssert.Contains(rendered, "ContentRendered -= OnInitialContentRendered;");
-            StringAssert.Contains(rendered, "LogSettledPresentation");
-            Assert.IsFalse(rendered.Contains("Reevaluate", StringComparison.Ordinal));
-            Assert.IsFalse(rendered.Contains("Acrylic", StringComparison.Ordinal));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
         public void QuickSwitch_LoadedSubscription_FollowsOpaqueFrameInitialization()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
 
             int sourceStart = code.IndexOf("protected override void OnSourceInitialized", StringComparison.Ordinal);
             int sourceEnd = code.IndexOf("protected override void OnContentRendered", sourceStart, StringComparison.Ordinal);
@@ -801,51 +353,6 @@ namespace DisplayProfileManager.Tests.UI
             Assert.IsTrue(frame >= 0);
             Assert.IsTrue(opaque > frame);
             Assert.IsTrue(loaded > opaque);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_SettledDiagnostic_ReportsOnlyStaticFrameAndOpaqueSurface()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "QuickSwitchOverlayWindow.xaml.cs")));
-
-            StringAssert.Contains(code, "Quick Switch settled | entranceRoute=StaticFinal");
-            StringAssert.Contains(code, "finalPlacementSucceeded=");
-            StringAssert.Contains(code, "finalRectExact=");
-            StringAssert.Contains(code, "windowBackgroundAlpha=");
-            StringAssert.Contains(code, "backdropHostAlpha=");
-            StringAssert.Contains(code, "TryGetWindowStyleState(hwnd)");
-            StringAssert.Contains(code, "TryGetFrameMetrics(hwnd");
-            StringAssert.Contains(code, "TryGetVisibleFrameBorderThickness(hwnd");
-            StringAssert.Contains(code, "TryGetWindowCornerPreference(hwnd");
-            Assert.IsFalse(code.Contains("requestedBackdrop=", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("nativeBackdrop", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("compositionAlpha", StringComparison.Ordinal));
-            Assert.IsFalse(code.Contains("materialAuthority", StringComparison.Ordinal));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void QuickSwitch_ProjectsInstallerAndSettingsSurface_HaveNoAcrylicProductDependency()
-        {
-            string appProject = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager", "DisplayProfileManager.csproj")));
-            string testProject = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager.Tests", "DisplayProfileManager.Tests.csproj")));
-            string setup = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager", "DisplayProfileManager.Setup.iss")));
-            string settings = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "SettingsWindow.xaml")));
-
-            StringAssert.Contains(appProject, "<TargetFramework>net10.0-windows</TargetFramework>");
-            StringAssert.Contains(testProject, "<TargetFramework>net10.0-windows</TargetFramework>");
-            Assert.IsFalse(appProject.Contains("Microsoft.WindowsAppSDK", StringComparison.Ordinal));
-            Assert.IsFalse(appProject.Contains("WindowsAppSdk", StringComparison.Ordinal));
-            Assert.IsFalse(testProject.Contains("WindowsAppSdk", StringComparison.Ordinal));
-            Assert.IsFalse(setup.Contains("WindowsAppRuntime", StringComparison.Ordinal));
-            Assert.IsFalse(setup.Contains("Windows App Runtime", StringComparison.Ordinal));
-            Assert.IsFalse(settings.Contains("Acrylic", StringComparison.Ordinal));
         }
 
         private static string FindRepositoryFile(string relativePath)

@@ -5,10 +5,12 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
 using System.Windows.Controls;
+
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using DisplayProfileManager.Displays.Models;
 using DisplayProfileManager.Tests.Helpers;
 using DisplayProfileManager.UI.Controls;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace DisplayProfileManager.Tests.UI
 {
@@ -46,23 +48,35 @@ namespace DisplayProfileManager.Tests.UI
             return c;
         }
 
-        private static DisplayConfigInfo Observation(bool hdr, bool wcg) => new()
+        private static DisplayConfigInfo Observation(bool hdr, bool wcg)
         {
-            TargetId = 818,
-            RawTargetId = 818,
-            IsAdvancedColorInfoAvailable = true,
-            IsHdrSupported = hdr,
-            IsWcgSupported = wcg
-        };
+            return new()
+            {
+                TargetId = 22,
+                RawTargetId = 22,
+                IsAdvancedColorInfoAvailable = true,
+                IsHdrSupported = hdr,
+                IsWcgSupported = wcg
+            };
+        }
 
         private static DisplaySetting Restored(bool hdrEnabled, bool wcgEnabled)
         {
-            var source = new DisplaySettingBuilder().WithTargetId(817).WithResolution(1920, 1080).Build();
-            var attached = new DisplaySettingBuilder().WithTargetId(818)
+            var source = new DisplaySettingBuilder().WithTargetId(11).WithResolution(1920, 1080).Build();
+            var attached = new DisplaySettingBuilder().WithTargetId(22)
                 .WithResolution(1920, 1080)
-                .WithSavedPreCloneState(1200, 0, isPrimary: false,
-                    width: 2560, height: 1440, frequency: 144, rotation: 1, dpiScaling: 125,
-                    hdrEnabled: hdrEnabled, wcgEnabled: wcgEnabled, colorProfile: null)
+                .WithSavedPreCloneState(
+                    1200,
+                    0,
+                    isPrimary: false,
+                    width: 2560,
+                    height: 1440,
+                    frequency: 144,
+                    rotation: 1,
+                    dpiScaling: 125,
+                    hdrEnabled: hdrEnabled,
+                    wcgEnabled: wcgEnabled,
+                    colorProfile: null)
                 .Build();
             DisplaySettingControl.RestoreAttachedMemberState(attached, source);
             Assert.IsTrue(attached.OriginalSettings);
@@ -101,7 +115,6 @@ namespace DisplayProfileManager.Tests.UI
         {
             RunSta(() =>
             {
-                // Restored former WCG intent takes the one-time original branch.
                 var original = Restored(false, true);
                 original.LastKnownWcgSupported = true;
                 original.LastKnownHdrSupported = false;
@@ -114,7 +127,7 @@ namespace DisplayProfileManager.Tests.UI
                 Assert.IsFalse(rebuild[0].OriginalSettings);
                 Assert.IsTrue(string.IsNullOrEmpty(rebuild[0].CloneGroupId));
 
-                // Edit the now-detached monitor: turn WCG OFF, Save, JSON rehydrate, reopen and turn WCG ON.
+                // Turn WCG off, save, reopen, then turn WCG on
                 var savedOff = Editor(rebuild[0], false, false, "3840x2160", live).GetDisplaySettings();
                 Assert.AreEqual(3840, savedOff[0].Width);
                 Assert.IsFalse(savedOff[0].IsWcgEnabled);
@@ -125,12 +138,12 @@ namespace DisplayProfileManager.Tests.UI
                 Assert.AreEqual(3840, savedOn[0].Width);
                 Assert.IsFalse(savedOn[0].OriginalSettings);
 
-                // A live HDR-only provider does NOT authorize WCG just because HDR is supported.
+                // HDR support alone does not authorize WCG
                 var liveHdrOnly = new List<DisplayConfigInfo> { Observation(true, false) };
                 var rejectWcg = Editor(Reopen(savedOff[0]), false, true, "3840x2160", liveHdrOnly).GetDisplaySettings();
                 Assert.IsFalse(rejectWcg[0].IsWcgEnabled, "HDR capability must not be misread as WCG on legacy");
 
-                // Missing live/last-known WCG evidence must not turn a prior OFF intent into newly enabled WCG.
+                // Unknown capability keeps a saved off choice
                 var unknown = Reopen(savedOff[0]);
                 unknown.LastKnownWcgSupported = null;
                 unknown.LastKnownHdrSupported = null;
@@ -138,7 +151,7 @@ namespace DisplayProfileManager.Tests.UI
                 Assert.IsFalse(unknownEdit[0].IsWcgEnabled, "Unknown capability must preserve known-OFF intent");
                 Assert.IsFalse(unknownEdit[0].OriginalSettings);
 
-                // Unknown capability must also preserve existing prior ON state rather than falsely clearing it.
+                // Unknown capability keeps a saved on choice
                 var unknownOn = Reopen(savedOn[0]);
                 unknownOn.LastKnownHdrSupported = null;
                 unknownOn.LastKnownWcgSupported = null;

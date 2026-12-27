@@ -1,4 +1,4 @@
-"""Fail-closed, source-only validation of DPM SetupBootstrap PE CodeView PDB locator.
+"""Fail-closed, source-only validation of SetupBootstrap PE CodeView PDB locator.
 
 Bounded to known native Setup binaries. Does not execute the PE.
 """

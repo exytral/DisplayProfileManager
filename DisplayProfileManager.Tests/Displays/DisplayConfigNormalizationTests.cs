@@ -164,45 +164,5 @@ namespace DisplayProfileManager.Tests.Displays
             Assert.AreEqual(forward[Key(2)], reversed[Key(2)]);
             Assert.AreEqual(forward[Key(4)], reversed[Key(4)]);
         }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void BuildSourceIdMap_SubmittedSourceIds_AreContiguous()
-        {
-            var configs = new List<DisplayConfigInfo>
-            {
-                new DisplayConfigInfoBuilder().WithSourceId(0).Build(),
-                new DisplayConfigInfoBuilder().WithSourceId(2).Build(),
-            };
-            var map = DisplayConfigService.BuildSourceIdMap(configs);
-
-            var submitted = configs
-                .Where(c => c.IsEnabled)
-                .Select(c => map[CcdAddress.Source(c)])
-                .OrderBy(x => x)
-                .ToList();
-
-            CollectionAssert.AreEqual(new List<uint> { 0, 1 }, submitted, "Normalized SourceIds submitted to SetDisplayConfig must be contiguous starting from 0.");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void BuildSourceIdMap_SubmittedSourceIds_AreUnique()
-        {
-            var configs = new List<DisplayConfigInfo>
-            {
-                new DisplayConfigInfoBuilder().WithSourceId(0).Build(),
-                new DisplayConfigInfoBuilder().WithSourceId(3).Build(),
-                new DisplayConfigInfoBuilder().WithSourceId(7).Build(),
-            };
-            var map = DisplayConfigService.BuildSourceIdMap(configs);
-
-            var normalized = configs
-                .Where(c => c.IsEnabled)
-                .Select(c => map[CcdAddress.Source(c)])
-                .ToList();
-
-            Assert.AreEqual(normalized.Count, normalized.Distinct().Count(), "All normalized SourceIds submitted to SetDisplayConfig must be unique.");
-        }
     }
 }

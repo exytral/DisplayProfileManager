@@ -5,6 +5,7 @@ namespace DisplayProfileManager.UI.Windows
     internal interface IQuickSwitchOverlay
     {
         event EventHandler Closed;
+
         void RefreshAndActivate();
         void Close();
     }
@@ -16,10 +17,7 @@ namespace DisplayProfileManager.UI.Windows
 
         internal bool HasOpenOverlay => _current != null;
 
-        internal QuickSwitchOverlayHost(Func<IQuickSwitchOverlay> factory)
-        {
-            _factory = factory ?? throw new ArgumentNullException(nameof(factory));
-        }
+        internal QuickSwitchOverlayHost(Func<IQuickSwitchOverlay> factory) => _factory = factory ?? throw new ArgumentNullException(nameof(factory));
 
         internal void OpenOrActivate()
         {
@@ -32,10 +30,7 @@ namespace DisplayProfileManager.UI.Windows
             _current.RefreshAndActivate();
         }
 
-        internal void CloseCurrent()
-        {
-            _current?.Close();
-        }
+        internal void CloseCurrent() => _current?.Close();
 
         private void OnOverlayClosed(object sender, EventArgs e)
         {

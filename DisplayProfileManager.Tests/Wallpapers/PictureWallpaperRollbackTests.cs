@@ -13,7 +13,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
     [TestClass]
     public class PictureWallpaperRollbackTests
     {
-        private static readonly string Provider = System.IO.Path.Combine(
+        private static readonly string _provider = System.IO.Path.Combine(
             Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows",
             "SystemApps",
             "MicrosoftWindows.Client.CBS_cw5n1h2txyewy",
@@ -46,7 +46,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                     () => true,
                     () => true,
                     () => verifies.Dequeue(),
-                    () => Provider,
+                    () => _provider,
                     path =>
                     {
                         rendered["MON1"] = path;
@@ -105,7 +105,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                     () => true,
                     () => true,
                     () => false,
-                    () => Provider,
+                    () => _provider,
                     path =>
                     {
                         rendered["MON1"] = path;
@@ -145,12 +145,15 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 ["MON1"] = @"C:\Pictures\A.jpg",
                 ["MON2"] = @"C:\Pictures\B.jpg",
             };
-            Assert.IsTrue(WallpaperApply.TryCapturePictureRollbackSnapshot(["MON1", "MON2"], monitorId => original[monitorId], out PictureRollbackSnapshot rollback));
+            Assert.IsTrue(WallpaperApply.TryCapturePictureRollbackSnapshot(
+                ["MON1", "MON2"],
+                monitorId => original[monitorId],
+                out PictureRollbackSnapshot rollback));
 
             var rendered = new Dictionary<string, string>
             {
-                ["MON1"] = Provider,
-                ["MON2"] = Provider,
+                ["MON1"] = _provider,
+                ["MON2"] = _provider,
             };
             bool completeLogged = false;
             bool incompleteLogged = false;
@@ -179,7 +182,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
 
             Assert.IsFalse(recovered);
             Assert.AreEqual(@"C:\Pictures\A.jpg", rendered["MON1"]);
-            Assert.AreEqual(Provider, rendered["MON2"]);
+            Assert.AreEqual(_provider, rendered["MON2"]);
             Assert.IsFalse(completeLogged);
             Assert.IsTrue(incompleteLogged);
         }
@@ -223,7 +226,6 @@ namespace DisplayProfileManager.Tests.Wallpapers
             Assert.AreEqual(0, pictureReads);
             Assert.IsFalse(remembered);
         }
-
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -273,9 +275,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
 
             Assert.IsTrue(prepared);
             Assert.IsNotNull(remembered);
-            CollectionAssert.AreEqual(
-                new[] { "MON-C", "MON-A", "MON-B" },
-                remembered.Assignments.ConvertAll(assignment => assignment.MonitorId));
+            CollectionAssert.AreEqual(new[] { "MON-C", "MON-A", "MON-B" }, remembered.Assignments.ConvertAll(assignment => assignment.MonitorId));
             CollectionAssert.AreEqual(
                 new[] { @"C:\Pictures\C.jpg", @"C:\Pictures\A.jpg", @"C:\Pictures\B.jpg" },
                 remembered.Assignments.ConvertAll(assignment => assignment.Path));
@@ -290,9 +290,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
             bool prepared = WallpaperApply.PreparePictureSourceRecovery(
                 WallpaperMode.Picture,
                 ["MON1", "MON2"],
-                monitorId => monitorId == "MON1"
-                    ? @"C:\Pictures\A.jpg"
-                    : throw new InvalidOperationException("provider read failed"),
+                monitorId => monitorId == "MON1" ? @"C:\Pictures\A.jpg" : throw new InvalidOperationException("provider read failed"),
                 _ => remembered = true);
 
             Assert.IsFalse(prepared);
@@ -412,9 +410,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                     notifySettings: () => { },
                     logComplete: _ => completeLogged = true,
                     logIncomplete: _ => incompleteLogged = true,
-                    restorePictureAssignments: () => WallpaperApply.RestorePictureRollbackSnapshot(
-                        rollback,
-                        (monitorId, path) => rendered[monitorId] = path)));
+                    restorePictureAssignments: () => WallpaperApply.RestorePictureRollbackSnapshot(rollback, (monitorId, path) => rendered[monitorId] = path)));
 
             Assert.AreEqual(WallpaperApplyOutcome.Failed, outcome);
             Assert.IsTrue(recovered);
@@ -460,8 +456,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 preflight,
                 (monitorId, path) =>
                 {
-                    if (monitorId == "MON-B")
-                        throw new InvalidOperationException("second monitor failed");
+                    if (monitorId == "MON-B") throw new InvalidOperationException("second monitor failed");
                     rendered[monitorId] = path;
                 });
 
@@ -484,9 +479,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                     notifySettings: () => { },
                     logComplete: _ => { },
                     logIncomplete: _ => { },
-                    restorePictureAssignments: () => WallpaperApply.RestorePictureRollbackSnapshot(
-                        rollback,
-                        (monitorId, path) => rendered[monitorId] = path)));
+                    restorePictureAssignments: () => WallpaperApply.RestorePictureRollbackSnapshot(rollback, (monitorId, path) => rendered[monitorId] = path)));
 
             Assert.AreEqual(WallpaperApplyOutcome.Partial, outcome);
             Assert.IsTrue(recovered);

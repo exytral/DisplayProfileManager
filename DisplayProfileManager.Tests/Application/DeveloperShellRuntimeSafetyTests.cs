@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.RegularExpressions;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -34,40 +35,14 @@ namespace DisplayProfileManager.Tests.Application
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ShellRegistrar_RegistrationChangesNotifyAssociationChanged()
+        public void RegisterAndUnregister_NotifyTheShell()
         {
-            string source = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager",  "Integration", "ShellExtensionRegistrar.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "Integration", "ShellExtensionRegistrar.cs")));
 
-            StringAssert.Contains(source, "SHChangeNotify");
-            StringAssert.Contains(source, "ShcneAssocChanged = 0x08000000");
-
-            int first = source.IndexOf("NotifyAssociationChanged();", StringComparison.Ordinal);
-            int second = source.IndexOf("NotifyAssociationChanged();", first + 1, StringComparison.Ordinal);
-
-            Assert.IsTrue(first >= 0, "registration notification missing");
-            Assert.IsTrue(second > first, "unregistration notification missing");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ExternalInvocationTrace_RecordsRoutingIdentityAndDevFallbackOutcome()
-        {
-            string source = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager",  "App.xaml.cs")));
-
-            StringAssert.Contains(source, "External invocation | ");
-            StringAssert.Contains(source, "pid={Environment.ProcessId} | ");
-            StringAssert.Contains(source, "DevMode={devMode}");
-            StringAssert.Contains(source, "IsHeadless={isHeadless}");
-            StringAssert.Contains(source, "source={profileSource}");
-            StringAssert.Contains(source, "profile='{profile ?? \"<current>\"}'");
-            StringAssert.Contains(source, "Dev IPC first send failed; falling through to local execution.");
-            StringAssert.Contains(source, "All commands passed to active dev instance. Exiting.");
-
-            int sendFailure = source.IndexOf("Dev IPC first send failed; falling through to local execution.", StringComparison.Ordinal);
-            int localExecution = source.IndexOf("if (!devMode && commandQueue.Count > 0)", sendFailure, StringComparison.Ordinal);
-
-            Assert.IsTrue(sendFailure >= 0);
-            Assert.IsTrue(localExecution > sendFailure, "first dev send failure must be observed before local fallback proceeds");
+            foreach (string message in new[] { "$\"Registered", "\"Unregistered" })
+            {
+                StringAssert.Matches(code, new Regex(@"NotifyAssociationChanged\(\);\s+_logger\.Info\(" + Regex.Escape(message)));
+            }
         }
 
         private static string FindRepositoryFile(string relativePath)

@@ -5,13 +5,13 @@ import argparse, importlib.util, hashlib, re, struct, zipfile
 SPEC = importlib.util.spec_from_file_location("pe_pdb", Path(__file__).resolve().parents[1] / "DisplayProfileManager.SetupBootstrap" / "validate-pdb-path.py")
 PE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PE)
-# Recognized user-home roots, ASCII and UTF-16LE. Not a universal secret scanner.
-HOME = re.compile(rb"(?:[A-Za-z]:[\\\\/]+Users[\\\\/]+|/(?:home|Users)/)[^\\x00\\r\\n]{1,160}", re.I)
+# Recognized user-home roots in ASCII and UTF-16LE. Not a universal secret scanner.
+HOME = re.compile(rb"(?:[A-Za-z]:[\\/]+Users[\\/]+|/(?:home|Users)/)[^\x00\r\n]{1,160}", re.I)
 HOME_TEXT = re.compile(r"(?:[A-Za-z]:[/\\]Users[/\\]|/(?:home|Users)/)[^\x00\r\n]{1,160}", re.I)
 
 def safe_zip_name(name):
     # ZIP entries are POSIX paths. Reject Windows/UNC/ADS and mixed-separator traversal.
-    if not name or chr(92) in name or ":" in name or "\\x00" in name:
+    if not name or chr(92) in name or ":" in name or "\x00" in name:
         raise ValueError(f"Unsafe ZIP name: {name!r}")
     posix = PurePosixPath(name)
     win = PureWindowsPath(name)
@@ -19,8 +19,6 @@ def safe_zip_name(name):
         raise ValueError(f"Rooted ZIP name: {name!r}")
     if any(part in ("", ".", "..") for part in name.split("/")):
         raise ValueError(f"Unsafe ZIP path components: {name!r}")
-    if any(part == ".." for part in name.replace("\\\\", "/").split("/")):
-        raise ValueError(f"Traversing ZIP entry: {name!r}")
 
 
 def clean(data):
@@ -63,6 +61,8 @@ def check_pe_machine(data, expected):
     magic = struct.unpack_from("<H", data, optional_start)[0]
     if magic not in (0x10b, 0x20b) or optional_size < (96 if magic == 0x10b else 112):
         raise ValueError("Invalid PE optional header magic/size")
+    if magic != (0x10b if expected == 0x014c else 0x20b):
+        raise ValueError("PE optional header does not match the architecture")
     section_start = optional_start + optional_size
     if sections > (len(data) - section_start) // 40:
         raise ValueError("Truncated PE section table")
@@ -81,13 +81,21 @@ def check_portable(path, *, expected_machine=None):
         names=archive.namelist()
         if len(names)!=len(set(names)): raise ValueError("Duplicate ZIP member")
         expected={"DisplayProfileManager.exe","DisplayProfileManager.dll","ShellExt.dll","LICENSE","THIRD-PARTY-LICENSES.md"}
+        module = "AmdVrr.dll"
+        copies = [name for name in names if PurePosixPath(name).name.casefold() == module.casefold()]
+        if copies != ([module] if expected_machine in (0x8664, 0x014c) else []):
+            raise ValueError("Unexpected FreeSync module layout")
+        if any(PurePosixPath(n).name.casefold().startswith("amdadlx") for n in names):
+            raise ValueError("AMD driver runtime in portable archive")
         if not expected <= set(names): raise ValueError("Missing required portable members")
+        if any(PurePosixPath(n).suffix.casefold() in (".pdb", ".xml", ".tmp", ".log", ".exp", ".lib") for n in names):
+            raise ValueError("Build leftovers in portable archive")
         for item in archive.infolist():
             if item.is_dir(): raise ValueError("Directory ZIP member")
             safe_zip_name(item.filename)
             data=archive.read(item)
-            inspect_bytes(data, {"DisplayProfileManager.dll":"DisplayProfileManager.pdb","ShellExt.dll":"ShellExt.pdb"}.get(item.filename))
-            if item.filename in ('DisplayProfileManager.exe','DisplayProfileManager.dll','ShellExt.dll'):
+            inspect_bytes(data, {"DisplayProfileManager.dll":"DisplayProfileManager.pdb","ShellExt.dll":"ShellExt.pdb",module:"AmdVrr.pdb"}.get(item.filename))
+            if item.filename in ('DisplayProfileManager.exe','DisplayProfileManager.dll','ShellExt.dll',module):
                 check_pe_machine(data,expected_machine)
     return names
 
@@ -122,8 +130,8 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--repo",type=Path,required=True)
     parser.add_argument("--portable",type=Path,nargs=3,required=True)
-    parser.add_argument("--builder",type=Path,nargs="*")
-    parser.add_argument("--setup",type=Path,nargs="*")
+    parser.add_argument("--builder",type=Path,nargs="*",default=[])
+    parser.add_argument("--setup",type=Path,nargs="*",default=[])
     parser.add_argument("--candidate-info",type=Path)
     args=parser.parse_args()
     for p in args.portable:check_portable(p);print("PORTABLE_PASS",p.name)

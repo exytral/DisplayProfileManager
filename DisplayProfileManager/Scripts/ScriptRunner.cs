@@ -15,10 +15,7 @@ namespace DisplayProfileManager.Scripts
         private static readonly Logger _logger = LoggerHelper.GetLogger();
         private readonly ScriptLibrary _library;
 
-        internal ScriptRunner(ScriptLibrary library)
-        {
-            _library = library ?? throw new ArgumentNullException(nameof(library));
-        }
+        internal ScriptRunner(ScriptLibrary library) => _library = library ?? throw new ArgumentNullException(nameof(library));
 
         public void ExecuteScript(Script script)
         {
@@ -100,14 +97,11 @@ namespace DisplayProfileManager.Scripts
             };
         }
 
-        internal static void StartProcess(
-            ProcessStartInfo startInfo,
-            Func<ProcessStartInfo, IDisposable> startProcess = null)
+        internal static void StartProcess(ProcessStartInfo startInfo, Func<ProcessStartInfo, IDisposable> startProcess = null)
         {
             using var process = (startProcess ?? DefaultStartProcess)(startInfo);
         }
 
-        private static IDisposable DefaultStartProcess(ProcessStartInfo startInfo) =>
-            Process.Start(startInfo);
+        private static IDisposable DefaultStartProcess(ProcessStartInfo startInfo) => Process.Start(startInfo);
     }
 }

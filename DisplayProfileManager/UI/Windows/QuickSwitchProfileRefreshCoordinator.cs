@@ -8,10 +8,7 @@ namespace DisplayProfileManager.UI.Windows
     {
         private readonly Action _refresh;
 
-        internal QuickSwitchProfileRefreshCoordinator(Action refresh)
-        {
-            _refresh = refresh ?? throw new ArgumentNullException(nameof(refresh));
-        }
+        internal QuickSwitchProfileRefreshCoordinator(Action refresh) => _refresh = refresh ?? throw new ArgumentNullException(nameof(refresh));
 
         internal void OnProfilesLoaded(object sender, EventArgs e) => _refresh();
         internal void OnProfileAdded(object sender, Profile profile) => _refresh();

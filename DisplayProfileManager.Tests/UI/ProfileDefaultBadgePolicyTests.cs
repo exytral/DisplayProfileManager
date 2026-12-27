@@ -30,8 +30,7 @@ namespace DisplayProfileManager.Tests.UI
             Assert.IsTrue(second.IsDefault);
             Assert.IsTrue(first.IsActive);
             Assert.IsFalse(second.IsActive);
-            CollectionAssert.AreEqual(
-                new[] { "first:IsDefault", "second:IsDefault" }, notifications);
+            CollectionAssert.AreEqual(new[] { "first:IsDefault", "second:IsDefault" }, notifications);
 
             notifications.Clear();
             ProfileDefaultBadgePolicy.Synchronize(viewModels, null);

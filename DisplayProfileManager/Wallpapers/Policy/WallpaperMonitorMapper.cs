@@ -19,7 +19,9 @@ namespace DisplayProfileManager.Wallpapers.Policy
 
         internal static string NormalizeMonitorDevicePath(string path) => string.IsNullOrWhiteSpace(path) ? string.Empty : path.Trim().TrimEnd('\0');
 
-        internal static Dictionary<string, string> BuildMonitorMapFromCcd(IEnumerable<DisplayConfigInfo> activeDisplays, IEnumerable<string> attachedDesktopMonitorIds)
+        internal static Dictionary<string, string> BuildMonitorMapFromCcd(
+            IEnumerable<DisplayConfigInfo> activeDisplays,
+            IEnumerable<string> attachedDesktopMonitorIds)
         {
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (activeDisplays == null || attachedDesktopMonitorIds == null)
@@ -233,9 +235,7 @@ namespace DisplayProfileManager.Wallpapers.Policy
 
                     if (liveRect.HResult != HResultSOk || !liveRect.HasPositiveArea)
                     {
-                        string classification = liveRect.HResult == HResultSFalse
-                            ? "detached"
-                            : $"unavailable (HRESULT 0x{liveRect.HResult:X8})";
+                        string classification = liveRect.HResult == HResultSFalse ? "detached" : $"unavailable (HRESULT 0x{liveRect.HResult:X8})";
                         _logger.Warn($"Expected live Spotlight monitor {monitorId} is {classification} or has an invalid rectangle");
                         return false;
                     }

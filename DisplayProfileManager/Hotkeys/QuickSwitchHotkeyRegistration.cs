@@ -28,8 +28,9 @@ namespace DisplayProfileManager.Hotkeys
             _callback = callback ?? throw new ArgumentNullException(nameof(callback));
         }
 
-        internal QuickSwitchRegistrationResult Reconcile(bool enabled, HotkeyConfig requested)
+        internal QuickSwitchRegistrationResult Reconcile(bool enabled, HotkeyConfig requested, bool allowLockKeys = false)
         {
+            EnforceLockKeyPolicy(allowLockKeys);
             if (!enabled)
             {
                 Disable();
@@ -41,6 +42,12 @@ namespace DisplayProfileManager.Hotkeys
                 return QuickSwitchRegistrationResult.Failed;
             }
 
+            if (!allowLockKeys && KeyConverter.IsLockKey(requested.Key))
+            {
+                Disable();
+                return QuickSwitchRegistrationResult.Disabled;
+            }
+
             if (IsRegistered && RegisteredHotkey?.Equals(requested) == true)
             {
                 return QuickSwitchRegistrationResult.Unchanged;
@@ -48,7 +55,15 @@ namespace DisplayProfileManager.Hotkeys
 
             int virtualKey = KeyConverter.ToVirtualKey(requested.Key);
             uint modifiers = KeyConverter.ConvertModifierKeys(requested.ModifierKeys);
-            int replacementId = virtualKey == 0 ? -1 : _registrar.RegisterHotkey((uint)virtualKey, modifiers, _callback);
+            int replacementId = -1;
+            if (virtualKey != 0)
+            {
+                replacementId = _registrar.RegisterHotkey((uint)virtualKey, modifiers, () =>
+                {
+                    if (replacementId >= 0 && _hotkeyId == replacementId)
+                        _callback();
+                });
+            }
             if (replacementId < 0)
             {
                 return QuickSwitchRegistrationResult.Failed;
@@ -62,6 +77,12 @@ namespace DisplayProfileManager.Hotkeys
                 _registrar.UnregisterHotkey(previousId);
 
             return QuickSwitchRegistrationResult.Registered;
+        }
+
+        internal void EnforceLockKeyPolicy(bool allowLockKeys)
+        {
+            if (!allowLockKeys && RegisteredHotkey != null && KeyConverter.IsLockKey(RegisteredHotkey.Key))
+                Disable();
         }
 
         internal void Disable()

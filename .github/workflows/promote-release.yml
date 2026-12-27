@@ -1,0 +1,35 @@
+name: Promote release
+run-name: "Promote ${{ inputs.version }}"
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published prerelease to make the latest release, such as 1.2.3"
+        type: string
+        required: true
+      release-id:
+        description: "Leave empty. The 72-hour timer sets it to promote only the release it was started for"
+        type: string
+        required: false
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
+      queue: max
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Promote release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          RELEASE_ID: ${{ inputs.release-id }}
+        run: ./.github/scripts/finish-release.ps1 -Repository $env:GITHUB_REPOSITORY -Version $env:VERSION -ReleaseId "$env:RELEASE_ID"

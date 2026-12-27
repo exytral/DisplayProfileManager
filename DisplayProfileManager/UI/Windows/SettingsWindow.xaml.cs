@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -20,27 +20,34 @@ using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Settings;
 using DisplayProfileManager.Settings.Models;
+using DpmKeyConverter = DisplayProfileManager.Hotkeys.Interop.KeyConverter;
 
 namespace DisplayProfileManager.UI.Windows
 {
     public partial class SettingsWindow : Window
     {
+        private const string ReleasesPageUrl = "https://github.com/exytral/DisplayProfileManager/releases";
         private static readonly Logger _logger = LoggerHelper.GetLogger();
         private readonly SettingsService _settingsService;
         private readonly SettingsCoordinator _settingsCoordinator;
         private readonly IThemeService _themeService;
         private readonly ProfileService _profileService;
         private readonly Func<IDisposable> _suspendHotkeysForCapture;
+        private readonly Func<HotkeyCoordinator> _getHotkeyCoordinator;
+        private readonly AboutUpdateCheckCoordinator _aboutUpdateCheckCoordinator;
+        private UpdateCheckResult _latestAvailableUpdate;
+        private bool _hasManualUpdateResult;
+        private bool _isClosed;
         private bool _isLoadingSettings;
-        private bool _quickSwitchMutationPending;
-        private bool _closeAfterQuickSwitchMutation;
+        private readonly DeferredCloseGate _quickSwitchSave = new();
 
         internal SettingsWindow(
             SettingsService settingsService,
             SettingsCoordinator settingsCoordinator,
             IThemeService themeService,
             ProfileService profileService,
-            Func<IDisposable> suspendHotkeysForCapture)
+            Func<IDisposable> suspendHotkeysForCapture,
+            Func<HotkeyCoordinator> getHotkeyCoordinator)
         {
             InitializeComponent();
             _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
@@ -48,7 +55,13 @@ namespace DisplayProfileManager.UI.Windows
             _themeService = themeService ?? throw new ArgumentNullException(nameof(themeService));
             _profileService = profileService ?? throw new ArgumentNullException(nameof(profileService));
             _suspendHotkeysForCapture = suspendHotkeysForCapture ?? throw new ArgumentNullException(nameof(suspendHotkeysForCapture));
+            _getHotkeyCoordinator = getHotkeyCoordinator ?? throw new ArgumentNullException(nameof(getHotkeyCoordinator));
+            _aboutUpdateCheckCoordinator = new AboutUpdateCheckCoordinator(() =>
+                System.Windows.Application.Current is App app
+                    ? app.CheckForUpdatesAndNotifyAsync(notify: false, force: true, bypassStartupOptOut: true)
+                    : Task.FromResult<UpdateCheckResult>(null));
             QuickSwitchHotkeyEditor.CaptureScopeFactory = _suspendHotkeysForCapture;
+            QuickSwitchHotkeyEditor.AttachClearButton(QuickSwitchClearButton);
             _themeService.ThemeChanged += OnThemeChanged;
             _settingsService.SettingsChanged += OnSettingsChanged;
             Closed += OnSettingsWindowClosed;
@@ -67,7 +80,6 @@ namespace DisplayProfileManager.UI.Windows
             try
             {
                 CheckForUpdatesCheckBox.IsChecked = settings.CheckForUpdates;
-                AbortOnApplyFailureCheckBox.IsChecked = settings.AbortOnApplyFailure;
                 RollbackAfterApplyFailureCheckBox.IsChecked = settings.RollbackAfterApplyFailure;
                 RollbackToPreviousProfileRadio.IsChecked = settings.RollbackToPreviousProfile;
                 RollbackToSnapshotRadio.IsChecked = !settings.RollbackToPreviousProfile;
@@ -133,10 +145,7 @@ namespace DisplayProfileManager.UI.Windows
 
                 _themeService.RefreshThemes();
                 PopulateThemeComboBox();
-                string savedTheme = settings.Theme;
-                ThemeComboBox.SelectedItem = _themeService.AvailableThemes.Contains(savedTheme) || savedTheme == "System"
-                    ? savedTheme
-                    : "System";
+                SelectSavedTheme();
                 SelectComboBoxItemByTag(LanguageComboBox, settings.Language);
 
                 var liveAutoStart = _settingsCoordinator.IsAutoStartEnabled();
@@ -184,10 +193,9 @@ namespace DisplayProfileManager.UI.Windows
 
         private void OnSettingsWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            if (_quickSwitchMutationPending)
+            if (_quickSwitchSave.TryDeferClose())
             {
                 e.Cancel = true;
-                _closeAfterQuickSwitchMutation = true;
                 return;
             }
 
@@ -196,6 +204,7 @@ namespace DisplayProfileManager.UI.Windows
 
         private void OnSettingsWindowClosed(object sender, EventArgs e)
         {
+            _isClosed = true;
             QuickSwitchHotkeyEditor.CancelCapture();
             _themeService.ThemeChanged -= OnThemeChanged;
             _settingsService.SettingsChanged -= OnSettingsChanged;
@@ -203,18 +212,15 @@ namespace DisplayProfileManager.UI.Windows
 
         private void FinishQuickSwitchMutation()
         {
-            _quickSwitchMutationPending = false;
-            if (!_closeAfterQuickSwitchMutation) return;
-
-            _closeAfterQuickSwitchMutation = false;
-            Dispatcher.BeginInvoke(new Action(Close));
+            if (_quickSwitchSave.FinishAndTakeClose())
+                Dispatcher.BeginInvoke(new Action(Close));
         }
 
         private void OnSettingsChanged(object sender, AppSettings settings)
         {
             void Refresh()
             {
-                UpdateQuickSwitchControls(settings);
+                UpdateQuickSwitchControls(_settingsService.Settings);
                 RefreshHotkeyList();
             }
 
@@ -232,20 +238,27 @@ namespace DisplayProfileManager.UI.Windows
             _isLoadingSettings = true;
             try
             {
+                AllowLockKeysAsHotkeysCheckBox.IsChecked = settings.AllowLockKeysAsHotkeys;
                 QuickSwitchEnabledCheckBox.IsChecked = settings.QuickSwitchEnabled;
                 QuickSwitchUseActiveMonitorCheckBox.IsChecked = settings.QuickSwitchUseActiveMonitor;
-                QuickSwitchMousePositionRadio.IsChecked =
-                    settings.QuickSwitchActiveMonitorSource == QuickSwitchActiveMonitorSource.MousePosition;
-                QuickSwitchWindowFocusRadio.IsChecked =
-                    settings.QuickSwitchActiveMonitorSource == QuickSwitchActiveMonitorSource.WindowFocus;
+                QuickSwitchMousePositionRadio.IsChecked = settings.QuickSwitchActiveMonitorSource == QuickSwitchActiveMonitorSource.MousePosition;
+                QuickSwitchWindowFocusRadio.IsChecked = settings.QuickSwitchActiveMonitorSource == QuickSwitchActiveMonitorSource.WindowFocus;
                 QuickSwitchActiveMonitorSourcePanel.IsEnabled = settings.QuickSwitchUseActiveMonitor;
-                QuickSwitchActiveMonitorSourcePanel.Opacity =
-                    settings.QuickSwitchUseActiveMonitor ? 1.0 : UiOpacity.Inactive;
+                QuickSwitchActiveMonitorSourcePanel.Opacity = settings.QuickSwitchUseActiveMonitor ? 1.0 : UiOpacity.Inactive;
+                QuickSwitchHotkeyEditor.DataContext = settings;
                 QuickSwitchHotkeyEditor.HotkeyConfig = settings.QuickSwitchHotkey?.Clone() ?? new HotkeyConfig();
                 QuickSwitchHotkeyEditor.IsEnabled = true;
                 QuickSwitchHotkeyEditor.Opacity = 1.0;
                 QuickSwitchHotkeyEditor.ConflictingProfile = null;
-                QuickSwitchConflictWarning.Visibility = Visibility.Collapsed;
+                if (IsHotkeyUnavailable(settings.QuickSwitchHotkey, settings.AllowLockKeysAsHotkeys))
+                {
+                    QuickSwitchConflictWarning.Text = "⚠ Unavailable while \"Allow lock keys as hotkeys\" is off";
+                    QuickSwitchConflictWarning.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    QuickSwitchConflictWarning.Visibility = Visibility.Collapsed;
+                }
                 QuickSwitchClearButton.IsEnabled = settings.QuickSwitchHotkey?.Key != Key.None;
                 QuickSwitchClearButton.Opacity = QuickSwitchClearButton.IsEnabled ? 1.0 : UiOpacity.Inactive;
             }
@@ -255,32 +268,43 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
+        private async void AllowLockKeysAsHotkeysCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+
+            await _settingsService.SetAllowLockKeysAsHotkeysAsync(AllowLockKeysAsHotkeysCheckBox.IsChecked == true);
+            UpdateQuickSwitchControls(_settingsService.Settings);
+            RefreshHotkeyList();
+        }
+
         private async void QuickSwitchEnabledCheckBox_Changed(object sender, RoutedEventArgs e)
         {
             if (_isLoadingSettings) return;
 
-            await _settingsService.SetQuickSwitchEnabledAsync(QuickSwitchEnabledCheckBox.IsChecked == true);
+            var coordinator = _getHotkeyCoordinator();
+            var result = coordinator == null
+                ? QuickSwitchChangeResult.SaveFailed
+                : await coordinator.SetQuickSwitchEnabledAsync(QuickSwitchEnabledCheckBox.IsChecked == true);
             UpdateQuickSwitchControls(_settingsService.Settings);
+            if (result != QuickSwitchChangeResult.Saved)
+                ShowQuickSwitchChangeFailure(result);
         }
 
         private async void QuickSwitchUseActiveMonitorCheckBox_Changed(object sender, RoutedEventArgs e)
         {
             if (_isLoadingSettings) return;
 
-            await _settingsService.SetQuickSwitchUseActiveMonitorAsync(
-                QuickSwitchUseActiveMonitorCheckBox.IsChecked == true);
+            await _settingsService.SetQuickSwitchUseActiveMonitorAsync(QuickSwitchUseActiveMonitorCheckBox.IsChecked == true);
             UpdateQuickSwitchControls(_settingsService.Settings);
         }
 
         private async void QuickSwitchActiveMonitorSourceRadio_Changed(object sender, RoutedEventArgs e)
         {
-            if (_isLoadingSettings || sender is not RadioButton radio || radio.IsChecked != true)
-                return;
+            if (_isLoadingSettings || sender is not RadioButton radio || radio.IsChecked != true) return;
 
-            QuickSwitchActiveMonitorSource source =
-                ReferenceEquals(radio, QuickSwitchWindowFocusRadio)
-                    ? QuickSwitchActiveMonitorSource.WindowFocus
-                    : QuickSwitchActiveMonitorSource.MousePosition;
+            QuickSwitchActiveMonitorSource source = ReferenceEquals(radio, QuickSwitchWindowFocusRadio)
+                ? QuickSwitchActiveMonitorSource.WindowFocus
+                : QuickSwitchActiveMonitorSource.MousePosition;
 
             await _settingsService.SetQuickSwitchActiveMonitorSourceAsync(source);
             UpdateQuickSwitchControls(_settingsService.Settings);
@@ -288,36 +312,53 @@ namespace DisplayProfileManager.UI.Windows
 
         private async void QuickSwitchHotkeyEditor_HotkeyChanged(object sender, HotkeyConfig e)
         {
-            if (_isLoadingSettings || _quickSwitchMutationPending) return;
+            if (_isLoadingSettings || !_quickSwitchSave.TryBegin())
+            {
+                QuickSwitchHotkeyEditor.RejectPendingHotkey(_settingsService.GetQuickSwitchHotkey());
+                return;
+            }
 
-            _quickSwitchMutationPending = true;
             try
             {
+                if (IsHotkeyUnavailable(e, _settingsService.AreLockKeysAsHotkeysAllowed()))
+                {
+                    QuickSwitchHotkeyEditor.RejectPendingHotkey(_settingsService.GetQuickSwitchHotkey());
+                    UpdateQuickSwitchControls(_settingsService.Settings);
+                    return;
+                }
+
                 var conflictingProfile = FindQuickSwitchHotkeyConflict(_profileService.GetProfilesWithHotkeys(), e);
                 if (conflictingProfile != null)
                 {
                     QuickSwitchConflictWarning.Text = $"⚠ Already assigned to '{conflictingProfile.Name}'";
                     QuickSwitchConflictWarning.Visibility = Visibility.Visible;
-                    QuickSwitchHotkeyEditor.RejectPendingHotkey(
-                        _settingsService.GetQuickSwitchHotkey(),
-                        conflictingProfile.Name);
+                    QuickSwitchHotkeyEditor.RejectPendingHotkey(_settingsService.GetQuickSwitchHotkey(), conflictingProfile.Name);
                     return;
                 }
 
                 QuickSwitchConflictWarning.Visibility = Visibility.Collapsed;
                 QuickSwitchHotkeyEditor.ConflictingProfile = null;
 
-                bool saved = await _settingsService.SetQuickSwitchHotkeyAsync(e);
-                if (saved)
+                var result = await (_getHotkeyCoordinator()?.SetQuickSwitchHotkeyAsync(e) ?? Task.FromResult(QuickSwitchChangeResult.SaveFailed));
+                if (result == QuickSwitchChangeResult.Saved)
                 {
                     QuickSwitchHotkeyEditor.AcceptPendingHotkey(_settingsService.GetQuickSwitchHotkey());
                     RefreshHotkeyList();
                 }
+                else if (result == QuickSwitchChangeResult.PolicyDenied)
+                {
+                    QuickSwitchHotkeyEditor.RejectPendingHotkey(_settingsService.GetQuickSwitchHotkey());
+                    UpdateQuickSwitchControls(_settingsService.Settings);
+                    QuickSwitchConflictWarning.Text = $"⚠ Shortcut {e} was not saved because \"Allow lock keys as hotkeys\" is off";
+                    QuickSwitchConflictWarning.Visibility = Visibility.Visible;
+                }
                 else
                 {
-                    QuickSwitchConflictWarning.Text = "⚠ Could not save shortcut";
-                    QuickSwitchConflictWarning.Visibility = Visibility.Visible;
-                    QuickSwitchHotkeyEditor.RejectPendingHotkey(_settingsService.GetQuickSwitchHotkey(), "Save failed");
+                    QuickSwitchHotkeyEditor.RejectPendingHotkey(
+                        _settingsService.GetQuickSwitchHotkey(),
+                        result == QuickSwitchChangeResult.Unavailable ? "Shortcut unavailable" : "Save failed");
+                    UpdateQuickSwitchControls(_settingsService.Settings);
+                    ShowQuickSwitchChangeFailure(result);
                 }
             }
             finally
@@ -326,35 +367,38 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
-        private void QuickSwitchClearButton_PreviewMouseDown(object sender, MouseButtonEventArgs e)
-        {
-            QuickSwitchHotkeyEditor.BeginExternalCommit();
-        }
-
         private async void QuickSwitchClearButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_isLoadingSettings || _quickSwitchMutationPending) return;
+            if (_isLoadingSettings || !_quickSwitchSave.TryBegin()) return;
 
-            bool capturePending = QuickSwitchHotkeyEditor.IsCommitPending;
-            _quickSwitchMutationPending = true;
+            bool capturePending = QuickSwitchHotkeyEditor.TakeExternalCommit();
             try
             {
-                bool saved = await _settingsService.ClearQuickSwitchHotkeyAsync();
-                if (saved)
+                var result = await (_getHotkeyCoordinator()?.ClearQuickSwitchHotkeyAsync() ?? Task.FromResult(QuickSwitchChangeResult.SaveFailed));
+                if (result == QuickSwitchChangeResult.Saved)
                 {
                     if (capturePending)
                         QuickSwitchHotkeyEditor.AcceptPendingHotkey(new HotkeyConfig());
                     UpdateQuickSwitchControls(_settingsService.Settings);
                 }
-                else if (capturePending)
+                else
                 {
-                    QuickSwitchHotkeyEditor.RejectPendingHotkey(_settingsService.GetQuickSwitchHotkey(), "Save failed");
+                    if (capturePending)
+                        QuickSwitchHotkeyEditor.RejectPendingHotkey(_settingsService.GetQuickSwitchHotkey(), "Save failed");
+                    UpdateQuickSwitchControls(_settingsService.Settings);
+                    ShowQuickSwitchChangeFailure(result);
                 }
             }
             finally
             {
                 FinishQuickSwitchMutation();
             }
+        }
+
+        private void ShowQuickSwitchChangeFailure(QuickSwitchChangeResult result)
+        {
+            QuickSwitchConflictWarning.Text = result == QuickSwitchChangeResult.Unavailable ? "⚠ Shortcut unavailable" : "⚠ Could not save shortcut";
+            QuickSwitchConflictWarning.Visibility = Visibility.Visible;
         }
 
         private void OnThemeChanged(object sender, EventArgs e)
@@ -364,10 +408,13 @@ namespace DisplayProfileManager.UI.Windows
             try
             {
                 PopulateThemeComboBox();
-                ThemeComboBox.SelectedItem = _settingsService.Settings.Theme;
+                SelectSavedTheme();
 
                 RefreshHotkeyList();
-                BuildVersionLink();
+                if (_latestAvailableUpdate != null && _latestAvailableUpdate.UpdateAvailable)
+                    SetVersionAvailableLink(_latestAvailableUpdate);
+                else
+                    BuildVersionLink();
                 LoadLibraries();
                 LoadContributors();
             }
@@ -375,6 +422,15 @@ namespace DisplayProfileManager.UI.Windows
             {
                 _isLoadingSettings = wasLoading;
             }
+        }
+
+        private void SelectSavedTheme()
+        {
+            string savedTheme = _settingsService.Settings.Theme;
+            ThemeComboBox.SelectedItem = ThemeComboBox.Items
+                .Cast<string>()
+                .FirstOrDefault(t => string.Equals(t, savedTheme, StringComparison.OrdinalIgnoreCase))
+                ?? "System";
         }
 
         private void PopulateThemeComboBox()
@@ -425,7 +481,11 @@ namespace DisplayProfileManager.UI.Windows
             var imported = await _themeService.ImportThemeAsync(dialog.FileName);
             if (imported == null)
             {
-                MessageBox.Show("That file could not be imported as a theme. It must be a ResourceDictionary containing the required brush keys.", "Import failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(
+                    "That file could not be imported as a theme. It must be a ResourceDictionary containing the required brush keys.",
+                    "Import failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
                 return;
             }
 
@@ -438,21 +498,22 @@ namespace DisplayProfileManager.UI.Windows
             var theme = ThemeComboBox.SelectedItem as string;
             if (!_themeService.IsUserTheme(theme)) return;
 
-            if (MessageBox.Show($"Delete the theme '{theme}'? The file is removed from the Themes folder.", "Delete theme", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(
+                $"Delete the theme '{theme}'? The file is removed from the Themes folder.",
+                "Delete theme",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
 
             if (await _themeService.DeleteThemeAsync(theme))
             {
                 PopulateThemeComboBox();
 
-                ThemeComboBox.SelectedItem = _settingsService.Settings.Theme;
+                SelectSavedTheme();
                 UpdateDeleteThemeButtonState();
             }
         }
 
-        private void UpdateDeleteThemeButtonState()
-        {
-            DeleteThemeButton.IsEnabled = _themeService.IsUserTheme(ThemeComboBox.SelectedItem as string);
-        }
+        private void UpdateDeleteThemeButtonState() => DeleteThemeButton.IsEnabled = _themeService.IsUserTheme(ThemeComboBox.SelectedItem as string);
 
         private async void CheckForUpdatesCheckBox_Changed(object sender, RoutedEventArgs e)
         {
@@ -465,7 +526,11 @@ namespace DisplayProfileManager.UI.Windows
                 await AppendUpdateAvailableAsync(force: true, notify: true);
             else
             {
-                BuildVersionLink();
+                if (!_hasManualUpdateResult)
+                {
+                    _latestAvailableUpdate = null;
+                    BuildVersionLink();
+                }
                 if (Owner is MainWindow main)
                     main.ClearUpdateNotice();
             }
@@ -502,14 +567,18 @@ namespace DisplayProfileManager.UI.Windows
                     }
 
                     if (result == AutoStartOperationResult.Canceled)
-                        MessageBox.Show("Administrator approval was canceled. The requested auto-start change was not completed.", "Auto-start", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    {
+                        MessageBox.Show(
+                            "Administrator approval was canceled. The requested auto-start change was not completed.",
+                            "Auto-start",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    }
                     else
                     {
                         MessageBox.Show(
                             $"Failed to {(isChecked ? "enable" : "disable")} auto-start. " +
-                            (isChecked
-                                ? "Administrator privileges may be required for setup."
-                                : "Please check the logs for more details."),
+                            (isChecked ? "Administrator privileges may be required for setup." : "Please check the logs for more details."),
                             "Error",
                             MessageBoxButton.OK,
                             MessageBoxImage.Error);
@@ -529,8 +598,7 @@ namespace DisplayProfileManager.UI.Windows
                 _isLoadingSettings = true;
                 try
                 {
-                    StartWithWindowsCheckBox.IsChecked =
-                        _settingsService.Settings.StartWithWindows;
+                    StartWithWindowsCheckBox.IsChecked = _settingsService.Settings.StartWithWindows;
                 }
                 finally
                 {
@@ -554,8 +622,7 @@ namespace DisplayProfileManager.UI.Windows
                     _isLoadingSettings = true;
                     try
                     {
-                        StartInSystemTrayCheckBox.IsChecked =
-                            _settingsService.Settings.StartInSystemTray;
+                        StartInSystemTrayCheckBox.IsChecked = _settingsService.Settings.StartInSystemTray;
                     }
                     finally
                     {
@@ -563,9 +630,21 @@ namespace DisplayProfileManager.UI.Windows
                     }
 
                     if (result == AutoStartOperationResult.Canceled)
-                        MessageBox.Show("Administrator approval was canceled. The requested tray-at-start change was not completed.", "Auto-start", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    {
+                        MessageBox.Show(
+                            "Administrator approval was canceled. The requested tray-at-start change was not completed.",
+                            "Auto-start",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    }
                     else
-                        MessageBox.Show($"Failed to {(isChecked ? "enable" : "disable")} start in system tray. " + "Please check the logs for more details.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                    {
+                        MessageBox.Show(
+                            $"Failed to {(isChecked ? "enable" : "disable")} start in system tray. " + "Please check the logs for more details.",
+                            "Error",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Error);
+                    }
                 }
             }
             catch (Exception ex)
@@ -598,7 +677,11 @@ namespace DisplayProfileManager.UI.Windows
                 {
                     if (!SettingsCoordinator.IsRunningAsAdmin())
                     {
-                        var result = MessageBox.Show("Windows will prompt for elevation to create the scheduled task.\n\nContinue?", "Quick Launch setup", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                        var result = MessageBox.Show(
+                            "Windows will prompt for elevation to create the scheduled task.\n\nContinue?",
+                            "Quick Launch setup",
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Warning);
 
                         if (result == MessageBoxResult.No)
                         {
@@ -615,7 +698,13 @@ namespace DisplayProfileManager.UI.Windows
                 if (operationResult != AutoStartOperationResult.Success)
                 {
                     if (operationResult == AutoStartOperationResult.Canceled)
-                        MessageBox.Show("Administrator approval was canceled. Auto-start mode was not changed.", "Auto-start", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    {
+                        MessageBox.Show(
+                            "Administrator approval was canceled. Auto-start mode was not changed.",
+                            "Auto-start",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    }
                     else
                     {
                         MessageBox.Show(
@@ -680,9 +769,9 @@ namespace DisplayProfileManager.UI.Windows
         {
             var versionLink = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(AboutInfoProvider.GetInformationalVersion()))
             {
-                NavigateUri = new Uri("https://github.com/exytral/DisplayProfileManager/releases"),
-                Foreground = (Brush)FindResource("LinkBrush")
+                NavigateUri = new Uri(ReleasesPageUrl)
             };
+            versionLink.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "LinkBrush");
             versionLink.RequestNavigate += Hyperlink_RequestNavigate;
 
             VersionTextBlock.Inlines.Clear();
@@ -742,13 +831,6 @@ namespace DisplayProfileManager.UI.Windows
             var isChecked = ShowNotificationsCheckBox.IsChecked ?? false;
             await _settingsService.SetNotificationsAsync(isChecked);
         }
-        private async void AbortOnApplyFailureCheckBox_Changed(object sender, RoutedEventArgs e)
-        {
-            if (_isLoadingSettings) return;
-
-            await _settingsService.SetAbortOnApplyFailureAsync(AbortOnApplyFailureCheckBox.IsChecked ?? false);
-            UpdateDisplayRecoveryUiState();
-        }
 
         private async void RollbackAfterApplyFailureCheckBox_Changed(object sender, RoutedEventArgs e)
         {
@@ -767,11 +849,7 @@ namespace DisplayProfileManager.UI.Windows
 
         private void UpdateDisplayRecoveryUiState()
         {
-            bool aborting = AbortOnApplyFailureCheckBox.IsChecked == true;
-            bool rollingBack = aborting && RollbackAfterApplyFailureCheckBox.IsChecked == true;
-
-            RollbackAfterApplyFailureCheckBox.IsEnabled = aborting;
-            RollbackAfterApplyFailureCheckBox.Opacity = aborting ? 1.0 : UiOpacity.Inactive;
+            bool rollingBack = RollbackAfterApplyFailureCheckBox.IsChecked == true;
 
             RollbackToPreviousProfileRadio.IsEnabled = rollingBack;
             RollbackToPreviousProfileRadio.Opacity = rollingBack ? 1.0 : UiOpacity.Inactive;
@@ -795,7 +873,11 @@ namespace DisplayProfileManager.UI.Windows
             if (enabled && !ShellExtensionDllExists(out string dllPath))
             {
                 _logger.Warn($"Desktop context menu not enabled — ShellExt.dll missing from {dllPath}");
-                MessageBox.Show($"ShellExt.dll was not found next to the application.\n\nExpected at:\n{dllPath}\n\nThe desktop context menu cannot be enabled without it. Reinstalling restores the file.", "Desktop context menu unavailable", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(
+                    $"ShellExt.dll was not found next to the application.\n\nExpected at:\n{dllPath}\n\nThe desktop context menu cannot be enabled without it. Reinstalling restores the file.",
+                    "Desktop context menu unavailable",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
 
                 _isLoadingSettings = true;
                 DesktopContextMenuCheckBox.IsChecked = false;
@@ -815,7 +897,9 @@ namespace DisplayProfileManager.UI.Windows
                 enabled
                     ? "The desktop context menu could not be registered. Error recorded in logs."
                     : "The desktop context menu could not be unregistered. Error recorded in logs.",
-                "Desktop context menu", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "Desktop context menu",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
         }
 
         private async void ManageStartMenuProfileShortcutsCheckBox_Changed(object sender, RoutedEventArgs e)
@@ -842,7 +926,9 @@ namespace DisplayProfileManager.UI.Windows
                 enabled
                     ? "Profile shortcuts could not be created in the Start Menu. Error recorded in logs."
                     : "Managed profile shortcuts could not be removed from the Start Menu. Error recorded in logs.",
-                "Start Menu profile shortcuts", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "Start Menu profile shortcuts",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
         }
 
         private void RefreshHotkeyList()
@@ -853,6 +939,7 @@ namespace DisplayProfileManager.UI.Windows
 
                 var profilesWithHotkeys = _profileService.GetProfilesWithHotkeys();
                 var quickSwitchHotkey = _settingsService.GetQuickSwitchHotkey();
+                bool allowLockKeys = _settingsService.AreLockKeysAsHotkeysAllowed();
                 bool hasQuickSwitchHotkey = ShouldShowConfiguredQuickSwitch(quickSwitchHotkey);
 
                 if (profilesWithHotkeys.Count == 0 && !hasQuickSwitchHotkey)
@@ -870,10 +957,22 @@ namespace DisplayProfileManager.UI.Windows
                 else
                 {
                     if (hasQuickSwitchHotkey)
-                        AddConfiguredHotkeyItem("Quick Switch", quickSwitchHotkey, _settingsService.IsQuickSwitchEnabled());
+                    {
+                        AddConfiguredHotkeyItem(
+                            "Quick Switch",
+                            quickSwitchHotkey,
+                            _settingsService.IsQuickSwitchEnabled(),
+                            IsHotkeyUnavailable(quickSwitchHotkey, allowLockKeys));
+                    }
 
                     foreach (var profile in profilesWithHotkeys)
-                        AddConfiguredHotkeyItem(profile.Name, profile.HotkeyConfig, profile.HotkeyConfig.IsEnabled);
+                    {
+                        AddConfiguredHotkeyItem(
+                            profile.Name,
+                            profile.HotkeyConfig,
+                            profile.HotkeyConfig.IsEnabled,
+                            IsHotkeyUnavailable(profile.HotkeyConfig, allowLockKeys));
+                    }
                 }
             }
             catch (Exception ex)
@@ -882,13 +981,23 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
-        internal static Profile FindQuickSwitchHotkeyConflict(System.Collections.Generic.IEnumerable<Profile> profiles, HotkeyConfig requested) =>
-            HotkeyConflictPolicy.FindProfileConflict(profiles, requested);
+        internal static Profile FindQuickSwitchHotkeyConflict(System.Collections.Generic.IEnumerable<Profile> profiles, HotkeyConfig requested) => HotkeyConflictPolicy.FindProfileConflict(profiles, requested);
 
-        internal static bool ShouldShowConfiguredQuickSwitch(HotkeyConfig hotkey) =>
-            HotkeyConflictPolicy.IsAssigned(hotkey);
+        internal static bool ShouldShowConfiguredQuickSwitch(HotkeyConfig hotkey) => HotkeyConflictPolicy.IsAssigned(hotkey);
 
-        private void AddConfiguredHotkeyItem(string name, HotkeyConfig hotkey, bool enabled)
+        internal static bool IsHotkeyUnavailable(HotkeyConfig hotkey, bool allowLockKeys) => hotkey != null && hotkey.Key != Key.None && !allowLockKeys && DpmKeyConverter.IsLockKey(hotkey.Key);
+
+        internal static string FormatConfiguredHotkeyStatus(bool enabled, bool unavailable)
+        {
+            if (unavailable)
+            {
+                return "(Unavailable)";
+            }
+
+            return enabled ? "(Enabled)" : "(Disabled)";
+        }
+
+        private void AddConfiguredHotkeyItem(string name, HotkeyConfig hotkey, bool enabled, bool unavailable)
         {
             var hotkeyItem = new StackPanel
             {
@@ -910,21 +1019,17 @@ namespace DisplayProfileManager.UI.Windows
                 Style = (Style)FindResource("PrimaryTextBlockStyle"),
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = enabled
-                    ? (Brush)FindResource("PrimaryTextBrush")
-                    : (Brush)FindResource("TertiaryTextBrush"),
+                Foreground = enabled && !unavailable ? (Brush)FindResource("PrimaryTextBrush") : (Brush)FindResource("TertiaryTextBrush"),
                 Margin = new Thickness(8, 0, 0, 0)
             });
 
             hotkeyItem.Children.Add(new TextBlock
             {
-                Text = enabled ? "(Enabled)" : "(Disabled)",
+                Text = FormatConfiguredHotkeyStatus(enabled, unavailable),
                 Style = (Style)FindResource("PrimaryTextBlockStyle"),
                 FontSize = 11,
-                FontStyle = enabled ? FontStyles.Normal : FontStyles.Italic,
-                Foreground = enabled
-                    ? (Brush)FindResource("SuccessButtonBackgroundBrush")
-                    : (Brush)FindResource("TertiaryTextBrush"),
+                FontStyle = enabled && !unavailable ? FontStyles.Normal : FontStyles.Italic,
+                Foreground = enabled && !unavailable ? (Brush)FindResource("SuccessButtonBackgroundBrush") : (Brush)FindResource("TertiaryTextBrush"),
                 Margin = new Thickness(8, 0, 0, 0)
             });
 
@@ -953,27 +1058,111 @@ namespace DisplayProfileManager.UI.Windows
             }
         }
 
+        private async void CheckForUpdatesNowButton_Click(object sender, RoutedEventArgs e)
+        {
+            var outcome = await _aboutUpdateCheckCoordinator.CheckNowAsync(SetCheckForUpdatesBusyState);
+            if (outcome == null) return;
+            if (_isClosed || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+
+            ApplyAboutUpdateCheckOutcome(outcome);
+        }
+
+        private void SetCheckForUpdatesBusyState(bool busy)
+        {
+            if (_isClosed || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+
+            CheckForUpdatesNowButton.IsEnabled = !busy;
+            CheckForUpdatesNowButton.Opacity = busy ? UiOpacity.Inactive : 1.0;
+        }
+
+        private static Uri ParseReleaseUri(string releaseUrl) => Uri.TryCreate(releaseUrl, UriKind.Absolute, out var parsedUri) ? parsedUri : new Uri(ReleasesPageUrl);
+
+        private void ApplyAboutUpdateCheckOutcome(AboutUpdateCheckOutcome outcome)
+        {
+            _hasManualUpdateResult = true;
+            UpdateCheckStatusTextBlock.Inlines.Clear();
+
+            if (outcome.Kind == AboutUpdateCheckOutcomeKind.UpdateInCooldown)
+            {
+                _latestAvailableUpdate = null;
+                BuildVersionLink();
+                AddReleaseLink(outcome.Message, ParseReleaseUri(outcome.ReleaseUrl));
+                return;
+            }
+
+            if (outcome.Kind == AboutUpdateCheckOutcomeKind.UpdateAvailable)
+            {
+                var releaseUri = ParseReleaseUri(outcome.ReleaseUrl);
+                _latestAvailableUpdate = new UpdateCheckResult
+                {
+                    UpdateAvailable = true,
+                    LatestVersion = outcome.LatestVersion,
+                    ReleaseUrl = outcome.ReleaseUrl
+                };
+
+                AddReleaseLink(outcome.Message, releaseUri);
+                SetVersionAvailableLink(outcome.LatestVersion, releaseUri);
+                return;
+            }
+
+            _latestAvailableUpdate = null;
+            BuildVersionLink();
+            UpdateCheckStatusTextBlock.Inlines.Add(new System.Windows.Documents.Run(outcome.Message));
+            UpdateCheckStatusTextBlock.Visibility = Visibility.Visible;
+        }
+
+        private void AddReleaseLink(string message, Uri releaseUri)
+        {
+            UpdateCheckStatusTextBlock.Inlines.Add(new System.Windows.Documents.Run(message + " "));
+            var releaseLink = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("View release"))
+            {
+                NavigateUri = releaseUri
+            };
+            releaseLink.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "LinkBrush");
+            releaseLink.RequestNavigate += Hyperlink_RequestNavigate;
+            UpdateCheckStatusTextBlock.Inlines.Add(releaseLink);
+            UpdateCheckStatusTextBlock.Visibility = Visibility.Visible;
+        }
+
+        private void SetVersionAvailableLink(UpdateCheckResult result) => SetVersionAvailableLink(result.LatestVersion, ParseReleaseUri(result.ReleaseUrl));
+
+        private void SetVersionAvailableLink(string latestVersion, Uri releaseUri)
+        {
+            var link = new System.Windows.Documents.Hyperlink(
+                new System.Windows.Documents.Run($"({latestVersion} available)"))
+            {
+                NavigateUri = releaseUri
+            };
+            link.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "LinkBrush");
+            link.RequestNavigate += Hyperlink_RequestNavigate;
+
+            VersionTextBlock.Inlines.Clear();
+            VersionTextBlock.Inlines.Add(new System.Windows.Documents.Run(AboutInfoProvider.GetInformationalVersion() + " "));
+            VersionTextBlock.Inlines.Add(link);
+        }
+
         private async Task AppendUpdateAvailableAsync(bool force = false, bool notify = false)
         {
-            var result = System.Windows.Application.Current is not App app
-                ? null
-                : await app.CheckForUpdatesAndNotifyAsync(notify: notify, force: force);
-            if (result == null || !result.UpdateAvailable) return;
+            var result = System.Windows.Application.Current is not App app ? null : await app.CheckForUpdatesAndNotifyAsync(notify: notify, force: force);
+            if (result == null) return;
+            if (_isClosed || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
 
             Dispatcher.Invoke(() =>
             {
-                var link = new System.Windows.Documents.Hyperlink(
-                    new System.Windows.Documents.Run($"({result.LatestVersion} available)"))
-                {
-                    NavigateUri = new Uri("https://github.com/exytral/DisplayProfileManager/releases"),
-                    Foreground = (Brush)FindResource("LinkBrush")
-                };
-                link.RequestNavigate += Hyperlink_RequestNavigate;
-
-                VersionTextBlock.Inlines.Clear();
-                VersionTextBlock.Inlines.Add(new System.Windows.Documents.Run(AboutInfoProvider.GetInformationalVersion() + " "));
-                VersionTextBlock.Inlines.Add(link);
+                if (_isClosed || !_settingsService.ShouldCheckForUpdates()) return;
+                ApplyAutomaticUpdateResult(result);
             });
+        }
+
+        private void ApplyAutomaticUpdateResult(UpdateCheckResult result)
+        {
+            if (_hasManualUpdateResult) return;
+
+            _latestAvailableUpdate = result.UpdateAvailable ? result : null;
+            if (result.UpdateAvailable)
+                SetVersionAvailableLink(result);
+            else
+                BuildVersionLink();
         }
 
         private void LoadLibraries()
@@ -982,14 +1171,7 @@ namespace DisplayProfileManager.UI.Windows
             {
                 LibrariesPanel.Children.Clear();
 
-                var libraries = new[]
-                {
-                    new { Name = AboutInfoProvider.Libraries.NewtonsoftName, Version = AboutInfoProvider.Libraries.NewtonsoftVersion, License = AboutInfoProvider.Libraries.NewtonsoftLicense, Url = AboutInfoProvider.Libraries.NewtonsoftUrl, Description = "JSON serialization" },
-                    new { Name = AboutInfoProvider.Libraries.NLogName, Version = AboutInfoProvider.Libraries.NLogVersion, License = AboutInfoProvider.Libraries.NLogLicense, Url = AboutInfoProvider.Libraries.NLogUrl, Description = "Logging framework" },
-                    new { Name = AboutInfoProvider.Libraries.SystemManagementName, Version = AboutInfoProvider.Libraries.SystemManagementVersion, License = AboutInfoProvider.Libraries.SystemManagementLicense, Url = AboutInfoProvider.Libraries.SystemManagementUrl, Description = "Windows system management" },
-                };
-
-                foreach (var library in libraries)
+                foreach (var library in AboutInfoProvider.Libraries.All)
                 {
                     var libraryPanel = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
 
@@ -1031,83 +1213,14 @@ namespace DisplayProfileManager.UI.Windows
             {
                 ContributorsPanel.Children.Clear();
 
-                var contributors = new[]
+                foreach (var contributor in AboutInfoProvider.Contributors.All)
                 {
-                    new
-                    {
-                        Name        = AboutInfoProvider.Contributors.ExytralName,
-                        Url         = AboutInfoProvider.Contributors.ExytralUrl,
-                        LinkLabel   = AboutInfoProvider.Contributors.ExytralLinkLabel,
-                        LinkUrl     = AboutInfoProvider.Contributors.ExytralLinkUrl,
-                        Description = AboutInfoProvider.Contributors.ExytralDesc,
-                        SubText     = "(community requests: custom profile icons by @ffgtthr)"
-                    },
-                    new
-                    {
-                        Name        = AboutInfoProvider.Contributors.VivittelName,
-                        Url         = AboutInfoProvider.Contributors.VivittelUrl,
-                        LinkLabel   = AboutInfoProvider.Contributors.VivittelLinkLabel,
-                        LinkUrl     = AboutInfoProvider.Contributors.VivittelLinkUrl,
-                        Description = AboutInfoProvider.Contributors.VivittelDesc,
-                        SubText     = (string)null
-                    },
-                    new
-                    {
-                        Name        = AboutInfoProvider.Contributors.JasonMurrayName,
-                        Url         = AboutInfoProvider.Contributors.JasonMurrayUrl,
-                        LinkLabel   = AboutInfoProvider.Contributors.JasonMurrayLinkLabel,
-                        LinkUrl     = AboutInfoProvider.Contributors.JasonMurrayLinkUrl,
-                        Description = AboutInfoProvider.Contributors.JasonMurrayDesc,
-                        SubText     = (string)null
-                    },
-                    new
-                    {
-                        Name        = AboutInfoProvider.Contributors.Zac15987Name,
-                        Url         = AboutInfoProvider.Contributors.Zac15987Url,
-                        LinkLabel   = AboutInfoProvider.Contributors.Zac15987LinkLabel,
-                        LinkUrl     = AboutInfoProvider.Contributors.Zac15987LinkUrl,
-                        Description = AboutInfoProvider.Contributors.Zac15987Desc,
-                        SubText     = "(community requests: audio switching by @Catriks; hotkeys by @anodynos; monitor disable/enable by @xtrilla)"
-                    },
-                    new
-                    {
-                        Name        = AboutInfoProvider.Contributors.JarandalName,
-                        Url         = AboutInfoProvider.Contributors.JarandalUrl,
-                        LinkLabel   = AboutInfoProvider.Contributors.JarandalLinkLabel,
-                        LinkUrl     = AboutInfoProvider.Contributors.JarandalLinkUrl,
-                        Description = AboutInfoProvider.Contributors.JarandalDesc,
-                        SubText     = (string)null
-                    },
-                    new
-                    {
-                        Name        = AboutInfoProvider.Contributors.JonathanasdfName,
-                        Url         = AboutInfoProvider.Contributors.JonathanasdfUrl,
-                        LinkLabel   = AboutInfoProvider.Contributors.JonathanasdfLinkLabel,
-                        LinkUrl     = AboutInfoProvider.Contributors.JonathanasdfLinkUrl,
-                        Description = AboutInfoProvider.Contributors.JonathanasdfDesc,
-                        SubText     = (string)null
-                    },
-                    new
-                    {
-                        Name        = AboutInfoProvider.Contributors.RvahilarioName,
-                        Url         = AboutInfoProvider.Contributors.RvahilarioUrl,
-                        LinkLabel   = AboutInfoProvider.Contributors.RvahilarioLinkLabel,
-                        LinkUrl     = AboutInfoProvider.Contributors.RvahilarioLinkUrl,
-                        Description = AboutInfoProvider.Contributors.RvahilarioDesc,
-                        SubText     = (string)null
-                    }
-                };
-
-                foreach (var contributor in contributors)
-                {
-                    bool isBaseAuthor = contributor.Name == AboutInfoProvider.Contributors.Zac15987Name || contributor.Name == AboutInfoProvider.Contributors.ExytralName;
-
-                    double leftIndent = isBaseAuthor ? 0 : 8;
+                    double leftIndent = contributor.IsBaseAuthor ? 0 : 8;
                     var entryPanel = new StackPanel { Margin = new Thickness(leftIndent, 2, 0, 2) };
 
                     var linePanel = new WrapPanel { Orientation = Orientation.Horizontal };
 
-                    if (!isBaseAuthor)
+                    if (!contributor.IsBaseAuthor)
                     {
                         linePanel.Children.Add(new TextBlock
                         {
@@ -1133,15 +1246,8 @@ namespace DisplayProfileManager.UI.Windows
                         Foreground = (Brush)FindResource("TertiaryTextBrush")
                     });
 
-                    if (!string.IsNullOrEmpty(contributor.LinkLabel))
+                    if (contributor.Links.Length > 0)
                     {
-                        var refLink = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(contributor.LinkLabel))
-                        {
-                            NavigateUri = new Uri(contributor.LinkUrl),
-                            Foreground = (Brush)FindResource("LinkBrush")
-                        };
-                        refLink.RequestNavigate += Hyperlink_RequestNavigate;
-
                         var refBlock = new TextBlock
                         {
                             Style = (Style)FindResource("PrimaryTextBlockStyle"),
@@ -1149,7 +1255,20 @@ namespace DisplayProfileManager.UI.Windows
                             Foreground = (Brush)FindResource("TertiaryTextBrush")
                         };
                         refBlock.Inlines.Add(new System.Windows.Documents.Run(" ("));
-                        refBlock.Inlines.Add(refLink);
+                        for (int i = 0; i < contributor.Links.Length; i++)
+                        {
+                            if (i > 0)
+                                refBlock.Inlines.Add(new System.Windows.Documents.Run(", "));
+
+                            var reference = contributor.Links[i];
+                            var refLink = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(reference.Label))
+                            {
+                                NavigateUri = new Uri(reference.Url),
+                                Foreground = (Brush)FindResource("LinkBrush")
+                            };
+                            refLink.RequestNavigate += Hyperlink_RequestNavigate;
+                            refBlock.Inlines.Add(refLink);
+                        }
                         refBlock.Inlines.Add(new System.Windows.Documents.Run(")"));
                         linePanel.Children.Add(refBlock);
                     }

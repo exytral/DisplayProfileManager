@@ -1,4 +1,4 @@
-# Release-only PyInstaller freeze. No system PATH or Python installation changes.
+# Release-only PyInstaller freeze
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet("DPMShortcutBuilder", "DPMThemeBuilder")]
@@ -16,9 +16,9 @@ if (-not $PythonExe) {
     }
 }
 $PythonExe = (Resolve-Path -LiteralPath $PythonExe).Path
-$version = & $PythonExe -c "import sys; print('.'.join(map(str, sys.version_info[:3])))"
-if ($LASTEXITCODE -ne 0 -or $version -ne "3.13.15") {
-    throw "Release Builder requires Python 3.13.15, got '$version'"
+$version = & $PythonExe -c "import sys; print('.'.join(map(str, sys.version_info[:2])))"
+if ($LASTEXITCODE -ne 0 -or $version -ne "3.15") {
+    throw "Release Builder requires Python 3.15, got '$version'"
 }
 $basePython = & $PythonExe -c "import sys; print(sys.base_prefix)"
 if ($LASTEXITCODE -ne 0 -or -not $basePython) { throw "Cannot locate base Python" }
@@ -37,7 +37,7 @@ $buildPath = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -Unique
 $previousPath = $env:PATH
 $previousLocation = Get-Location
-$outside = Join-Path $env:TEMP "dpm-2.3-builder-release"
+$outside = Join-Path $env:TEMP "dpm-builder-release"
 $work = Join-Path $outside "work"
 $spec = Join-Path $outside "spec"
 $dist = Join-Path $outside "dist"
@@ -67,6 +67,7 @@ try {
     $packagingDist = Join-Path $PSScriptRoot "dist"
     New-Item -ItemType Directory -Force -Path $packagingDist | Out-Null
     Copy-Item -LiteralPath $built -Destination (Join-Path $packagingDist "$Builder.exe") -Force
+    if ($env:GITHUB_OUTPUT) { Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "analysis=$(Join-Path $work $Builder)" -Encoding utf8 }
 }
 finally {
     $env:PATH = $previousPath

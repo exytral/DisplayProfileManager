@@ -5,7 +5,7 @@
   "icon": null,
   "createdDate": "2026-10-01T00:00:00Z",
   "lastModifiedDate": "2026-10-01T00:00:00Z",
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "displaySettings": [
     {
       "deviceName": "DPM-DEMO-DISPLAY-11",

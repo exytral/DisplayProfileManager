@@ -16,20 +16,10 @@ namespace DisplayProfileManager.Wallpapers
         private const string SpotlightBuiltInMarker = @"MicrosoftWindows.Client.CBS_cw5n1h2txyewy\DesktopSpotlight\Assets\Images";
         private const string SpotlightIrisMarker = @"MicrosoftWindows.Client.CBS_cw5n1h2txyewy\LocalCache\Microsoft\IrisService";
         private const string SpotlightPackageName = "MicrosoftWindows.Client.CBS_cw5n1h2txyewy";
-        internal static string SpotlightIrisRoot => System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Packages",
-            SpotlightPackageName,
-            "LocalCache",
-            "Microsoft",
-            "IrisService");
-        internal static string SpotlightBuiltInRoot => System.IO.Path.Combine(
-            Environment.GetEnvironmentVariable("WINDIR") ?? string.Empty,
-            "SystemApps",
-            SpotlightPackageName,
-            "DesktopSpotlight",
-            "Assets",
-            "Images");
+
+        internal static string SpotlightIrisRoot => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages", SpotlightPackageName, "LocalCache", "Microsoft", "IrisService");
+
+        internal static string SpotlightBuiltInRoot => System.IO.Path.Combine(Environment.GetEnvironmentVariable("WINDIR") ?? string.Empty, "SystemApps", SpotlightPackageName, "DesktopSpotlight", "Assets", "Images");
 
         internal static string GetCurrentSpotlightWallpaperPath()
         {
@@ -44,8 +34,10 @@ namespace DisplayProfileManager.Wallpapers
                 return false;
             }
 
-            return path.IndexOf(SpotlightBuiltInMarker, StringComparison.OrdinalIgnoreCase) >= 0 || path.IndexOf(SpotlightIrisMarker, StringComparison.OrdinalIgnoreCase) >= 0;
+            return path.IndexOf(SpotlightBuiltInMarker, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   path.IndexOf(SpotlightIrisMarker, StringComparison.OrdinalIgnoreCase) >= 0;
         }
+
         internal static bool IsPathUnderRoot(string path, string root)
         {
             if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(root))
@@ -56,7 +48,9 @@ namespace DisplayProfileManager.Wallpapers
             try
             {
                 string fullPath = System.IO.Path.GetFullPath(path);
-                string fullRoot = System.IO.Path.GetFullPath(root).TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
+                string fullRoot = System.IO.Path
+                    .GetFullPath(root)
+                    .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
                 return fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
             }
             catch
@@ -65,8 +59,7 @@ namespace DisplayProfileManager.Wallpapers
             }
         }
 
-        internal static bool IsVerifiedSpotlightProviderPath(string path) =>
-            IsPathUnderRoot(path, SpotlightIrisRoot) || IsPathUnderRoot(path, SpotlightBuiltInRoot);
+        internal static bool IsVerifiedSpotlightProviderPath(string path) => IsPathUnderRoot(path, SpotlightIrisRoot) || IsPathUnderRoot(path, SpotlightBuiltInRoot);
 
         internal static string SelectSpotlightRepaintPath(
             IEnumerable<string> currentPaths,
@@ -110,6 +103,7 @@ namespace DisplayProfileManager.Wallpapers
 
             return null;
         }
+
         internal static bool IsUsableSpotlightProviderImage(string path)
         {
             if (!IsVerifiedSpotlightProviderPath(path) || !System.IO.File.Exists(path))
@@ -120,10 +114,7 @@ namespace DisplayProfileManager.Wallpapers
             try
             {
                 using var stream = System.IO.File.OpenRead(path);
-                var frame = BitmapFrame.Create(
-                    stream,
-                    BitmapCreateOptions.DelayCreation,
-                    BitmapCacheOption.None);
+                var frame = BitmapFrame.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
                 return frame.PixelWidth > 0 && frame.PixelHeight > 0;
             }
             catch (Exception ex)
@@ -145,10 +136,7 @@ namespace DisplayProfileManager.Wallpapers
             try
             {
                 using var stream = System.IO.File.OpenRead(path);
-                var frame = BitmapFrame.Create(
-                    stream,
-                    BitmapCreateOptions.DelayCreation,
-                    BitmapCacheOption.None);
+                var frame = BitmapFrame.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
                 return IsLandscapeImageDimensions(frame.PixelWidth, frame.PixelHeight);
             }
             catch (Exception ex)

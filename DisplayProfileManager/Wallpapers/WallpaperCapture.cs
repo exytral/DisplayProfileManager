@@ -56,11 +56,7 @@ namespace DisplayProfileManager.Wallpapers
                     }
                 }
 
-                snapshot.Mode = ClassifyWallpaperMode(
-                    backgroundType,
-                    slideshowActive,
-                    capturedPictures.Count > 0,
-                    providerPathSeen);
+                snapshot.Mode = ClassifyWallpaperMode(backgroundType, slideshowActive, capturedPictures.Count > 0, providerPathSeen);
                 if (ModeOwnsBackgroundColor(snapshot.Mode)) snapshot.SolidColorArgb = backgroundColor;
 
                 switch (snapshot.Mode)

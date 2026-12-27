@@ -9,8 +9,7 @@ namespace DisplayProfileManager.UI.Presentation
     {
         internal static void Synchronize(IEnumerable<ProfileViewModel> viewModels, string defaultProfileId)
         {
-            if (viewModels == null)
-                return;
+            if (viewModels == null) return;
 
             foreach (var viewModel in viewModels)
             {

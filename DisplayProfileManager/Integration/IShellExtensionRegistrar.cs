@@ -11,8 +11,7 @@ namespace DisplayProfileManager.Integration
         bool IsRegistered();
         ShellRegistrationMode GetRegistrationMode() => ShellRegistrationMode.Normal;
         bool Register();
-        bool Register(ShellRegistrationMode mode) =>
-            mode == ShellRegistrationMode.Normal && Register();
+        bool Register(ShellRegistrationMode mode) => mode == ShellRegistrationMode.Normal && Register();
         bool Unregister();
         bool RestartExplorer();
     }

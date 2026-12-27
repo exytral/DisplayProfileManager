@@ -8,12 +8,14 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
+
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Win32;
+
 using DisplayProfileManager.Settings;
 using DisplayProfileManager.Settings.Models;
 using DisplayProfileManager.Settings.Persistence;
 using DisplayProfileManager.UI.Themes;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Microsoft.Win32;
 
 namespace DisplayProfileManager.Tests.UI
 {
@@ -24,32 +26,36 @@ namespace DisplayProfileManager.Tests.UI
         {
             public string AppDataFolder => root;
             public string SettingsFilePath => Path.Combine(root, "unused.json");
+
             public Task<AppSettings> LoadAsync() => Task.FromResult(new AppSettings { Theme = "Theme" });
             public Task<bool> SaveAsync(AppSettings settings) => Task.FromResult(true);
         }
 
-        private static string Xml(string marker) => "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">"
-            + "<Color x:Key=\"BackgroundColor\">#112233</Color>"
-            + "<SolidColorBrush x:Key=\"WindowBackgroundBrush\" Color=\"" + marker + "\"/>"
-            + "<SolidColorBrush x:Key=\"PrimaryTextBrush\" Color=\"White\"/>"
-            + "<SolidColorBrush x:Key=\"ContentBackgroundBrush\" Color=\"Black\"/>"
-            + "<SolidColorBrush x:Key=\"BorderBrush\" Color=\"#334455\"/>"
-            + "<SolidColorBrush x:Key=\"ButtonBackgroundBrush\" Color=\"{DynamicResource {x:Static SystemColors.AccentColorKey}}\"/>"
-            + "<SolidColorBrush x:Key=\"ButtonForegroundBrush\" Color=\"White\"/>"
-            + "<DropShadowEffect x:Key=\"CardShadow\" Color=\"#222222\" BlurRadius=\"8\" Opacity=\"0.15\"/>"
-            + "</ResourceDictionary>";
+        private static string Xml(string marker)
+        {
+            return "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">"
+                + "<Color x:Key=\"BackgroundColor\">#112233</Color>"
+                + "<SolidColorBrush x:Key=\"WindowBackgroundBrush\" Color=\"" + marker + "\"/>"
+                + "<SolidColorBrush x:Key=\"PrimaryTextBrush\" Color=\"White\"/>"
+                + "<SolidColorBrush x:Key=\"ContentBackgroundBrush\" Color=\"Black\"/>"
+                + "<SolidColorBrush x:Key=\"BorderBrush\" Color=\"#334455\"/>"
+                + "<SolidColorBrush x:Key=\"ButtonBackgroundBrush\" Color=\"{DynamicResource {x:Static SystemColors.AccentColorKey}}\"/>"
+                + "<SolidColorBrush x:Key=\"ButtonForegroundBrush\" Color=\"White\"/>"
+                + "<DropShadowEffect x:Key=\"CardShadow\" Color=\"#222222\" BlurRadius=\"8\" Opacity=\"0.15\"/>"
+                + "</ResourceDictionary>";
+        }
 
-        private static Dictionary<string, ResourceDictionary> Themes(ThemeService s) =>
-            (Dictionary<string, ResourceDictionary>)typeof(ThemeService)
-                .GetField("_themes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(s)!;
+        private static Dictionary<string, ResourceDictionary> Themes(ThemeService s) => (Dictionary<string, ResourceDictionary>)typeof(ThemeService).GetField("_themes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(s)!;
 
-        private static SystemThemeProvider Provider(ThemeService s) =>
-            (SystemThemeProvider)typeof(ThemeService)
-                .GetField("_systemThemeProvider", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(s)!;
+        private static SystemThemeProvider Provider(ThemeService s) => (SystemThemeProvider)typeof(ThemeService).GetField("_systemThemeProvider", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(s)!;
 
-        private static void Raise(ThemeService s) =>
-            typeof(SystemThemeProvider).GetMethod("OnUserPreferenceChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(Provider(s), new object[] { null!, new UserPreferenceChangedEventArgs(UserPreferenceCategory.Color) });
+        private static void Raise(ThemeService s)
+        {
+            typeof(SystemThemeProvider).GetMethod(
+                "OnUserPreferenceChanged",
+                BindingFlags.Instance |
+                BindingFlags.NonPublic)!.Invoke(Provider(s), new object[] { null!, new UserPreferenceChangedEventArgs(UserPreferenceCategory.Color) });
+        }
 
         private static void RaiseMta(ThemeService s)
         {
@@ -59,7 +65,10 @@ namespace DisplayProfileManager.Tests.UI
             worker.IsBackground = true;
             worker.Start();
             Assert.IsTrue(worker.Join(TimeSpan.FromSeconds(8)), "MTA event was blocked/deadlocked");
-            if (error != null) Assert.Fail("MTA event raised " + error);
+            if (error != null)
+            {
+                Assert.Fail("MTA event raised " + error);
+            }
         }
 
         [TestMethod]
@@ -86,8 +95,7 @@ namespace DisplayProfileManager.Tests.UI
                     settings = new SettingsService(new MemoryStore(dir));
                     settings.LoadSettingsAsync().GetAwaiter().GetResult();
                     service = new ThemeService(settings);
-                    typeof(ThemeService).GetField("_store", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .SetValue(service, new ThemeStore(dir));
+                    typeof(ThemeService).GetField("_store", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(service, new ThemeStore(dir));
                     service.ThemeChanged += (_, __) => changes++;
                     service.InitializeTheme();
                     dispatcher = Dispatcher.CurrentDispatcher;
@@ -102,7 +110,10 @@ namespace DisplayProfileManager.Tests.UI
             try
             {
                 Assert.IsTrue(ready.Wait(TimeSpan.FromSeconds(12)), "STA UI fixture never initialized");
-                if (uiFailure != null) Assert.Fail("STA fixture failed: " + uiFailure);
+                if (uiFailure != null)
+                {
+                    Assert.Fail("STA fixture failed: " + uiFailure);
+                }
                 ResourceDictionary initial = null;
                 dispatcher.Invoke(() =>
                 {
@@ -129,38 +140,51 @@ namespace DisplayProfileManager.Tests.UI
                     RaiseMta(service);
                     File.WriteAllText(file, Xml("#AABBCC"));
                     RaiseMta(service);
-                    Assert.AreEqual(1, (int)typeof(ThemeService)
-                        .GetField("_accentRefreshQueued", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!,
+                    Assert.AreEqual(
+                        1,
+                        (int)typeof(ThemeService).GetField("_accentRefreshQueued", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!,
                         "Both MTA events should share one pending UI refresh");
                 }
                 finally { gateRelease.Set(); }
 
                 dispatcher.Invoke(() =>
                 {
-                    Assert.AreEqual(0, (int)typeof(ThemeService).GetField("_accentRefreshQueued", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!);
+                    Assert.AreEqual(
+                        0,
+                        (int)typeof(ThemeService).GetField("_accentRefreshQueued", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!);
                     var selected = Themes(service)["Theme"];
                     Assert.AreNotSame(initial, selected, "Custom theme dictionary should rebuild");
                     Assert.AreSame(selected, System.Windows.Application.Current.Resources.MergedDictionaries[^1], "No Light fallback");
                     Assert.AreEqual("Theme", settings.Settings.Theme);
-                    Assert.AreEqual((Color)ColorConverter.ConvertFromString("#AABBCC"),
-                        ((SolidColorBrush)selected["WindowBackgroundBrush"]).Color, "Most recent synthetic file content must win");
+                    Assert.AreEqual(
+                        (Color)ColorConverter.ConvertFromString("#AABBCC"),
+                        ((SolidColorBrush)selected["WindowBackgroundBrush"]).Color,
+                        "Most recent synthetic file content must win");
                     Assert.AreEqual(SystemColors.AccentColor, ((SolidColorBrush)selected["ButtonBackgroundBrush"]).Color);
                     foreach (var value in selected.Values)
                     {
-                        if (value is SolidColorBrush brush) Assert.IsTrue(brush.CheckAccess());
-                        if (value is DropShadowEffect effect) Assert.IsTrue(effect.CheckAccess());
+                        if (value is SolidColorBrush brush)
+                        {
+                            Assert.IsTrue(brush.CheckAccess());
+                        }
+                        if (value is DropShadowEffect effect)
+                        {
+                            Assert.IsTrue(effect.CheckAccess());
+                        }
                     }
                     Assert.AreEqual(afterUiControl + 1, changes, "Two pending MTA events should coalesce to one apply");
                 }, DispatcherPriority.Background);
-                if (unhandled != null) Assert.Fail("DispatcherUnhandledException: " + unhandled);
+                if (unhandled != null)
+                {
+                    Assert.Fail("DispatcherUnhandledException: " + unhandled);
+                }
 
                 File.WriteAllText(file, "<not-a-resource-dictionary/>");
                 RaiseMta(service);
                 dispatcher.Invoke(() =>
                 {
                     var selected = Themes(service)["Theme"];
-                    Assert.AreEqual((Color)ColorConverter.ConvertFromString("#AABBCC"),
-                        ((SolidColorBrush)selected["WindowBackgroundBrush"]).Color);
+                    Assert.AreEqual((Color)ColorConverter.ConvertFromString("#AABBCC"), ((SolidColorBrush)selected["WindowBackgroundBrush"]).Color);
                     Assert.AreSame(selected, System.Windows.Application.Current.Resources.MergedDictionaries[^1]);
                     Assert.AreEqual("Theme", settings.Settings.Theme);
                 }, DispatcherPriority.Background);
@@ -169,16 +193,23 @@ namespace DisplayProfileManager.Tests.UI
                 RaiseMta(service);
                 dispatcher.Invoke(() =>
                 {
-                    Assert.AreSame(Themes(service)["Theme"],
-                        System.Windows.Application.Current.Resources.MergedDictionaries[^1], "Last known valid user theme must remain active after deletion");
+                    Assert.AreSame(
+                        Themes(service)["Theme"],
+                        System.Windows.Application.Current.Resources.MergedDictionaries[^1],
+                        "Last known valid user theme must remain active after deletion");
                     Assert.AreEqual("Theme", settings.Settings.Theme);
                 }, DispatcherPriority.Background);
-                if (unhandled != null) Assert.Fail("Unhandled dispatcher refresh: " + unhandled);
+                if (unhandled != null)
+                {
+                    Assert.Fail("Unhandled dispatcher refresh: " + unhandled);
+                }
 
                 dispatcher.Invoke(() => dispatcher.BeginInvokeShutdown(DispatcherPriority.Background));
                 Assert.IsTrue(ui.Join(TimeSpan.FromSeconds(8)), "UI dispatcher did not shut down");
                 RaiseMta(service);
-                Assert.AreEqual(0, (int)typeof(ThemeService).GetField("_accentRefreshQueued", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!,
+                Assert.AreEqual(
+                    0,
+                    (int)typeof(ThemeService).GetField("_accentRefreshQueued", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(service)!,
                     "Accent event after shutdown must not queue refresh");
             }
             finally

@@ -17,10 +17,7 @@ namespace DisplayProfileManager.UI.Themes
         public event EventHandler SystemThemeChanged;
         public event EventHandler AccentChanged;
 
-        public SystemThemeProvider()
-        {
-            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
-        }
+        public SystemThemeProvider() => SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
         public bool IsSystemUsingDarkTheme()
         {
@@ -47,15 +44,10 @@ namespace DisplayProfileManager.UI.Themes
             if (_trackSystemTheme && e.Category == UserPreferenceCategory.General)
                 SystemThemeChanged?.Invoke(this, EventArgs.Empty);
 
-            if (e.Category == UserPreferenceCategory.Color ||
-                e.Category == UserPreferenceCategory.General ||
-                e.Category == UserPreferenceCategory.VisualStyle)
+            if (e.Category == UserPreferenceCategory.Color || e.Category == UserPreferenceCategory.General || e.Category == UserPreferenceCategory.VisualStyle)
                 AccentChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        public void Dispose()
-        {
-            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
-        }
+        public void Dispose() => SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
     }
 }

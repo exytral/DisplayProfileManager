@@ -16,8 +16,7 @@ namespace DisplayProfileManager.Displays.Events
                     if (_beforeReadAsync != null)
                         await _beforeReadAsync(cancellationToken).ConfigureAwait(false);
 
-                    if (!await _channel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
-                        break;
+                    if (!await _channel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false)) break;
 
                     while (_channel.Reader.TryRead(out var item))
                     {
@@ -59,10 +58,7 @@ namespace DisplayProfileManager.Displays.Events
                 if (immediate)
                     _lastImmediateTicks = rawEvent.MonotonicTicks;
 
-                CancellationToken evidenceToken =
-                    _mode == DisplayEventEvidenceMode.ApplyScoped
-                        ? _applyScope.Token
-                        : _lifetime.Token;
+                CancellationToken evidenceToken = _mode == DisplayEventEvidenceMode.ApplyScoped ? _applyScope.Token : _lifetime.Token;
 
                 _tail?.Cancel();
                 _tail?.Dispose();
@@ -75,23 +71,12 @@ namespace DisplayProfileManager.Displays.Events
 
                 if (immediate && !evidenceToken.IsCancellationRequested)
                 {
-                    TrackOwned(CaptureAsync(
-                        "event",
-                        burstId,
-                        firstSequence,
-                        rawEvent.Sequence,
-                        evidenceToken));
+                    TrackOwned(CaptureAsync("event", burstId, firstSequence, rawEvent.Sequence, evidenceToken));
                 }
 
                 if (!tailToken.IsCancellationRequested)
                 {
-                    TrackOwned(RunTailAsync(
-                        burstId,
-                        generation,
-                        firstSequence,
-                        rawEvent.Sequence,
-                        rawEvent.MonotonicTicks,
-                        tailToken));
+                    TrackOwned(RunTailAsync(burstId, generation, firstSequence, rawEvent.Sequence, rawEvent.MonotonicTicks, tailToken));
                 }
             }
         }
@@ -110,21 +95,12 @@ namespace DisplayProfileManager.Displays.Events
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    TimeSpan delay = GetTailDelay(
-                        tailEpochTicks,
-                        offset,
-                        _timestampProvider(),
-                        _timestampFrequency);
+                    TimeSpan delay = GetTailDelay(tailEpochTicks, offset, _timestampProvider(), _timestampFrequency);
                     if (delay > TimeSpan.Zero)
                         await _delayAsync(delay, cancellationToken).ConfigureAwait(false);
 
                     cancellationToken.ThrowIfCancellationRequested();
-                    await CaptureAsync(
-                        $"tail+{offset}",
-                        burstId,
-                        firstSequence,
-                        lastSequence,
-                        cancellationToken).ConfigureAwait(false);
+                    await CaptureAsync($"tail+{offset}", burstId, firstSequence, lastSequence, cancellationToken).ConfigureAwait(false);
                 }
 
                 lock (_burstLock)
@@ -136,12 +112,7 @@ namespace DisplayProfileManager.Displays.Events
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         }
 
-        private async Task CaptureAsync(
-            string reason,
-            long burstId,
-            long firstSequence,
-            long lastSequence,
-            CancellationToken cancellationToken)
+        private async Task CaptureAsync(string reason, long burstId, long firstSequence, long lastSequence, CancellationToken cancellationToken)
         {
             await _sampleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             long started = Stopwatch.GetTimestamp();
@@ -164,11 +135,7 @@ namespace DisplayProfileManager.Displays.Events
             }
         }
 
-        internal static TimeSpan GetTailDelay(
-            long tailEpochTicks,
-            int offsetMs,
-            long currentTicks,
-            long frequency)
+        internal static TimeSpan GetTailDelay(long tailEpochTicks, int offsetMs, long currentTicks, long frequency)
         {
             if (frequency <= 0) throw new ArgumentOutOfRangeException(nameof(frequency));
 
@@ -177,10 +144,6 @@ namespace DisplayProfileManager.Displays.Events
             return remainingTicks <= 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(remainingTicks / (double)frequency);
         }
 
-        internal static bool ShouldTakeImmediateSample(
-            long previousTicks,
-            long currentTicks,
-            long frequency) =>
-            previousTicks == 0 || currentTicks - previousTicks >= frequency / 4;
+        internal static bool ShouldTakeImmediateSample(long previousTicks, long currentTicks, long frequency) => previousTicks == 0 || currentTicks - previousTicks >= frequency / 4;
     }
 }

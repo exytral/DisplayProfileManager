@@ -59,24 +59,30 @@ namespace DisplayProfileManager.Tests.Displays
             Assert.AreEqual(5, failed.ActiveQueryStatus);
         }
 
-        private static DisplayConfigInfo Display(int high, uint source, uint target, uint path) => new()
+        private static DisplayConfigInfo Display(int high, uint source, uint target, uint path)
         {
-            AdapterId = new AdapterLuid { HighPart = high, LowPart = 0 },
-            SourceId = source,
-            TargetId = target,
-            RawTargetId = target,
-            PathIndex = path,
-            DeviceName = $"DISPLAY{path}"
-        };
+            return new()
+            {
+                AdapterId = new AdapterLuid { HighPart = high, LowPart = 0 },
+                SourceId = source,
+                TargetId = target,
+                RawTargetId = target,
+                PathIndex = path,
+                DeviceName = $"DISPLAY{path}"
+            };
+        }
 
-        private static DisplayEventPathState Path(string adapter, uint source, uint target, uint path) => new()
+        private static DisplayEventPathState Path(string adapter, uint source, uint target, uint path)
         {
-            AdapterLuid = adapter,
-            SourceId = source,
-            TargetId = target,
-            RawTargetId = target,
-            PathIndex = path,
-            SourceGroup = $"{adapter}:{source}"
-        };
+            return new()
+            {
+                AdapterLuid = adapter,
+                SourceId = source,
+                TargetId = target,
+                RawTargetId = target,
+                PathIndex = path,
+                SourceGroup = $"{adapter}:{source}"
+            };
+        }
     }
 }

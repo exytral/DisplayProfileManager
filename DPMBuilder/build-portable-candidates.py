@@ -1,6 +1,14 @@
 """Create checked local portable candidates and verified source lineage. Never publish."""
+import argparse
+import hashlib
+import importlib.util
+import json
 from pathlib import Path
-import argparse,hashlib,importlib.util,subprocess,zipfile,struct,json,shutil
+import re
+import shutil
+import struct
+import subprocess
+import zipfile
 
 def main():
     parser=argparse.ArgumentParser()
@@ -18,10 +26,12 @@ def main():
     guard_path=root/"DPMBuilder/validate-package-content.py"
     spec=importlib.util.spec_from_file_location("package_guard",guard_path)
     guard=importlib.util.module_from_spec(spec);spec.loader.exec_module(guard)
+    version = subprocess.check_output(["git", "-C", str(root), "show", "HEAD:DisplayProfileManager/Properties/AssemblyInfo.cs"], text=True)
+    version = re.search(r'AssemblyInformationalVersion\("([0-9]+\.[0-9]+\.[0-9]+)"\)', version).group(1)
     archive_rows=[]
     for arch,machine in (("x64",0x8664),("x86",0x14c),("ARM64",0xaa64)):
         src=root/"DisplayProfileManager/bin"/arch/"Release"
-        for n in ("DisplayProfileManager.exe","DisplayProfileManager.dll","ShellExt.dll"):
+        for n in ("DisplayProfileManager.exe","DisplayProfileManager.dll","ShellExt.dll")+(("AmdVrr.dll",) if arch in ("x64","x86") else ()):
             p=src/n
             b=p.read_bytes()
             offset=struct.unpack_from("<I",b,60)[0]
@@ -34,7 +44,7 @@ def main():
         if (src/"runtimes").exists():shutil.copytree(src/"runtimes",stage/"runtimes")
         for license in ("LICENSE","THIRD-PARTY-LICENSES.md"):
             shutil.copy2(root/license,stage/license)
-        archive=out/f"DisplayProfileManager-2.3.0-{arch.lower()}-Portable.zip"
+        archive=out/f"DisplayProfileManager-{version}-{arch.lower()}-Portable.zip"
         with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
             for p in sorted(stage.rglob("*")):
                 if p.is_file():z.write(p,p.relative_to(stage).as_posix())

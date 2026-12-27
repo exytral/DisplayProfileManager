@@ -4,9 +4,9 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
-using NLog;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using NLog;
 
 using DisplayProfileManager.Common;
 using DisplayProfileManager.Settings.Models;
@@ -23,7 +23,7 @@ namespace DisplayProfileManager.Settings.Persistence
 
         public SettingsStore(string appDataFolder)
         {
-            if (string.IsNullOrWhiteSpace(appDataFolder)) throw new ArgumentException("Settings storage folder is required.", nameof(appDataFolder));
+            if (string.IsNullOrWhiteSpace(appDataFolder)) throw new ArgumentException("Settings storage folder is required", nameof(appDataFolder));
 
             AppDataFolder = appDataFolder;
             SettingsFilePath = Path.Combine(appDataFolder, "Settings.json");
@@ -42,8 +42,7 @@ namespace DisplayProfileManager.Settings.Persistence
             try
             {
                 string legacyPath = FindLegacySettingsPath(Directory.GetFiles(AppDataFolder, "settings.json"));
-                MigrateLegacySettings(SettingsFilePath, legacyPath, SettingsFilePath + ".tmp",
-                    File.Exists, File.ReadAllText, AtomicFileWriter.AtomicWrite);
+                MigrateLegacySettings(SettingsFilePath, legacyPath, SettingsFilePath + ".tmp", File.Exists, File.ReadAllText, AtomicFileWriter.AtomicWrite);
             }
             catch (Exception ex)
             {
@@ -59,18 +58,15 @@ namespace DisplayProfileManager.Settings.Persistence
             Func<string, string> readAllText,
             Action<string, string> atomicWrite)
         {
-            // An existing canonical file owns precedence; migration never removes it.
-            if (exists(canonicalPath))
-                return;
+            // An existing settings file always wins
+            if (exists(canonicalPath)) return;
 
             foreach (string source in new[] { legacyPath, strandedTempPath })
             {
-                if (string.IsNullOrEmpty(source) || !exists(source))
-                    continue;
+                if (string.IsNullOrEmpty(source) || !exists(source)) continue;
 
                 string json = readAllText(source);
-                if (JToken.Parse(json).Type != JTokenType.Object)
-                    throw new JsonSerializationException("Legacy settings JSON must contain an object.");
+                if (JToken.Parse(json).Type != JTokenType.Object) throw new JsonSerializationException("Legacy settings JSON must contain an object");
 
                 DeserializeSettingsTolerant(json);
 
@@ -113,18 +109,15 @@ namespace DisplayProfileManager.Settings.Persistence
 
         public async Task<AppSettings> LoadAsync()
         {
-            AtomicFileWriter.CleanupOrphanedTemps(
-                Path.GetDirectoryName(SettingsFilePath),
-                "Settings.json.*.tmp");
+            AtomicFileWriter.CleanupOrphanedTemps(Path.GetDirectoryName(SettingsFilePath), "Settings.json.*.tmp");
 
             if (!File.Exists(SettingsFilePath))
             {
-                if (FindLegacySettingsPath(Directory.GetFiles(AppDataFolder, "settings.json")) != null
-                    || File.Exists(SettingsFilePath + ".tmp"))
-                    throw new IOException("Legacy settings remain available but migration did not complete.");
+                if (FindLegacySettingsPath(Directory.GetFiles(AppDataFolder, "settings.json")) != null || File.Exists(SettingsFilePath + ".tmp"))
+                    throw new IOException("Legacy settings remain available but migration did not complete");
 
                 var defaults = new AppSettings();
-                if (!await SaveAsync(defaults)) throw new IOException("Could not persist default settings.");
+                if (!await SaveAsync(defaults)) throw new IOException("Could not persist default settings");
                 return defaults;
             }
 

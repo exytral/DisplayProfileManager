@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -17,11 +18,26 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void AdvancedColorInfo2_Layout_MatchesNativeAbi()
         {
-            Assert.AreEqual(0, Marshal.OffsetOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>(nameof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2.header)).ToInt32());
-            Assert.AreEqual(20, Marshal.OffsetOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>(nameof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2.values)).ToInt32());
-            Assert.AreEqual(24, Marshal.OffsetOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>(nameof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2.colorEncoding)).ToInt32());
-            Assert.AreEqual(28, Marshal.OffsetOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>(nameof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2.bitsPerColorChannel)).ToInt32());
-            Assert.AreEqual(32, Marshal.OffsetOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>(nameof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2.activeColorMode)).ToInt32());
+            Assert.AreEqual(
+                0,
+                (int)Marshal.OffsetOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>(
+                    nameof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2.header)));
+            Assert.AreEqual(
+                20,
+                (int)Marshal.OffsetOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>(
+                    nameof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2.values)));
+            Assert.AreEqual(
+                24,
+                (int)Marshal.OffsetOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>(
+                    nameof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2.colorEncoding)));
+            Assert.AreEqual(
+                28,
+                (int)Marshal.OffsetOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>(
+                    nameof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2.bitsPerColorChannel)));
+            Assert.AreEqual(
+                32,
+                (int)Marshal.OffsetOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>(
+                    nameof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2.activeColorMode)));
             Assert.AreEqual(36, Marshal.SizeOf<DisplayConfigNative.DisplayConfigGetAdvancedColorInfo2>());
         }
 
@@ -121,6 +137,39 @@ namespace DisplayProfileManager.Tests.Displays
 
         [TestMethod]
         [TestCategory("Unit")]
+        public void ApplyAdvancedColorState_24H2HdrToSdrWithoutWcgSupport_OnlyDisablesHdr()
+        {
+            var probe = new SetterProbe();
+            Assert.IsTrue(ApplyPolicy(false, false, true, false, true, probe, liveWcgSupported: false));
+            CollectionAssert.AreEqual(new[] { "HDR:off" }, probe.Operations);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void ApplyAdvancedColorState_Pre24H2AcmOff_ReportsTheSetterResult(bool setterSucceeds)
+        {
+            var probe = new SetterProbe { LegacyAcmResult = setterSucceeds };
+            Assert.AreEqual(setterSucceeds, ApplyPolicy(false, false, false, true, false, probe));
+            CollectionAssert.AreEqual(new[] { "ACM:off" }, probe.Operations);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [DataRow(typeof(DisplayConfigNative.DisplayConfigPathInfo), 72)]
+        [DataRow(typeof(DisplayConfigNative.DisplayConfigModeInfo), 64)]
+        [DataRow(typeof(DisplayConfigNative.DisplayConfigTargetDeviceName), 420)]
+        [DataRow(typeof(DisplayConfigNative.DisplayConfigTargetPreferredMode), 80)]
+        [DataRow(typeof(DisplayConfigNative.DisplayConfigSourceDeviceName), 84)]
+        [DataRow(typeof(DisplayConfigNative.DisplayConfigGetAdvancedColorInfo), 32)]
+        [DataRow(typeof(DisplayConfigNative.DisplayConfigSetAdvancedColorState), 24)]
+        [DataRow(typeof(DisplayConfigNative.DisplayConfigSetHdrState), 24)]
+        [DataRow(typeof(DisplayConfigNative.DisplayConfigSetWcgState), 24)]
+        public void DisplayConfigStructures_MatchTheWindowsSizes(Type type, int expected) => Assert.AreEqual(expected, Marshal.SizeOf(type));
+
+        [TestMethod]
+        [TestCategory("Unit")]
         public void ApplyAdvancedColorState_24H2HdrToWcg_DisablesHdrThenEnablesWcg()
         {
             var probe = new SetterProbe();
@@ -162,7 +211,9 @@ namespace DisplayProfileManager.Tests.Displays
         public void ClassifyLegacyAcmMutationResult_DistinguishesProviderSkipAndFailure()
         {
             Assert.AreEqual(AdvancedColorService.LegacyAcmMutationResult.Applied, AdvancedColorService.ClassifyLegacyAcmMutationResult(true, true, true));
-            Assert.AreEqual(AdvancedColorService.LegacyAcmMutationResult.NonFatalProviderSkip, AdvancedColorService.ClassifyLegacyAcmMutationResult(false, true, true));
+            Assert.AreEqual(
+                AdvancedColorService.LegacyAcmMutationResult.NonFatalProviderSkip,
+                AdvancedColorService.ClassifyLegacyAcmMutationResult(false, true, true));
             Assert.AreEqual(AdvancedColorService.LegacyAcmMutationResult.Failed, AdvancedColorService.ClassifyLegacyAcmMutationResult(false, true, false));
         }
 
@@ -199,19 +250,13 @@ namespace DisplayProfileManager.Tests.Displays
                 IsWcgSupported = false,
                 IsHdrEnabled = false,
                 IsWcgEnabled = false,
-                TargetId = 7,
-                RawTargetId = 7,
+                TargetId = 11,
+                RawTargetId = 11,
                 FriendlyName = "Legacy HDR",
             };
             var probe = new SetterProbe();
 
-            bool result = AdvancedColorService.ApplyAdvancedColorState(
-                [profile],
-                [live],
-                false,
-                probe.SetHdr,
-                probe.SetWcg,
-                probe.SetLegacyAcm);
+            bool result = AdvancedColorService.ApplyAdvancedColorState([profile], [live], false, probe.SetHdr, probe.SetWcg, probe.SetLegacyAcm);
 
             Assert.IsTrue(result);
             CollectionAssert.AreEqual(new[] { "HDR:on" }, probe.Operations);
@@ -232,22 +277,54 @@ namespace DisplayProfileManager.Tests.Displays
                 IsWcgSupported = true,
                 IsHdrEnabled = false,
                 IsWcgEnabled = false,
-                TargetId = 7,
-                RawTargetId = 7,
+                TargetId = 11,
+                RawTargetId = 11,
                 FriendlyName = "Legacy WCG",
             };
             var probe = new SetterProbe();
 
-            bool result = AdvancedColorService.ApplyAdvancedColorState(
-                [profile],
-                [live],
-                false,
-                probe.SetHdr,
-                probe.SetWcg,
-                probe.SetLegacyAcm);
+            bool result = AdvancedColorService.ApplyAdvancedColorState([profile], [live], false, probe.SetHdr, probe.SetWcg, probe.SetLegacyAcm);
 
             Assert.IsTrue(result);
             CollectionAssert.AreEqual(new[] { "ACM:on" }, probe.Operations);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void ApplyAdvancedColorState_DriverThrowsForOneDisplay_StillAppliesTheNext()
+        {
+            static DisplayConfigInfo Display(uint target, bool hdr)
+            {
+                return new DisplayConfigInfo
+                {
+                    IsEnabled = true,
+                    IsHdrSupported = true,
+                    IsHdrEnabled = hdr,
+                    IsAdvancedColorInfoAvailable = true,
+                    TargetId = target,
+                    RawTargetId = target,
+                    FriendlyName = $"Display {target}"
+                };
+            }
+
+            var applied = new List<uint>();
+
+            bool result = AdvancedColorService.ApplyAdvancedColorState(
+                [Display(1, true), Display(2, true)],
+                [Display(1, false), Display(2, false)],
+                true,
+                (_, target, _) =>
+                {
+                    if (target == 1) throw new Win32Exception(31);
+
+                    applied.Add(target);
+                    return true;
+                },
+                (_, _, _) => true,
+                (_, _, _) => true);
+
+            Assert.IsFalse(result);
+            CollectionAssert.AreEqual(new uint[] { 2 }, applied);
         }
 
         [TestMethod]
@@ -304,7 +381,9 @@ namespace DisplayProfileManager.Tests.Displays
             Assert.AreEqual(expectedCalls, calls.Count);
             Assert.IsFalse(calls[0]);
             if (expectedCalls == 2)
+            {
                 Assert.IsTrue(calls[1]);
+            }
         }
 
         [TestMethod]
@@ -314,20 +393,9 @@ namespace DisplayProfileManager.Tests.Displays
         public void SetAdvancedColorState_HdrAndOff_DirectSingleCall(AdvancedColorService.DisplayConfigColorIntent intent, bool enabled)
         {
             var calls = new List<bool>();
-            Assert.IsTrue(AdvancedColorService.SetAdvancedColorState(default(AdapterLuid), 7, intent,
-                value => { calls.Add(value); return 0; }));
+            Assert.IsTrue(AdvancedColorService.SetAdvancedColorState(default(AdapterLuid), 7, intent, value => { calls.Add(value); return 0; }));
             Assert.AreEqual(1, calls.Count);
             Assert.AreEqual(enabled, calls[0]);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void SetAdvancedColorState_ProviderSkipClassifier_RemainsNonFatalOnlyOnHdrCapableTarget()
-        {
-            Assert.AreEqual(AdvancedColorService.LegacyAcmMutationResult.NonFatalProviderSkip,
-                AdvancedColorService.ClassifyLegacyAcmMutationResult(false, true, true));
-            Assert.AreEqual(AdvancedColorService.LegacyAcmMutationResult.Failed,
-                AdvancedColorService.ClassifyLegacyAcmMutationResult(false, true, false));
         }
 
         private static bool ApplyPolicy(
@@ -359,16 +427,10 @@ namespace DisplayProfileManager.Tests.Displays
                 IsWcgEnabled = liveWcg,
                 TargetId = targetId,
                 RawTargetId = targetId,
-                FriendlyName = "Test Display",
+                FriendlyName = "Monitor",
             };
 
-            return AdvancedColorService.ApplyAdvancedColorState(
-                [profile],
-                [live],
-                isWindows24H2OrGreater,
-                probe.SetHdr,
-                probe.SetWcg,
-                probe.SetLegacyAcm);
+            return AdvancedColorService.ApplyAdvancedColorState([profile], [live], isWindows24H2OrGreater, probe.SetHdr, probe.SetWcg, probe.SetLegacyAcm);
         }
 
         private static DisplayConfigInfo CaptureLegacy(
@@ -378,8 +440,8 @@ namespace DisplayProfileManager.Tests.Displays
             var target = new DisplayConfigInfo
             {
                 IsEnabled = true,
-                TargetId = 7,
-                RawTargetId = 7,
+                TargetId = 11,
+                RawTargetId = 11,
                 FriendlyName = "Captured Legacy",
             };
 

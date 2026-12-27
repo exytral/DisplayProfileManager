@@ -14,6 +14,7 @@ using DisplayProfileManager.Common;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.UI.Icons;
 using DisplayProfileManager.UI.Presentation;
+using DisplayProfileManager.UI.Windows;
 
 namespace DisplayProfileManager.UI.Tray
 {
@@ -94,10 +95,17 @@ namespace DisplayProfileManager.UI.Tray
         private static extern IntPtr CreatePopupMenu();
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern bool AppendMenu(IntPtr hMenu, uint uFlags, uint uIDNewItem, string lpNewItem);
+        private static extern bool AppendMenu(
+            IntPtr hMenu,
+            uint uFlags,
+            uint uIDNewItem,
+            string lpNewItem);
 
         [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool CheckMenuItem(IntPtr hMenu, uint uIDCheckItem, uint uCheck);
+        private static extern bool CheckMenuItem(
+            IntPtr hMenu,
+            uint uIDCheckItem,
+            uint uCheck);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool SetMenuItemInfo(
@@ -284,8 +292,7 @@ namespace DisplayProfileManager.UI.Tray
         private void DispatchToOwner(Action action)
         {
             var dispatcher = _hwndSource.Dispatcher;
-            if (_disposed || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
-                return;
+            if (_disposed || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) return;
 
             if (dispatcher.CheckAccess())
             {
@@ -380,9 +387,7 @@ namespace DisplayProfileManager.UI.Tray
         private static string BuildTooltip(string profileName)
         {
             const string prefix = "Display Profile Manager - ";
-            string fullTooltip = string.IsNullOrEmpty(profileName)
-                ? "Display Profile Manager"
-                : $"{prefix}{profileName}";
+            string fullTooltip = string.IsNullOrEmpty(profileName) ? "Display Profile Manager" : $"{prefix}{profileName}";
 
             if (fullTooltip.Length < 64)
             {
@@ -390,9 +395,7 @@ namespace DisplayProfileManager.UI.Tray
             }
 
             int availableSpace = 63 - prefix.Length - 3;
-            return availableSpace > 0
-                ? $"{prefix}{profileName[..availableSpace]}..."
-                : fullTooltip[..60] + "...";
+            return availableSpace > 0 ? $"{prefix}{profileName[..availableSpace]}..." : fullTooltip[..60] + "...";
         }
 
         private void AddNotifyIcon()
@@ -428,6 +431,24 @@ namespace DisplayProfileManager.UI.Tray
             _iconAdded = false;
         }
 
+        internal static string FormatProfileMenuText(Profile profile, bool allowLockKeys)
+        {
+            if (profile == null)
+            {
+                return string.Empty;
+            }
+
+            string displayName = profile.Name;
+
+            if (profile.HotkeyConfig?.IsEnabled == true && profile.HotkeyConfig.Key != Key.None)
+            {
+                string suffix = SettingsWindow.IsHotkeyUnavailable(profile.HotkeyConfig, allowLockKeys) ? " - Unavailable" : string.Empty;
+                displayName += $" ({profile.HotkeyConfig}{suffix})";
+            }
+
+            return displayName;
+        }
+
         private IntPtr CreateContextMenu(out List<IntPtr> bitmapHandles)
         {
             bitmapHandles = [];
@@ -440,14 +461,12 @@ namespace DisplayProfileManager.UI.Tray
 
             int iconSize = GetSystemMetrics(SmCxSmIcon);
             var profiles = _menuController.GetProfiles();
+            bool allowLockKeys = _menuController.AreLockKeysAsHotkeysAllowed();
 
             uint command = MenuProfileBase;
             foreach (var profile in profiles)
             {
-                string displayName = profile.Name;
-
-                if (profile.HotkeyConfig?.IsEnabled == true && profile.HotkeyConfig.Key != Key.None)
-                    displayName += $" ({profile.HotkeyConfig})";
+                string displayName = FormatProfileMenuText(profile, allowLockKeys);
 
                 AppendMenu(menu, MfString, command, displayName);
 
@@ -503,27 +522,12 @@ namespace DisplayProfileManager.UI.Tray
                 biCompression = 0
             };
 
-            IntPtr hBitmap = CreateDIBSection(
-                hdcScreen,
-                ref bmi,
-                0,
-                out IntPtr pvBits,
-                IntPtr.Zero,
-                0);
+            IntPtr hBitmap = CreateDIBSection(hdcScreen, ref bmi, 0, out IntPtr pvBits, IntPtr.Zero, 0);
 
             if (hBitmap != IntPtr.Zero)
             {
                 IntPtr hOld = SelectObject(hdcMem, hBitmap);
-                DrawIconEx(
-                    hdcMem,
-                    0,
-                    0,
-                    hIcon,
-                    size,
-                    size,
-                    0,
-                    IntPtr.Zero,
-                    DiNormal);
+                DrawIconEx(hdcMem, 0, 0, hIcon, size, size, 0, IntPtr.Zero, DiNormal);
 
                 int count = size * size;
                 int[] pixels = new int[count];
@@ -537,11 +541,7 @@ namespace DisplayProfileManager.UI.Tray
                     byte g = (byte)(((px >> 8) & 0xFF) * a / 255);
                     byte b = (byte)((px & 0xFF) * a / 255);
 
-                    pixels[i] = unchecked(
-                        (int)(((uint)a << 24) |
-                              ((uint)r << 16) |
-                              ((uint)g << 8) |
-                              b));
+                    pixels[i] = unchecked((int)(((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | b));
                 }
 
                 Marshal.Copy(pixels, 0, pvBits, count);

@@ -1,5 +1,7 @@
 #include "../DisplayProfileManager.ShellExt/JsonReader.h"
 #include "../DisplayProfileManager.ShellExt/ShellCommand.h"
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <windows.h>
 #include <shellapi.h>
@@ -19,6 +21,38 @@ namespace
     }
 
     bool Parse(std::wstring_view json, ProfileEntry& entry) { return ParseProfileJsonForTest(json, entry); }
+
+    std::wstring Nested(size_t arrays)
+    {
+        return L"{\"id\":\"1\",\"name\":\"nested\",\"value\":" + std::wstring(arrays, L'[') + std::wstring(arrays, L']') + L"}";
+    }
+
+    void Write(const std::filesystem::path& path, std::string_view text) { std::ofstream(path, std::ios::binary) << text; }
+
+    void CheckFiles()
+    {
+        const auto folder = std::filesystem::temp_directory_path() / (L"DPM-ShellExt-" + std::to_wstring(GetCurrentProcessId()));
+        std::filesystem::create_directories(folder);
+        Write(folder / L"00000000-0000-4000-8000-000000000001.dpm", R"({"id":"00000000-0000-4000-8000-000000000001","name":"Profile 10"})");
+        Write(folder / L"00000000-0000-4000-8000-00000000000a.dpm", "\xEF\xBB\xBF" R"({"id":"00000000-0000-4000-8000-00000000000A","name":"Profile 2"})");
+        Write(folder / L"00000000-0000-4000-8000-000000000003.dpm", R"({"id":"00000000-0000-4000-8000-000000000001","name":"Copy"})");
+        Write(folder / L"00000000-0000-4000-8000-000000000004.dpm", "{");
+        Write(folder / L"00000000-0000-4000-8000-000000000005.dpm", "");
+        Write(folder / L"Settings.json", "\xEF\xBB\xBF" R"({"currentProfileId":"current"})");
+
+        const auto profiles = ReadProfiles(folder.wstring());
+        Check(profiles.size() == 2, "only valid profile files are read");
+        if (profiles.size() == 2)
+        {
+            Check(profiles[0].name == L"Profile 2" && profiles[1].name == L"Profile 10", "profiles are in natural order");
+            Check(profiles[0].id == L"00000000-0000-4000-8000-00000000000a", "uppercase id is normalized");
+        }
+        Check(ReadCurrentProfileId((folder / L"Settings.json").wstring()) == L"current", "settings file with a byte order mark");
+        Check(ReadCurrentProfileId((folder / L"Missing.json").wstring()).empty(), "missing settings file");
+        Check(ReadProfiles((folder / L"Missing").wstring()).empty(), "missing profile folder");
+
+        std::filesystem::remove_all(folder);
+    }
 }
 
 int wmain()
@@ -30,16 +64,16 @@ int wmain()
 
     const std::wstring canonical = L"00000000-0000-4000-8000-000000000001";
     Check(Parse(LR"({"id":"00000000-0000-4000-8000-000000000001","name":"Desk"})", entry) &&
-        ValidateProfileIdentityForTest(L"00000000-0000-4000-8000-000000000001.dpm", entry) &&
-        entry.id == canonical, "canonical GUID filename and JSON accepted");
+          ValidateProfileIdentityForTest(L"00000000-0000-4000-8000-000000000001.dpm", entry) &&
+          entry.id == canonical, "canonical GUID filename and JSON accepted");
     Check(Parse(LR"({"id":"00000000-0000-4000-8000-000000000001","name":"Desk"})", entry) &&
-        !ValidateProfileIdentityForTest(L"Desk Setup.dpm", entry), "friendly filename rejected");
+          !ValidateProfileIdentityForTest(L"Desk Setup.dpm", entry), "friendly filename rejected");
     Check(Parse(LR"({"id":"00000000-0000-4000-8000-000000000001","name":"Desk"})", entry) &&
-        !ValidateProfileIdentityForTest(L"00000000-0000-4000-8000-000000000002.dpm", entry), "mismatched filename rejected");
+          !ValidateProfileIdentityForTest(L"00000000-0000-4000-8000-000000000002.dpm", entry), "mismatched filename rejected");
     Check(Parse(LR"({"id":"bad\\\" --unshell","name":"Bad"})", entry) &&
-        !ValidateProfileIdentityForTest(L"00000000-0000-4000-8000-000000000001.dpm", entry), "argument injection rejected as identity");
+          !ValidateProfileIdentityForTest(L"00000000-0000-4000-8000-000000000001.dpm", entry), "argument injection rejected as identity");
     Check(Parse(LR"({"id":"00000000-0000-4000-8000-000000000001","name":"Desk"})", entry) &&
-        ValidateProfileIdentityForTest(L"00000000-0000-4000-8000-000000000001.DPM", entry), "case-insensitive Windows dpm extension");
+          ValidateProfileIdentityForTest(L"00000000-0000-4000-8000-000000000001.DPM", entry), "case-insensitive Windows dpm extension");
     for (auto input : { std::wstring(L"abc\\\" --unshell"), std::wstring(L"trail\\\\"),
                         std::wstring(L"Unicode \u03A9 \u4E2D"), std::wstring(L"\""), canonical })
     {
@@ -72,6 +106,14 @@ int wmain()
     Check(!Parse(LR"({"id":"1","id":"2","name":"duplicate","icon":null})", entry), "duplicate id rejected");
     Check(!Parse(LR"({"id":"1","name":"duplicate","name":"again","icon":null})", entry), "duplicate name rejected");
     Check(!Parse(LR"({"id":"1","name":"duplicate","icon":null,"icon":"x"})", entry), "duplicate icon rejected");
+
+    Check(!Parse(LR"({"id":"","name":"empty id"})", entry), "empty id rejected");
+    Check(!Parse(LR"({"id":"1","name":""})", entry), "empty name rejected");
+    Check(!Parse(LR"({"id":"1"})", entry), "missing name rejected");
+    Check(!Parse(LR"({"name":"no id"})", entry), "missing id rejected");
+    Check(Parse(Nested(MaxJsonDepth - 1), entry), "deepest allowed nesting accepted");
+    Check(!Parse(Nested(MaxJsonDepth + 1), entry), "deeper nesting rejected");
+    CheckFiles();
 
     std::wstring decoded;
     Check(!DecodeUtf8ForTest(std::string("\xC3\x28", 2), decoded), "malformed UTF-8 rejected");

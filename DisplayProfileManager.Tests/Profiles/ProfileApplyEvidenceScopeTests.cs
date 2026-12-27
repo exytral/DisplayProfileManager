@@ -10,6 +10,8 @@ using DisplayProfileManager.Audio.Models;
 using DisplayProfileManager.Displays;
 using DisplayProfileManager.Displays.Events;
 using DisplayProfileManager.Displays.Models;
+using DisplayProfileManager.Pointer;
+using DisplayProfileManager.Pointer.Models;
 using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Scripts;
@@ -17,6 +19,8 @@ using DisplayProfileManager.Scripts.Models;
 using DisplayProfileManager.Settings;
 using DisplayProfileManager.Settings.Models;
 using DisplayProfileManager.Settings.Persistence;
+using DisplayProfileManager.Vrr;
+using DisplayProfileManager.Vrr.Models;
 using DisplayProfileManager.Wallpapers;
 using DisplayProfileManager.Wallpapers.Models;
 
@@ -63,10 +67,10 @@ namespace DisplayProfileManager.Tests.Profiles
             var harness = CreateHarness(evidence, adapter);
             await harness.Settings.LoadSettingsAsync();
 
-            Task<ProfileApplyResult> first = harness.Service.ApplyProfileAsync(new Profile("A"));
+            Task<ProfileApplyResult> first = harness.Service.ApplyProfileAsync(new Profile("Profile A"));
             Assert.IsTrue(adapter.FirstConfigEntered.Wait(2000, TestContext.CancellationToken));
 
-            Task<ProfileApplyResult> second = harness.Service.ApplyProfileAsync(new Profile("B"));
+            Task<ProfileApplyResult> second = harness.Service.ApplyProfileAsync(new Profile("Profile B"));
             Thread.Sleep(50);
 
             Assert.AreEqual(1, evidence.BeginCount);
@@ -75,6 +79,35 @@ namespace DisplayProfileManager.Tests.Profiles
             adapter.ReleaseFirstConfig.TrySetResult(true);
             await Task.WhenAll(first, second);
 
+            Assert.AreEqual(2, evidence.BeginCount);
+            Assert.AreEqual(2, evidence.DisposeCount);
+            Assert.AreEqual(1, evidence.MaxActiveCount);
+            Assert.AreEqual(0, evidence.ActiveCount);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public async Task ApplyProfileAsync_QueuedSecondRequest_DoesNotEnterWhileFirstTopologyAwaited()
+        {
+            var evidence = new FakeEvidenceScopeProvider();
+            var adapter = new FakeDisplayApplyAdapter(true, true) { BlockFirstTopology = true };
+            var harness = CreateHarness(evidence, adapter);
+            await harness.Settings.LoadSettingsAsync();
+
+            Task<ProfileApplyResult> first = harness.Service.ApplyProfileAsync(new Profile("Profile A"));
+            Assert.IsTrue(adapter.FirstTopologyEntered.Wait(2000, TestContext.CancellationToken));
+
+            Task<ProfileApplyResult> second = harness.Service.ApplyProfileAsync(new Profile("Profile B"));
+            Thread.Sleep(50);
+
+            Assert.AreEqual(1, adapter.TopologyCalls);
+            Assert.AreEqual(1, evidence.BeginCount);
+            Assert.AreEqual(1, evidence.ActiveCount);
+
+            adapter.ReleaseFirstTopology.TrySetResult(true);
+            await Task.WhenAll(first, second);
+
+            Assert.AreEqual(2, adapter.TopologyCalls);
             Assert.AreEqual(2, evidence.BeginCount);
             Assert.AreEqual(2, evidence.DisposeCount);
             Assert.AreEqual(1, evidence.MaxActiveCount);
@@ -108,10 +141,7 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             var evidence = new FakeEvidenceScopeProvider();
             var adapter = new FakeDisplayApplyAdapter(true);
-            var harness = CreateHarness(
-                evidence,
-                adapter,
-                forceApplyFailureStage: ProfileApplyFailureStage.Topology);
+            var harness = CreateHarness(evidence, adapter, forceApplyFailureStage: ProfileApplyFailureStage.Topology);
             await harness.Settings.LoadSettingsAsync();
             await harness.Settings.SetRollbackAfterApplyFailureAsync(false);
 
@@ -128,10 +158,7 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             var evidence = new FakeEvidenceScopeProvider();
             var adapter = new FakeDisplayApplyAdapter(true);
-            var harness = CreateHarness(
-                evidence,
-                adapter,
-                forceApplyFailureStage: ProfileApplyFailureStage.DisplayConfiguration);
+            var harness = CreateHarness(evidence, adapter, forceApplyFailureStage: ProfileApplyFailureStage.DisplayConfiguration);
             await harness.Settings.LoadSettingsAsync();
             await harness.Settings.SetRollbackAfterApplyFailureAsync(false);
 
@@ -179,12 +206,7 @@ namespace DisplayProfileManager.Tests.Profiles
             var adapter = new FakeDisplayApplyAdapter(true, true);
             var previous = new Profile("Previous");
             var failed = new Profile("Failed");
-            var harness = CreateHarness(
-                evidence,
-                adapter,
-                previous,
-                previous.Id,
-                ProfileApplyFailureStage.Topology);
+            var harness = CreateHarness(evidence, adapter, previous, previous.Id, ProfileApplyFailureStage.Topology);
             await harness.Settings.LoadSettingsAsync();
 
             ProfileApplyResult result = await harness.Service.ApplyProfileAsync(failed);
@@ -212,6 +234,8 @@ namespace DisplayProfileManager.Tests.Profiles
                 adapter,
                 new FakeWallpaperService(),
                 new FakeAudioDeviceService(),
+                new FakeMouseSettingsService(),
+                new FakeVrrService(),
                 new FakeScriptRunner(),
                 settings,
                 id => profiles.Find(p => p.Id == id),
@@ -245,6 +269,8 @@ namespace DisplayProfileManager.Tests.Profiles
 
         private sealed class FakeEvidenceScopeProvider : IDisplayEventEvidenceScopeProvider
         {
+            private readonly Lock _gate = new();
+
             private int _active;
 
             internal int BeginCount { get; private set; }
@@ -254,9 +280,12 @@ namespace DisplayProfileManager.Tests.Profiles
 
             public Task<IAsyncDisposable> BeginApplyEvidenceScopeAsync()
             {
-                BeginCount++;
-                int active = Interlocked.Increment(ref _active);
-                MaxActiveCount = Math.Max(MaxActiveCount, active);
+                lock (_gate)
+                {
+                    BeginCount++;
+                    MaxActiveCount = Math.Max(MaxActiveCount, ++_active);
+                }
+
                 return Task.FromResult<IAsyncDisposable>(new Lease(this));
             }
 
@@ -271,8 +300,11 @@ namespace DisplayProfileManager.Tests.Profiles
                     var owner = Interlocked.Exchange(ref _owner, null);
                     if (owner != null)
                     {
-                        owner.DisposeCount++;
-                        Interlocked.Decrement(ref owner._active);
+                        lock (owner._gate)
+                        {
+                            owner.DisposeCount++;
+                            owner._active--;
+                        }
                     }
 
                     return ValueTask.CompletedTask;
@@ -284,24 +316,38 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             private readonly Queue<bool> _topologyResults;
 
+            internal ManualResetEventSlim FirstTopologyEntered { get; } = new();
+
+            internal TaskCompletionSource<bool> ReleaseFirstTopology { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
             internal ManualResetEventSlim FirstConfigEntered { get; } = new();
-            internal TaskCompletionSource<bool> ReleaseFirstConfig { get; } =
-                new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            internal TaskCompletionSource<bool> ReleaseFirstConfig { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            internal bool BlockFirstTopology { get; set; }
+
             internal bool BlockFirstConfig { get; set; }
             internal bool ThrowOnTopology { get; set; }
             internal int TopologyCalls { get; private set; }
+
             private int _configCalls;
+
             internal int ConfigCalls => _configCalls;
 
-            internal FakeDisplayApplyAdapter(params bool[] topologyResults) =>
-                _topologyResults = new Queue<bool>(topologyResults);
+            internal FakeDisplayApplyAdapter(params bool[] topologyResults) => _topologyResults = new Queue<bool>(topologyResults);
 
             public List<DisplayConfigInfo> GetActiveDisplays() => [];
             public List<DisplayConfigInfo> GetDisplayAddresses() => [];
 
-            public bool ApplyTopology(List<DisplayConfigInfo> displays)
+            public async Task<bool> ApplyTopologyAsync(List<DisplayConfigInfo> displays)
             {
-                TopologyCalls++;
+                int call = ++TopologyCalls;
+
+                if (call == 1 && BlockFirstTopology)
+                {
+                    FirstTopologyEntered.Set();
+                    await ReleaseFirstTopology.Task;
+                }
 
                 if (ThrowOnTopology) throw new InvalidOperationException("synthetic");
 
@@ -333,20 +379,28 @@ namespace DisplayProfileManager.Tests.Profiles
 
         private sealed class FakeAudioDeviceService : IAudioDeviceService
         {
-            public List<AudioDeviceInfo> GetPlaybackDevices() => [];
-            public List<AudioDeviceInfo> GetCaptureDevices() => [];
-            public AudioDeviceInfo GetDefaultPlaybackDevice() => null;
-            public AudioDeviceInfo GetDefaultCaptureDevice() => null;
-            public bool SetDefaultPlaybackDevice(string deviceId) => true;
-            public bool SetDefaultCaptureDevice(string deviceId) => true;
-            public bool ApplyAudioSettings(AudioSetting settings) => true;
+            public AudioDeviceList GetDevices(DeviceType type) => new([]);
+            public AudioDeviceInfo GetDefaultDevice(DeviceType type) => null;
+            public AudioApplyOutcome ApplyAudioSettings(AudioSetting settings) => new();
+        }
+
+        private sealed class FakeMouseSettingsService : IMouseSettingsService
+        {
+            public MouseSetting CaptureCurrent() => new();
+
+            public bool ApplyMouseSettings(MouseSetting settings) => true;
+        }
+
+        private sealed class FakeVrrService : IVrrService
+        {
+            public VrrCapability GetCapability() => VrrCapability.Unavailable;
+
+            public bool ApplyVrrSettings(VrrSetting settings) => true;
         }
 
         private sealed class FakeScriptRunner : IScriptRunner
         {
-            public void ExecuteScript(Script script)
-            {
-            }
+            public void ExecuteScript(Script script) { }
         }
 
         private sealed class MemorySettingsStore : ISettingsStore
@@ -359,6 +413,7 @@ namespace DisplayProfileManager.Tests.Profiles
             internal MemorySettingsStore(AppSettings settings) => _settings = settings;
 
             public Task<AppSettings> LoadAsync() => Task.FromResult(_settings);
+
             public Task<bool> SaveAsync(AppSettings settings)
             {
                 _settings = settings;

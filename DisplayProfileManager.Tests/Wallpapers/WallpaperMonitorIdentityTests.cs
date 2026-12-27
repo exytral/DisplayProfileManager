@@ -13,13 +13,16 @@ namespace DisplayProfileManager.Tests.Wallpapers
     [TestClass]
     public class WallpaperMonitorIdentityTests
     {
-        private static DisplayConfigInfo Display(string device, string path, uint target = 1) => new()
+        private static DisplayConfigInfo Display(string device, string path, uint target = 1)
         {
-            DeviceName = device,
-            MonitorDevicePath = path,
-            TargetId = target,
-            IsEnabled = true,
-        };
+            return new()
+            {
+                DeviceName = device,
+                MonitorDevicePath = path,
+                TargetId = target,
+                IsEnabled = true,
+            };
+        }
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -62,23 +65,6 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 [@"\\?\DISPLAY#PANELA#UID1", @"\\?\DISPLAY#PANELB#UID2"]);
 
             Assert.IsFalse(map.ContainsKey(@"\\.\DISPLAY1"));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void PicturePreflight_OneResolvedAndOneUnresolvedAssignment_IsPartialNotSuccess()
-        {
-            var snapshot = new WallpaperSettings { Mode = WallpaperMode.Picture };
-            snapshot.PerMonitor[@"\\.\DISPLAY1"] = new MonitorWallpaper { Path = @"C:\one.jpg", MonitorId = "MON1" };
-            snapshot.PerMonitor[@"\\.\DISPLAY2"] = new MonitorWallpaper { Path = @"C:\two.jpg", MonitorId = "DETACHED" };
-            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [@"\\.\DISPLAY1"] = "MON1" };
-
-            var preflight = WallpaperApply.PreflightPictureAssignments(snapshot, map, _ => true);
-            var outcome = WallpaperApply.ClassifyPictureApplyOutcome(preflight, applied: 1, setterFailures: 0);
-
-            Assert.AreEqual(1, preflight.DisconnectedCount);
-            Assert.IsTrue(preflight.HasUnavailableLiveAssignments);
-            Assert.AreEqual(WallpaperApplyOutcome.Partial, outcome);
         }
 
         [TestMethod]

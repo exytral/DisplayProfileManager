@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows.Input;
 
 using Newtonsoft.Json;
@@ -63,12 +63,13 @@ namespace DisplayProfileManager.Settings.Models
         public bool ManageStartMenuProfileShortcuts { get; set; } = false;
 
         // App Behavior
-        [JsonProperty("abortOnApplyFailure")]
-        public bool AbortOnApplyFailure { get; set; } = true;
         [JsonProperty("rollbackAfterApplyFailure")]
         public bool RollbackAfterApplyFailure { get; set; } = true;
         [JsonProperty("rollbackToPreviousProfile")]
         public bool RollbackToPreviousProfile { get; set; } = true;
+
+        [JsonProperty("allowLockKeysAsHotkeys")]
+        public bool AllowLockKeysAsHotkeys { get; set; } = false;
 
         // Quick Switch
         [JsonProperty("quickSwitchEnabled")]
@@ -89,6 +90,5 @@ namespace DisplayProfileManager.Settings.Models
             get => _quickSwitchActiveMonitorSource;
             set => _quickSwitchActiveMonitorSource = Enum.IsDefined(typeof(QuickSwitchActiveMonitorSource), value) ? value : QuickSwitchActiveMonitorSource.MousePosition;
         }
-
     }
 }

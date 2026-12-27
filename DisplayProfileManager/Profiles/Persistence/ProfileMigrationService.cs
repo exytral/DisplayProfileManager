@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
-using NLog;
 using Newtonsoft.Json.Linq;
+using NLog;
 
 using DisplayProfileManager.Common;
 using DisplayProfileManager.Displays.ColorProfiles;
@@ -69,8 +69,7 @@ namespace DisplayProfileManager.Profiles.Persistence
                         {
                             try
                             {
-                                setting.ColorProfile = ColorProfileAdapter.GetDisplayDefaultColorProfile(
-                                    match.AdapterId, match.SourceId);
+                                setting.ColorProfile = ColorProfileAdapter.GetDisplayDefaultColorProfile(match.AdapterId, match.SourceId);
                                 if (setting.ColorProfile != null)
                                     changed = true;
                             }
@@ -128,14 +127,14 @@ namespace DisplayProfileManager.Profiles.Persistence
                 changed = true;
             }
 
-            // Consolidate subsystem enablement into the settings objects
+            // Move wallpaper, audio, and script switches into their settings
             if (profile.SchemaVersion < 5)
             {
                 profile.SchemaVersion = 5;
                 changed = true;
             }
 
-            // Schema 6 resets legacy native dimensions and wallpaper state because their prior meanings/ownership are incompatible; resolved addresses backfill preferred/native size, unresolved displays remain 0x0 for self-heal, and HDR/WCG stays exclusive after Advanced Color normalization.
+            // Backfill native size, clear WCG under HDR, and reset wallpaper settings
             if (profile.SchemaVersion < 6)
             {
                 var currentAddresses = addressConfigs ?? [];
@@ -157,6 +156,13 @@ namespace DisplayProfileManager.Profiles.Persistence
 
                 profile.WallpaperSettings = new WallpaperSettings();
                 profile.SchemaVersion = 6;
+                changed = true;
+            }
+
+            // Add mouse and VRR settings
+            if (profile.SchemaVersion < 7)
+            {
+                profile.SchemaVersion = 7;
                 changed = true;
             }
 

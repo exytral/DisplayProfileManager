@@ -30,6 +30,7 @@ namespace DisplayProfileManager.UI.Windows
         public string Name => Profile.Name;
         public ImageSource LayoutIcon { get; private set; }
         public ImageSource CustomIcon { get; }
+
         public event PropertyChangedEventHandler PropertyChanged;
 
         internal QuickSwitchItem(Profile profile)
@@ -60,8 +61,7 @@ namespace DisplayProfileManager.UI.Windows
 
         internal void RequestRefresh()
         {
-            if (Volatile.Read(ref _disposed) != 0 || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
-                return;
+            if (Volatile.Read(ref _disposed) != 0 || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished) return;
 
             if (_dispatcher.CheckAccess())
             {
@@ -107,18 +107,9 @@ namespace DisplayProfileManager.UI.Windows
         private SystemBackdropFrameMetrics? _frameMetrics;
         private uint _visibleFrameBorderThickness;
         private uint _currentDpi = 96;
-        private bool _preShowParkingSucceeded;
         private bool _placementDiagnosticLogged;
         private bool _settledDiagnosticLogged;
-        private bool _stagingFailed;
-        private bool _finalStagePlaced;
-        private QuickSwitchWindowBounds? _finalStageBounds;
-        private bool _finalStageRectReadSucceeded;
-        private bool _finalStageRectExact;
-        private bool _visibilityReleased;
-        private bool _initialRevealAttempted;
-        private bool _initialShowReturned;
-        private bool _activationPending;
+        private readonly QuickSwitchReveal _reveal = new();
 
         internal QuickSwitchOverlayWindow(
             ProfileService profiles,
@@ -133,10 +124,7 @@ namespace DisplayProfileManager.UI.Windows
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
             _themeService = themeService ?? throw new ArgumentNullException(nameof(themeService));
             _applyCompleted = applyCompleted;
-            _interaction = new QuickSwitchInteractionController(
-                (profile, source) => _apply.ApplyProfileAsync(profile, source),
-                Close,
-                _applyCompleted);
+            _interaction = new QuickSwitchInteractionController((profile, source) => _apply.ApplyProfileAsync(profile, source), Close, _applyCompleted);
             _profileRefresh = new QuickSwitchProfileRefreshCoordinator(RefreshProfilesOnDispatcher);
             _settingsRefresh = new QuickSwitchSettingsRefreshCoordinator(Dispatcher, RefreshHotkeyPresentation);
             ProfileList.ItemsSource = _items;
@@ -151,29 +139,27 @@ namespace DisplayProfileManager.UI.Windows
 
         internal void RefreshAndActivate()
         {
-            if (_interaction.IsDismissed)
-                return;
+            if (_interaction.IsDismissed) return;
 
             RefreshProfiles();
             RefreshHotkeyPresentation();
-            _activationPending = true;
+            _reveal.RequestActivation();
             if (!IsVisible)
             {
                 _targetWorkArea = QuickSwitchWindowPlacement.CaptureTarget(
                     _settings.ShouldQuickSwitchUseActiveMonitor(),
                     _settings.GetQuickSwitchActiveMonitorSource());
                 Show();
-                _initialShowReturned = true;
-                _logger.Debug(
-                    $"Quick Switch lifecycle | phase=show-return isLoaded={IsLoaded} isVisible={IsVisible} " +
-                    $"isActive={IsActive} opacity={Opacity} preShowParked={_preShowParkingSucceeded}");
-                if (!_preShowParkingSucceeded)
+                _reveal.ShowReturned = true;
+                _logger.Debug($"Quick Switch lifecycle | phase=show-return isLoaded={IsLoaded} isVisible={IsVisible} " +
+                              $"isActive={IsActive} opacity={Opacity} preShowParked={_reveal.Parked}");
+                if (!_reveal.Parked)
                 {
                     Close();
                     return;
                 }
 
-                if (IsLoaded && !_visibilityReleased && !_stagingFailed)
+                if (_reveal.NeedsCatchUp(IsLoaded))
                     TryCompleteInitialStaticFinalReveal();
             }
 
@@ -194,17 +180,13 @@ namespace DisplayProfileManager.UI.Windows
             base.OnSourceInitialized(e);
 
             var hwnd = new WindowInteropHelper(this).Handle;
-            _preShowParkingSucceeded =
-                _targetWorkArea.HasValue &&
-                QuickSwitchWindowPlacement.TryParkOffscreen(this, _targetWorkArea.Value);
-            if (!_preShowParkingSucceeded)
+            _reveal.Parked = _targetWorkArea.HasValue && QuickSwitchWindowPlacement.TryParkOffscreen(this, _targetWorkArea.Value);
+            if (!_reveal.Parked)
             {
                 FailClosedStaging("pre-show-park");
                 return;
             }
 
-            // Static-final reveal uses XAML opacity plus pre-show parking only.
-            // The real WPF HWND is never application-cloaked or moved through an entrance path.
             Opacity = 0.0;
             ContentRendered += OnInitialContentRendered;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -223,38 +205,29 @@ namespace DisplayProfileManager.UI.Windows
             LogCreation();
 
             Loaded += OnInitialLoaded;
-            _logger.Debug(
-                $"Quick Switch lifecycle | phase=loaded-subscribed isLoaded={IsLoaded} isVisible={IsVisible} " +
-                $"isActive={IsActive} opacity={Opacity} hwnd=0x{hwnd.ToInt64():X}");
+            _logger.Debug($"Quick Switch lifecycle | phase=loaded-subscribed isLoaded={IsLoaded} isVisible={IsVisible} " +
+                          $"isActive={IsActive} opacity={Opacity} hwnd=0x{hwnd.ToInt64():X}");
         }
 
-        protected override void OnContentRendered(EventArgs e)
-        {
-            base.OnContentRendered(e);
-        }
+        protected override void OnContentRendered(EventArgs e) => base.OnContentRendered(e);
 
         protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
         {
             base.OnDpiChanged(oldDpi, newDpi);
-            RefreshOuterEdgePolicy(
-                new WindowInteropHelper(this).Handle,
-                SystemParameters.HighContrast,
-                _nativeFrameResult.NativeFrameReady);
+            RefreshOuterEdgePolicy(new WindowInteropHelper(this).Handle, SystemParameters.HighContrast, _nativeFrameResult.NativeFrameReady);
         }
 
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
-            _logger.Debug(
-                $"Quick Switch lifecycle | phase=activated isLoaded={IsLoaded} isVisible={IsVisible} " +
-                $"opacity={Opacity} visibilityReleased={_visibilityReleased}");
+            _logger.Debug($"Quick Switch lifecycle | phase=activated isLoaded={IsLoaded} isVisible={IsVisible} " +
+                          $"opacity={Opacity} visibilityReleased={_reveal.Released}");
         }
 
         protected override void OnClosed(EventArgs e)
         {
-            _logger.Debug(
-                $"Quick Switch lifecycle | phase=closed isLoaded={IsLoaded} isVisible={IsVisible} " +
-                $"opacity={Opacity} visibilityReleased={_visibilityReleased} stagingFailed={_stagingFailed}");
+            _logger.Debug($"Quick Switch lifecycle | phase=closed isLoaded={IsLoaded} isVisible={IsVisible} " +
+                          $"opacity={Opacity} visibilityReleased={_reveal.Released} stagingFailed={_reveal.Failed}");
             Loaded -= OnInitialLoaded;
             ContentRendered -= OnInitialContentRendered;
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
@@ -272,34 +245,27 @@ namespace DisplayProfileManager.UI.Windows
         {
             string selectedId = (ProfileList.SelectedItem as QuickSwitchItem)?.Profile.Id;
             string currentId = _profiles.CurrentProfileId;
-            var profiles = _profiles.GetAllProfiles()
-                .OrderBy(profile => profile.Name, NaturalStringComparer.Instance)
-                .ToList();
+            var profiles = _profiles.GetAllProfiles().OrderBy(profile => profile.Name, NaturalStringComparer.Instance).ToList();
 
             _items.Clear();
             foreach (var profile in profiles)
                 _items.Add(new QuickSwitchItem(profile));
 
-            int index = QuickSwitchSelectionPolicy.GetInitialIndex(
-                profiles,
-                currentId,
-                selectedId);
+            int index = QuickSwitchSelectionPolicy.GetInitialIndex(profiles, currentId, selectedId);
 
             ProfileList.SelectedIndex = index;
             if (index >= 0)
                 ProfileList.ScrollIntoView(ProfileList.SelectedItem);
         }
 
-        private void RefreshHotkeyPresentation() =>
-            HotkeyPanel.ItemsSource = QuickSwitchHotkeyPresentation.Build(_settings.GetQuickSwitchHotkey());
+        private void RefreshHotkeyPresentation() => HotkeyPanel.ItemsSource = QuickSwitchHotkeyPresentation.Build(_settings.GetQuickSwitchHotkey());
 
         private bool PositionOnWorkArea()
         {
             _targetWorkArea ??= QuickSwitchWindowPlacement.CaptureTarget(
                 _settings.ShouldQuickSwitchUseActiveMonitor(),
                 _settings.GetQuickSwitchActiveMonitorSource());
-            return _targetWorkArea.HasValue &&
-                   QuickSwitchWindowPlacement.TryPlace(this, _targetWorkArea.Value);
+            return _targetWorkArea.HasValue && QuickSwitchWindowPlacement.TryPlace(this, _targetWorkArea.Value);
         }
 
         private void OnInitialLoaded(object sender, RoutedEventArgs e)
@@ -317,68 +283,36 @@ namespace DisplayProfileManager.UI.Windows
             }
             catch (Exception ex)
             {
-                _logger.Error(
-                    ex,
-                    $"Quick Switch lifecycle | phase=loaded-exception type={ex.GetType().FullName} message={ex.Message}");
+                _logger.Error(ex, $"Quick Switch lifecycle | phase=loaded-exception type={ex.GetType().FullName} message={ex.Message}");
                 throw;
             }
         }
 
         private void TryCompleteInitialStaticFinalReveal()
         {
-            if (_initialRevealAttempted)
-                return;
+            if (!_reveal.TryStart()) return;
 
-            _initialRevealAttempted = true;
-            if (_stagingFailed ||
-                !_preShowParkingSucceeded ||
-                !_targetWorkArea.HasValue ||
-                ActualWidth <= 0 ||
-                ActualHeight <= 0)
+            QuickSwitchWindowBounds? target = null;
+            if (_targetWorkArea.HasValue && ActualWidth > 0 && ActualHeight > 0)
             {
-                FailClosedStaging("final-placement-prerequisite");
-                return;
+                target = QuickSwitchWindowPlacement.CalculateBounds(_targetWorkArea.Value, new Size(ActualWidth, ActualHeight));
+                LogPlacementState(_targetWorkArea.Value, target.Value);
             }
 
-            var finalBounds = QuickSwitchWindowPlacement.CalculateBounds(
-                _targetWorkArea.Value,
-                new Size(ActualWidth, ActualHeight));
-            LogPlacementState(_targetWorkArea.Value, finalBounds);
-
-            _finalStageBounds = finalBounds;
-            _finalStagePlaced = QuickSwitchWindowPlacement.TryPlace(this, finalBounds);
-            if (!_finalStagePlaced)
-            {
-                FailClosedStaging("final-placement");
-                return;
-            }
-
-            if (!QuickSwitchWindowPlacement.TryGetWindowBounds(this, out var actualBounds))
-            {
-                _finalStageRectReadSucceeded = false;
-                FailClosedStaging("final-rect-read");
-                return;
-            }
-
-            _finalStageRectReadSucceeded = true;
-            _finalStageRectExact = actualBounds == finalBounds;
-            if (!_finalStageRectExact)
-            {
-                FailClosedStaging("final-rect-mismatch");
-                return;
-            }
-
-            Opacity = 1.0;
-            _visibilityReleased = true;
+            string failure = _reveal.Complete(
+                target,
+                bounds => QuickSwitchWindowPlacement.TryPlace(this, bounds),
+                () => QuickSwitchWindowPlacement.TryGetWindowBounds(this, out var actual) ? actual : null);
+            if (failure == null)
+                Opacity = 1.0;
+            else
+                FailClosedStaging(failure);
         }
 
         private void TryActivateAfterReveal()
         {
-            if (_interaction.IsDismissed ||
-                !_activationPending || !_initialShowReturned || !_visibilityReleased || _stagingFailed)
-                return;
+            if (!_reveal.TryTakeActivation(_interaction.IsDismissed)) return;
 
-            _activationPending = false;
             Activate();
             Focus();
             ProfileList.Focus();
@@ -386,24 +320,20 @@ namespace DisplayProfileManager.UI.Windows
 
         private void FailClosedStaging(string reason)
         {
-            if (_stagingFailed)
-                return;
+            if (!_reveal.TryFail()) return;
 
-            _stagingFailed = true;
             Opacity = 0.0;
-            _visibilityReleased = false;
             _logger.Warn(
                 $"Quick Switch static-final reveal failed | reason={reason} " +
-                $"finalPlacementAttempted={_finalStageBounds.HasValue} finalPlacementSucceeded={_finalStagePlaced} " +
-                $"finalRectExpected={FormatBounds(_finalStageBounds)} finalRectReadSucceeded={_finalStageRectReadSucceeded} " +
-                $"finalRectExact={_finalStageRectExact} visibilityReleased={_visibilityReleased}");
+                $"finalPlacementAttempted={_reveal.Expected.HasValue} finalPlacementSucceeded={_reveal.Placed} " +
+                $"finalRectExpected={FormatBounds(_reveal.Expected)} finalRectReadSucceeded={_reveal.ReadBack} " +
+                $"finalRectExact={_reveal.Exact} visibilityReleased={_reveal.Released}");
             Dispatcher.BeginInvoke(new Action(Close), DispatcherPriority.Loaded);
         }
 
         private void LogPlacementState(QuickSwitchWorkArea workArea, QuickSwitchWindowBounds finalBounds)
         {
-            if (_placementDiagnosticLogged)
-                return;
+            if (_placementDiagnosticLogged) return;
 
             var monitor = workArea.Monitor;
             var rawWork = workArea.RawWork;
@@ -442,10 +372,7 @@ namespace DisplayProfileManager.UI.Windows
             if (action == QuickSwitchInputAction.MoveUp || action == QuickSwitchInputAction.MoveDown)
             {
                 int delta = action == QuickSwitchInputAction.MoveDown ? 1 : -1;
-                ProfileList.SelectedIndex = QuickSwitchSelectionPolicy.Move(
-                    ProfileList.SelectedIndex,
-                    _items.Count,
-                    delta);
+                ProfileList.SelectedIndex = QuickSwitchSelectionPolicy.Move(ProfileList.SelectedIndex, _items.Count, delta);
                 ProfileList.ScrollIntoView(ProfileList.SelectedItem);
                 return;
             }
@@ -456,7 +383,7 @@ namespace DisplayProfileManager.UI.Windows
 
         private void ProfileList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!_visibilityReleased || ProfileList.SelectedItem == null) return;
+            if (!_reveal.Released || ProfileList.SelectedItem == null) return;
             ProfileList.ScrollIntoView(ProfileList.SelectedItem);
         }
 
@@ -496,9 +423,8 @@ namespace DisplayProfileManager.UI.Windows
 
         private void Window_Deactivated(object sender, EventArgs e)
         {
-            _logger.Debug(
-                $"Quick Switch lifecycle | phase=deactivated isLoaded={IsLoaded} isVisible={IsVisible} " +
-                $"opacity={Opacity} visibilityReleased={_visibilityReleased}");
+            _logger.Debug($"Quick Switch lifecycle | phase=deactivated isLoaded={IsLoaded} isVisible={IsVisible} " +
+                          $"opacity={Opacity} visibilityReleased={_reveal.Released}");
             _interaction.Dismiss(ScheduleDeactivationClose);
         }
 
@@ -507,8 +433,7 @@ namespace DisplayProfileManager.UI.Windows
             Dispatcher.BeginInvoke(
                 new Action(() =>
                 {
-                    if (!IsLoaded || !IsVisible)
-                        return;
+                    if (!IsLoaded || !IsVisible) return;
 
                     Close();
                 }),
@@ -526,8 +451,7 @@ namespace DisplayProfileManager.UI.Windows
         private void OnInitialContentRendered(object sender, EventArgs e)
         {
             ContentRendered -= OnInitialContentRendered;
-            if (_stagingFailed || !_visibilityReleased)
-                return;
+            if (_reveal.Failed || !_reveal.Released) return;
 
             Dispatcher.BeginInvoke(new Action(LogSettledPresentation), DispatcherPriority.ContextIdle);
         }
@@ -552,8 +476,7 @@ namespace DisplayProfileManager.UI.Windows
                 item.RefreshLayoutIcon();
         }
 
-        private void OnSettingsChanged(object sender, Settings.Models.AppSettings e) =>
-            _settingsRefresh.RequestRefresh();
+        private void OnSettingsChanged(object sender, Settings.Models.AppSettings e) => _settingsRefresh.RequestRefresh();
 
         private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
         {
@@ -578,15 +501,10 @@ namespace DisplayProfileManager.UI.Windows
             uint reportedVisibleFrameThickness = 0;
             if (hwnd != IntPtr.Zero)
                 SystemBackdrop.TryGetVisibleFrameBorderThickness(hwnd, out reportedVisibleFrameThickness);
-            _visibleFrameBorderThickness = SystemBackdrop.GetQualifiedVisibleFrameThickness(
-                nativeFrameReady,
-                reportedVisibleFrameThickness);
+            _visibleFrameBorderThickness = SystemBackdrop.GetQualifiedVisibleFrameThickness(nativeFrameReady, reportedVisibleFrameThickness);
 
             _currentDpi = (uint)Math.Max(1.0, Math.Round(VisualTreeHelper.GetDpi(this).DpiScaleX * 96.0));
-            double thickness = SystemBackdrop.GetWpfOuterBorderThicknessDip(
-                _visibleFrameBorderThickness,
-                _currentDpi,
-                highContrast);
+            double thickness = SystemBackdrop.GetWpfOuterBorderThicknessDip(_visibleFrameBorderThickness, _currentDpi, highContrast);
             BackdropHost.BorderThickness = new Thickness(thickness);
         }
 
@@ -605,7 +523,7 @@ namespace DisplayProfileManager.UI.Windows
                 : "unavailable";
 
             _logger.Debug(
-                $"Quick Switch frame | preShowParked={_preShowParkingSucceeded} " +
+                $"Quick Switch frame | preShowParked={_reveal.Parked} " +
                 $"styleReadSucceeded={_nativeFrameResult.StyleReadSucceeded} " +
                 $"rawStyle={(_nativeFrameResult.StyleReadSucceeded ? $"0x{_nativeFrameResult.RawStyle:X}" : "unavailable")} " +
                 $"styleWriteSucceeded={_nativeFrameResult.StyleWriteSucceeded} frameChangedSucceeded={_nativeFrameResult.FrameChangedSucceeded} " +
@@ -620,12 +538,10 @@ namespace DisplayProfileManager.UI.Windows
 
         private void LogSettledPresentation()
         {
-            if (_settledDiagnosticLogged)
-                return;
+            if (_settledDiagnosticLogged) return;
 
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero)
-                return;
+            if (hwnd == IntPtr.Zero) return;
 
             var styleRead = SystemBackdrop.TryGetWindowStyleState(hwnd);
             bool metricsReadSucceeded = SystemBackdrop.TryGetFrameMetrics(hwnd, out var frameMetrics);
@@ -644,22 +560,16 @@ namespace DisplayProfileManager.UI.Windows
             string nonClient = metricsReadSucceeded
                 ? $"{frameMetrics.LeftMargin},{frameMetrics.TopMargin},{frameMetrics.RightMargin},{frameMetrics.BottomMargin}"
                 : "unavailable";
-            string wsBorder = styleRead.Succeeded
-                ? ((styleRead.Style & SystemBackdrop.WsBorder) != 0).ToString()
-                : "unavailable";
-            string wsCaption = styleRead.Succeeded
-                ? ((styleRead.Style & SystemBackdrop.WsCaption) == SystemBackdrop.WsCaption).ToString()
-                : "unavailable";
-            string wsThickFrame = styleRead.Succeeded
-                ? ((styleRead.Style & SystemBackdrop.WsThickFrame) != 0).ToString()
-                : "unavailable";
+            string wsBorder = styleRead.Succeeded ? ((styleRead.Style & SystemBackdrop.WsBorder) != 0).ToString() : "unavailable";
+            string wsCaption = styleRead.Succeeded ? ((styleRead.Style & SystemBackdrop.WsCaption) == SystemBackdrop.WsCaption).ToString() : "unavailable";
+            string wsThickFrame = styleRead.Succeeded ? ((styleRead.Style & SystemBackdrop.WsThickFrame) != 0).ToString() : "unavailable";
 
             _logger.Debug(
                 $"Quick Switch settled | entranceRoute=StaticFinal active={IsActive} " +
-                $"preShowParked={_preShowParkingSucceeded} finalPlacementAttempted={_finalStageBounds.HasValue} " +
-                $"finalPlacementSucceeded={_finalStagePlaced} finalRectExpected={FormatBounds(_finalStageBounds)} " +
-                $"finalRectReadSucceeded={_finalStageRectReadSucceeded} finalRectExact={_finalStageRectExact} " +
-                $"visibilityReleased={_visibilityReleased} " +
+                $"preShowParked={_reveal.Parked} finalPlacementAttempted={_reveal.Expected.HasValue} " +
+                $"finalPlacementSucceeded={_reveal.Placed} finalRectExpected={FormatBounds(_reveal.Expected)} " +
+                $"finalRectReadSucceeded={_reveal.ReadBack} finalRectExact={_reveal.Exact} " +
+                $"visibilityReleased={_reveal.Released} " +
                 $"windowBackgroundType={GetBrushType(Background)} windowBackgroundAlpha={GetBrushAlpha(Background)} " +
                 $"backdropHostType={GetBrushType(BackdropHost.Background)} backdropHostAlpha={GetBrushAlpha(BackdropHost.Background)} " +
                 $"styleReadSucceeded={styleRead.Succeeded} style={style} wsBorder={wsBorder} wsCaption={wsCaption} wsThickFrame={wsThickFrame} " +
@@ -670,19 +580,13 @@ namespace DisplayProfileManager.UI.Windows
             _settledDiagnosticLogged = true;
         }
 
-        private static string GetBrushType(Brush brush) =>
-            brush?.GetType().Name ?? "null";
+        private static string GetBrushType(Brush brush) => brush?.GetType().Name ?? "null";
 
-        private static string GetBrushAlpha(Brush brush) =>
-            brush is SolidColorBrush solid ? solid.Color.A.ToString() : "unavailable";
+        private static string GetBrushAlpha(Brush brush) => brush is SolidColorBrush solid ? solid.Color.A.ToString() : "unavailable";
 
-        private static string FormatBounds(QuickSwitchWindowBounds? bounds) =>
-            bounds.HasValue
-                ? $"{bounds.Value.X},{bounds.Value.Y},{bounds.Value.Width},{bounds.Value.Height}"
-                : "not-attempted";
+        private static string FormatBounds(QuickSwitchWindowBounds? bounds) => bounds.HasValue ? $"{bounds.Value.X},{bounds.Value.Y},{bounds.Value.Width},{bounds.Value.Height}" : "not-attempted";
 
-        private static string FormatHResult(int? hResult) =>
-            hResult.HasValue ? $"0x{hResult.Value:X8}" : "not-attempted";
+        private static string FormatHResult(int? hResult) => hResult.HasValue ? $"0x{hResult.Value:X8}" : "not-attempted";
 
         private static string FormatNativeFailureKind(int? hResult, bool managedFailure)
         {
@@ -704,8 +608,7 @@ namespace DisplayProfileManager.UI.Windows
             BackdropHost.Background = fallback;
         }
 
-        internal static Color GetOpaqueFallbackColor(Color color) =>
-            Color.FromRgb(color.R, color.G, color.B);
+        internal static Color GetOpaqueFallbackColor(Color color) => Color.FromRgb(color.R, color.G, color.B);
 
         private Brush CreateOpaqueFallbackBrush()
         {
