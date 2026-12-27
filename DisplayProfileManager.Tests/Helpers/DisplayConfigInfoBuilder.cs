@@ -7,17 +7,16 @@ namespace DisplayProfileManager.Tests.Helpers
     {
         private readonly DisplayConfigInfo _info = new()
         {
-
-            DeviceName       = "\\\\.\\DISPLAY1",
-            FriendlyName     = "Test Monitor",
-            TargetId         = 0,
-            SourceId         = 0,
-            IsEnabled        = true,
+            DeviceName = "\\\\.\\DISPLAY1",
+            FriendlyName = "Monitor",
+            TargetId = 0,
+            SourceId = 0,
+            IsEnabled = true,
             DisplayPositionX = 0,
             DisplayPositionY = 0,
-            Width            = 1920,
-            Height           = 1080,
-            RefreshRate      = 60
+            Width = 1920,
+            Height = 1080,
+            RefreshRate = 60
         };
 
         public DisplayConfigInfoBuilder WithDeviceName(string deviceName)
@@ -78,7 +77,7 @@ namespace DisplayProfileManager.Tests.Helpers
 
         public DisplayConfigInfoBuilder WithResolution(int width, int height)
         {
-            _info.Width  = width;
+            _info.Width = width;
             _info.Height = height;
             return this;
         }

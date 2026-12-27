@@ -52,7 +52,7 @@ namespace DisplayProfileManager.Audio.Interop
             [PreserveSig] int GetMixFormat(string pszDeviceName, IntPtr ppFormat);
             [PreserveSig] int GetDeviceFormat(string pszDeviceName, bool bDefault, IntPtr ppFormat);
             [PreserveSig] int ResetDeviceFormat(string pszDeviceName);
-            [PreserveSig] int SetDeviceFormat(string pszDeviceName, IntPtr pEndpointFormat, IntPtr MixFormat);
+            [PreserveSig] int SetDeviceFormat(string pszDeviceName, IntPtr pEndpointFormat, IntPtr mixFormat);
             [PreserveSig] int GetProcessingPeriod(string pszDeviceName, bool bDefault, IntPtr pmftDefaultPeriod, IntPtr pmftMinimumPeriod);
             [PreserveSig] int SetProcessingPeriod(string pszDeviceName, IntPtr pmftPeriod);
             [PreserveSig] int GetShareMode(string pszDeviceName, IntPtr pMode);
@@ -77,10 +77,10 @@ namespace DisplayProfileManager.Audio.Interop
             public uint pid;
         }
 
-        // Native size is 24 bytes on 64-bit and 16 bytes on 32-bit; the value union starts at offset 8
         [StructLayout(LayoutKind.Sequential)]
         internal struct PROPVARIANT
         {
+            // Native size is 24 bytes on 64-bit and 16 bytes on 32-bit; the value union starts at offset 8
             public ushort vt;
             public ushort wReserved1;
             public ushort wReserved2;
@@ -105,7 +105,21 @@ namespace DisplayProfileManager.Audio.Interop
 
         internal const uint DeviceStateActive = 0x00000001;
         internal const uint StgmRead = 0x00000000;
+        internal const ushort VtEmpty = 0;
         internal const ushort VtLpwstr = 31;
+        internal const ushort VtClsid = 72;
+
+        internal static readonly PROPERTYKEY PKEY_AudioEndpoint_ParentInstancePath = new()
+        {
+            fmtid = new Guid("b3f8fa53-0004-438e-9003-51a46e139bfc"),
+            pid = 2
+        };
+
+        internal static readonly PROPERTYKEY PKEY_Device_ContainerId = new()
+        {
+            fmtid = new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"),
+            pid = 2
+        };
 
         internal static readonly PROPERTYKEY PKEY_Device_FriendlyName = new()
         {

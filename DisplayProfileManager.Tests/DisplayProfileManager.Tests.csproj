@@ -33,7 +33,8 @@
   ═══════════════════════════════════════════════════════════ -->
 
   <ItemGroup>
-    <PackageReference Include="MSTest" Version="4.5.2" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
+    <PackageReference Include="MSTest" Version="4.5.3" />
     <PackageReference Include="NLog" Version="6.2.2" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
@@ -45,6 +46,7 @@
   <ItemGroup>
     <ProjectReference Include="..\DisplayProfileManager\DisplayProfileManager.csproj" />
     <None Include="..\DisplayProfileManager\NLog.config" Link="NLog.config" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\tools\Style\*.cs" Exclude="..\tools\Style\Program.cs" Link="SourceLayout\Engine\%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

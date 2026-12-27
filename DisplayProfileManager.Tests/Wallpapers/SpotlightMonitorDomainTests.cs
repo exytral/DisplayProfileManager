@@ -12,7 +12,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
     [TestClass]
     public class SpotlightMonitorDomainTests
     {
-        private static readonly string Provider = System.IO.Path.Combine(
+        private static readonly string _provider = System.IO.Path.Combine(
             Environment.GetEnvironmentVariable("WINDIR") ?? @"C:\Windows",
             "SystemApps",
             "MicrosoftWindows.Client.CBS_cw5n1h2txyewy",
@@ -53,9 +53,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 WallpaperMode.Picture,
                 () => 2,
                 index => index == 0 ? "MON1" : "MON2",
-                monitorId => monitorId == "MON1"
-                    ? AttachedRect()
-                    : new DesktopMonitorRectResult(unchecked((int)0x80070057), 0, 0, 0, 0),
+                monitorId => monitorId == "MON1" ? AttachedRect() : new DesktopMonitorRectResult(unchecked((int)0x80070057), 0, 0, 0, 0),
                 _ => { pictureReads++; return @"C:\Pictures\A.jpg"; },
                 _ => Assert.Fail("rollback must not be retained"),
                 _ => { activated = true; return WallpaperApplyOutcome.Success; });
@@ -74,9 +72,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 WallpaperMode.Spotlight,
                 () => 2,
                 index => index == 0 ? "MON1" : "DETACHED",
-                monitorId => monitorId == "MON1"
-                    ? AttachedRect()
-                    : new DesktopMonitorRectResult(WindowsWallpaperPlatform.HResultSFalse, 0, 0, 0, 0),
+                monitorId => monitorId == "MON1" ? AttachedRect() : new DesktopMonitorRectResult(WindowsWallpaperPlatform.HResultSFalse, 0, 0, 0, 0),
                 _ => throw new InvalidOperationException("Spotlight source must not snapshot Picture state"),
                 _ => Assert.Fail("Spotlight source must not retain Picture rollback"),
                 monitorIds =>
@@ -116,7 +112,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                     () => true,
                     () => true,
                     () => verifies.Dequeue(),
-                    () => Provider,
+                    () => _provider,
                     path => WallpaperApply.PaintSpotlightProviderImageForMonitors(
                         path,
                         monitorIds,
@@ -145,7 +141,9 @@ namespace DisplayProfileManager.Tests.Wallpapers
                 notifySettings: () => { },
                 logComplete: _ => { },
                 logIncomplete: _ => { },
-                restorePictureAssignments: () => WallpaperApply.RestorePictureRollbackSnapshot(rollback, (monitorId, priorPath) => rendered[monitorId] = priorPath));
+                restorePictureAssignments: () => WallpaperApply.RestorePictureRollbackSnapshot(
+                    rollback,
+                    (monitorId, priorPath) => rendered[monitorId] = priorPath));
 
             Assert.IsTrue(recovered);
             Assert.AreEqual(@"C:\Pictures\A.jpg", rendered["MON1"]);
@@ -196,8 +194,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                     (monitorId, _) =>
                     {
                         attempts.Add(monitorId);
-                        if (monitorId == "MON1")
-                            throw new InvalidOperationException("first restore failed");
+                        if (monitorId == "MON1") throw new InvalidOperationException("first restore failed");
                     }));
 
             Assert.IsFalse(recovered);
@@ -212,7 +209,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
         {
             var attempts = new List<string>();
             bool repainted = WallpaperApply.PaintSpotlightProviderImageForMonitors(
-                Provider,
+                _provider,
                 ["MON1", "MON2"],
                 _ => true,
                 (monitorId, _) =>
@@ -246,7 +243,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
                     () => true,
                     () => true,
                     () => true,
-                    () => { repaintSelections++; return Provider; },
+                    () => { repaintSelections++; return _provider; },
                     _ => { repaints++; return true; }));
 
             Assert.AreEqual(WallpaperApplyOutcome.Success, outcome);

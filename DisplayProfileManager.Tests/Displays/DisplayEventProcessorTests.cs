@@ -24,10 +24,8 @@ namespace DisplayProfileManager.Tests.Displays
         public async Task Processor_EventStorm_PreservesRawOrderAndCoalescesImmediateSamples()
         {
             var logs = new ConcurrentQueue<string>();
-            var rawRecordsObserved = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            var immediateSampleObserved = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
+            var rawRecordsObserved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var immediateSampleObserved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             int rawRecords = 0;
             int samples = 0;
             long start = Stopwatch.GetTimestamp();
@@ -43,8 +41,7 @@ namespace DisplayProfileManager.Tests.Displays
                 line =>
                 {
                     logs.Enqueue(line);
-                    if (line.Contains("\"recordKind\":\"raw\"") &&
-                        Interlocked.Increment(ref rawRecords) == 3)
+                    if (line.Contains("\"recordKind\":\"raw\"") && Interlocked.Increment(ref rawRecords) == 3)
                     {
                         rawRecordsObserved.TrySetResult(true);
                     }
@@ -72,20 +69,16 @@ namespace DisplayProfileManager.Tests.Displays
         public async Task Processor_NewRawEvent_RebasesTailAndSamplesFinalSequence()
         {
             var logs = new ConcurrentQueue<string>();
-            var firstDelayObserved = new TaskCompletionSource<TaskCompletionSource<bool>>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            var secondDelayObserved = new TaskCompletionSource<TaskCompletionSource<bool>>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            var finalSampleObserved = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstDelayObserved = new TaskCompletionSource<TaskCompletionSource<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondDelayObserved = new TaskCompletionSource<TaskCompletionSource<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finalSampleObserved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             int delayInvocations = 0;
             long start = Stopwatch.GetTimestamp();
             using var processor = new DisplayEventProcessor(
                 () => new DisplayEventSnapshot(),
                 (delay, token) =>
                 {
-                    var completion = new TaskCompletionSource<bool>(
-                        TaskCreationOptions.RunContinuationsAsynchronously);
+                    var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     token.Register(() => completion.TrySetCanceled(token));
 
                     switch (Interlocked.Increment(ref delayInvocations))
@@ -110,21 +103,15 @@ namespace DisplayProfileManager.Tests.Displays
             processor.Start();
 
             processor.TryWrite(Raw(10, Stopwatch.GetTimestamp()));
-            TaskCompletionSource<bool> firstTailDelay = await firstDelayObserved.Task.WaitAsync(
-                TimeSpan.FromSeconds(2),
-                TestContext.CancellationToken);
+            TaskCompletionSource<bool> firstTailDelay = await firstDelayObserved.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.CancellationToken);
 
             processor.TryWrite(Raw(11, Stopwatch.GetTimestamp()));
-            TaskCompletionSource<bool> finalTailDelay = await secondDelayObserved.Task.WaitAsync(
-                TimeSpan.FromSeconds(2),
-                TestContext.CancellationToken);
+            TaskCompletionSource<bool> finalTailDelay = await secondDelayObserved.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.CancellationToken);
             Assert.IsTrue(firstTailDelay.Task.IsCanceled);
 
             finalTailDelay.SetResult(true);
 
-            await finalSampleObserved.Task.WaitAsync(
-                TimeSpan.FromSeconds(2),
-                TestContext.CancellationToken);
+            await finalSampleObserved.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.CancellationToken);
             Assert.IsTrue(logs.Any(line => IsCcdSample(line, "tail+100", 11)));
         }
 
@@ -234,11 +221,7 @@ namespace DisplayProfileManager.Tests.Displays
 
             processor.TryWrite(Raw(1, Stopwatch.GetTimestamp()));
 
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => logs.Any(line =>
-                    line.Contains("processorFault") &&
-                    line.Contains("synthetic processor fault")),
-                2000));
+            Assert.IsTrue(SpinWait.SpinUntil(() => logs.Any(line => line.Contains("processorFault") && line.Contains("synthetic processor fault")), 2000));
         }
 
         [TestMethod]
@@ -249,10 +232,8 @@ namespace DisplayProfileManager.Tests.Displays
             long frequency = 1000;
 
             TimeSpan first = DisplayEventProcessor.GetTailDelay(epoch, 100, 1000, frequency);
-            TimeSpan secondAfterEightyMillisecondCapture =
-                DisplayEventProcessor.GetTailDelay(epoch, 250, 1180, frequency);
-            TimeSpan overdue =
-                DisplayEventProcessor.GetTailDelay(epoch, 250, 1300, frequency);
+            TimeSpan secondAfterEightyMillisecondCapture = DisplayEventProcessor.GetTailDelay(epoch, 250, 1180, frequency);
+            TimeSpan overdue = DisplayEventProcessor.GetTailDelay(epoch, 250, 1300, frequency);
 
             Assert.AreEqual(TimeSpan.FromMilliseconds(100), first);
             Assert.AreEqual(TimeSpan.FromMilliseconds(70), secondAfterEightyMillisecondCapture);
@@ -269,13 +250,12 @@ namespace DisplayProfileManager.Tests.Displays
             Assert.IsTrue(DisplayEventProcessor.ShouldTakeImmediateSample(1000, 1250, frequency));
         }
 
-
-        private static DisplayEventEngineeringOptions ResolveOptions(
-            IReadOnlyDictionary<string, string> values,
-            List<string> warnings = null) =>
-            DisplayEventEngineeringOptions.Resolve(
+        private static DisplayEventEngineeringOptions ResolveOptions(IReadOnlyDictionary<string, string> values, List<string> warnings = null)
+        {
+            return DisplayEventEngineeringOptions.Resolve(
                 name => values.TryGetValue(name, out string value) ? value : null,
                 warning => warnings?.Add(warning));
+        }
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -374,7 +354,7 @@ namespace DisplayProfileManager.Tests.Displays
         {
             string root = FindRepositoryRoot();
             string productionRoot = Path.Combine(root, "DisplayProfileManager");
-            string authority = Path.Combine(productionRoot,  "Displays", "Events", "DisplayEventEvidenceMode.cs");
+            string authority = Path.Combine(productionRoot, "Displays", "Events", "DisplayEventEvidenceMode.cs");
 
             foreach (string variable in new[]
             {
@@ -382,7 +362,8 @@ namespace DisplayProfileManager.Tests.Displays
                 DisplayEventEngineeringOptions.TraceEnvironmentVariableName
             })
             {
-                string[] owners = [.. Directory.EnumerateFiles(productionRoot, "*.cs", SearchOption.AllDirectories)
+                string[] owners = [.. Directory
+                    .EnumerateFiles(productionRoot, "*.cs", SearchOption.AllDirectories)
                     .Where(path => File.ReadAllText(path).Contains(variable, StringComparison.Ordinal))
                     .Select(Path.GetFullPath)];
 
@@ -395,7 +376,7 @@ namespace DisplayProfileManager.Tests.Displays
         public void AppComposition_DisabledMonitorAndIndependentTraceOwnership_ArePinned()
         {
             string root = FindRepositoryRoot();
-            string app = File.ReadAllText(Path.Combine(root, "DisplayProfileManager",  "App.xaml.cs"));
+            string app = File.ReadAllText(Path.Combine(root, "DisplayProfileManager", "App.xaml.cs"));
 
             StringAssert.Contains(app, "DisplayEventEngineeringOptions.Resolve(");
             StringAssert.Contains(app, "displayEventOptions.EvidenceMode != DisplayEventEvidenceMode.Disabled");
@@ -426,9 +407,7 @@ namespace DisplayProfileManager.Tests.Displays
             processor.TryWrite(Raw(1, 0));
             processor.TryWrite(Raw(2, 11000));
 
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => logs.Any(line => line.Contains("\"action\":\"processorStarted\"")),
-                2000));
+            Assert.IsTrue(SpinWait.SpinUntil(() => logs.Any(line => line.Contains("\"action\":\"processorStarted\"")), 2000));
             Thread.Sleep(50);
 
             Assert.AreEqual(0, samples);
@@ -442,10 +421,8 @@ namespace DisplayProfileManager.Tests.Displays
         public async Task Processor_ApplyScoped_PreScopeCarryIn_IsRejectedAtEnqueue()
         {
             var logs = new ConcurrentQueue<string>();
-            var readerEntered = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            var releaseReader = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
+            var readerEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseReader = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             int readGateCalls = 0;
             using var processor = new DisplayEventProcessor(
                 () => new DisplayEventSnapshot(),
@@ -472,15 +449,9 @@ namespace DisplayProfileManager.Tests.Displays
             Assert.IsTrue(processor.TryWrite(Raw(41, Stopwatch.GetTimestamp())));
             releaseReader.TrySetResult(true);
 
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => logs.Any(line =>
-                    line.Contains("\"recordKind\":\"raw\"") &&
-                    line.Contains("\"sequence\":41")),
-                2000));
+            Assert.IsTrue(SpinWait.SpinUntil(() => logs.Any(line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":41")), 2000));
 
-            Assert.IsFalse(logs.Any(line =>
-                line.Contains("\"recordKind\":\"raw\"") &&
-                line.Contains("\"sequence\":40")));
+            Assert.IsFalse(logs.Any(line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":40")));
             Assert.IsFalse(logs.Any(line => IsCcdSample(line, "event", 40)));
             Assert.IsFalse(logs.Any(line => line.Contains("\"triggerLastSequence\":40")));
 
@@ -492,12 +463,11 @@ namespace DisplayProfileManager.Tests.Displays
         public async Task Processor_ApplyScoped_InScopeTerminalEvent_DrainsBeforeCompletion()
         {
             var logs = new ConcurrentQueue<string>();
-            var readerEntered = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            var releaseReader = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            var tailCanceled = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
+            var readerEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseReader = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var tailCanceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Keep tail deadlines ahead of the fake clock regardless of reader scheduling
+            const long eventTicks = 1000;
             int readGateCalls = 0;
             using var processor = new DisplayEventProcessor(
                 () => new DisplayEventSnapshot(),
@@ -507,6 +477,8 @@ namespace DisplayProfileManager.Tests.Displays
                     return Task.Delay(Timeout.InfiniteTimeSpan, token);
                 },
                 logs.Enqueue,
+                timestampProvider: () => eventTicks,
+                timestampFrequency: 1000,
                 mode: DisplayEventEvidenceMode.ApplyScoped,
                 beforeReadAsync: token =>
                 {
@@ -523,7 +495,7 @@ namespace DisplayProfileManager.Tests.Displays
 
             Assert.IsTrue(readerEntered.Task.Wait(2000, TestContext.CancellationToken), "Reader gate was not reached.");
             IAsyncDisposable scope = await processor.BeginApplyEvidenceScopeAsync();
-            Assert.IsTrue(processor.TryWrite(Raw(50, Stopwatch.GetTimestamp())));
+            Assert.IsTrue(processor.TryWrite(Raw(50, eventTicks)));
 
             Task closeTask = scope.DisposeAsync().AsTask();
             await Task.Yield();
@@ -534,18 +506,14 @@ namespace DisplayProfileManager.Tests.Displays
             await closeTask;
 
             string[] ordered = [.. logs];
-            int rawIndex = Array.FindIndex(ordered, line =>
-                line.Contains("\"recordKind\":\"raw\"") &&
-                line.Contains("\"sequence\":50"));
+            int rawIndex = Array.FindIndex(ordered, line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":50"));
             int completionIndex = Array.FindIndex(ordered, line => IsCcdSample(line, "applyCompletion", 0));
             Assert.IsTrue(rawIndex >= 0, "Accepted terminal event must be processed.");
             Assert.IsTrue(completionIndex > rawIndex, "applyCompletion must follow terminal raw processing.");
             Assert.IsTrue(tailCanceled.Task.IsCompleted, "Remaining tail work must be canceled after the barrier.");
 
             Assert.IsFalse(processor.TryWrite(Raw(51, Stopwatch.GetTimestamp())));
-            Assert.IsFalse(logs.Any(line =>
-                line.Contains("\"recordKind\":\"raw\"") &&
-                line.Contains("\"sequence\":51")));
+            Assert.IsFalse(logs.Any(line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":51")));
         }
 
         [TestMethod]
@@ -585,35 +553,34 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public async Task Processor_AppLifetimeApplyScope_DoesNotTruncateExistingTail()
         {
+            const long eventTicks = 1000;
             var logs = new ConcurrentQueue<string>();
             var delays = new ConcurrentQueue<TaskCompletionSource<bool>>();
             using var processor = new DisplayEventProcessor(
                 () => new DisplayEventSnapshot(),
                 (delay, token) =>
                 {
-                    var completion = new TaskCompletionSource<bool>(
-                        TaskCreationOptions.RunContinuationsAsynchronously);
+                    var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     token.Register(() => completion.TrySetCanceled(token));
                     delays.Enqueue(completion);
                     return completion.Task;
                 },
                 logs.Enqueue,
+                timestampProvider: () => eventTicks,
+                timestampFrequency: 1000,
                 mode: DisplayEventEvidenceMode.AppLifetime);
             processor.Start();
 
             IAsyncDisposable scope = await processor.BeginApplyEvidenceScopeAsync();
-            processor.TryWrite(Raw(20, Stopwatch.GetTimestamp()));
+            processor.TryWrite(Raw(20, eventTicks));
             Assert.IsTrue(SpinWait.SpinUntil(() => delays.Count >= 1, 2000));
 
             await scope.DisposeAsync();
 
             Assert.IsTrue(delays.TryDequeue(out var firstTailDelay));
             firstTailDelay.SetResult(true);
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => logs.Any(line => IsCcdSample(line, "tail+100", 20)),
-                2000));
+            Assert.IsTrue(SpinWait.SpinUntil(() => logs.Any(line => IsCcdSample(line, "tail+100", 20)), 2000));
         }
-
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -633,9 +600,7 @@ namespace DisplayProfileManager.Tests.Displays
 
             processor.TryWrite(Raw(30, Stopwatch.GetTimestamp()));
 
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => logs.Any(line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":30")),
-                2000));
+            Assert.IsTrue(SpinWait.SpinUntil(() => logs.Any(line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":30")), 2000));
             Assert.IsTrue(SpinWait.SpinUntil(() => logs.Any(line => IsCcdSample(line, "event", 30)), 2000));
             Assert.IsTrue(samples >= 2);
         }
@@ -656,11 +621,7 @@ namespace DisplayProfileManager.Tests.Displays
 
             IAsyncDisposable scope = await processor.BeginApplyEvidenceScopeAsync();
             Assert.IsTrue(processor.TryWrite(Raw(59, Stopwatch.GetTimestamp())));
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => evidence.Any(line =>
-                    line.Contains("\"recordKind\":\"raw\"") &&
-                    line.Contains("\"sequence\":59")),
-                2000));
+            Assert.IsTrue(SpinWait.SpinUntil(() => evidence.Any(line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":59")), 2000));
 
             Assert.AreEqual(0, ordinary.Count);
             await scope.DisposeAsync();
@@ -690,22 +651,14 @@ namespace DisplayProfileManager.Tests.Displays
             string inside = ordinary.Single(line => line.Contains("sequence=61"));
             StringAssert.Contains(inside, "generation=1");
             StringAssert.Contains(inside, "family=WM_DISPLAYCHANGE");
-            Assert.IsFalse(evidence.Any(line =>
-                line.Contains("\"recordKind\":\"raw\"") &&
-                line.Contains("\"sequence\":60")));
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => evidence.Any(line =>
-                    line.Contains("\"recordKind\":\"raw\"") &&
-                    line.Contains("\"sequence\":61")),
-                2000));
+            Assert.IsFalse(evidence.Any(line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":60")));
+            Assert.IsTrue(SpinWait.SpinUntil(() => evidence.Any(line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":61")), 2000));
 
             await scope.DisposeAsync();
             Assert.IsFalse(processor.TryWrite(Raw(62, Stopwatch.GetTimestamp())));
             Thread.Sleep(50);
             Assert.IsFalse(ordinary.Any(line => line.Contains("sequence=62")));
-            Assert.IsFalse(evidence.Any(line =>
-                line.Contains("\"recordKind\":\"raw\"") &&
-                line.Contains("\"sequence\":62")));
+            Assert.IsFalse(evidence.Any(line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":62")));
         }
 
         [TestMethod]
@@ -729,11 +682,7 @@ namespace DisplayProfileManager.Tests.Displays
             string mirrored = ordinary.Single();
             StringAssert.Contains(mirrored, "sequence=70");
             Assert.IsFalse(mirrored.Contains("generation="));
-            Assert.IsTrue(SpinWait.SpinUntil(
-                () => evidence.Any(line =>
-                    line.Contains("\"recordKind\":\"raw\"") &&
-                    line.Contains("\"sequence\":70")),
-                2000));
+            Assert.IsTrue(SpinWait.SpinUntil(() => evidence.Any(line => line.Contains("\"recordKind\":\"raw\"") && line.Contains("\"sequence\":70")), 2000));
         }
 
         [TestMethod]
@@ -744,6 +693,7 @@ namespace DisplayProfileManager.Tests.Displays
             using var processor = new DisplayEventProcessor(
                 () => new DisplayEventSnapshot(),
                 (delay, token) => Task.Delay(Timeout.InfiniteTimeSpan, token),
+                logSink: _ => { },
                 mode: DisplayEventEvidenceMode.AppLifetime,
                 ordinaryLogSink: ordinary.Enqueue,
                 traceEnabled: true);
@@ -785,7 +735,6 @@ namespace DisplayProfileManager.Tests.Displays
             Assert.AreEqual(1, ordinary.Count(line => line.Contains("sequence=73") && line.Contains("family=WM_POWERBROADCAST")));
         }
 
-
         private static string FindRepositoryRoot()
         {
             var current = new DirectoryInfo(AppContext.BaseDirectory);
@@ -814,20 +763,23 @@ namespace DisplayProfileManager.Tests.Displays
             using JsonDocument document = JsonDocument.Parse(line[prefix.Length..]);
             JsonElement root = document.RootElement;
             return root.TryGetProperty("recordKind", out JsonElement kind) &&
-                kind.GetString() == "ccd" &&
-                root.TryGetProperty("sampleReason", out JsonElement sampleReason) &&
-                sampleReason.GetString() == reason &&
-                root.TryGetProperty("triggerLastSequence", out JsonElement sequence) &&
-                sequence.GetInt64() == lastSequence;
+                   kind.GetString() == "ccd" &&
+                   root.TryGetProperty("sampleReason", out JsonElement sampleReason) &&
+                   sampleReason.GetString() == reason &&
+                   root.TryGetProperty("triggerLastSequence", out JsonElement sequence) &&
+                   sequence.GetInt64() == lastSequence;
         }
 
-        private static DisplayRawEvent Raw(long sequence, long ticks) => new()
+        private static DisplayRawEvent Raw(long sequence, long ticks)
         {
-            Sequence = sequence,
-            WallUtc = DateTime.UnixEpoch,
-            MonotonicTicks = ticks,
-            MessageId = 0x7E,
-            Message = "WM_DISPLAYCHANGE"
-        };
+            return new()
+            {
+                Sequence = sequence,
+                WallUtc = DateTime.UnixEpoch,
+                MonotonicTicks = ticks,
+                MessageId = 0x7E,
+                Message = "WM_DISPLAYCHANGE"
+            };
+        }
     }
 }

@@ -6,7 +6,9 @@ using Newtonsoft.Json;
 using DisplayProfileManager.Audio.Models;
 using DisplayProfileManager.Displays.Models;
 using DisplayProfileManager.Hotkeys.Models;
+using DisplayProfileManager.Pointer.Models;
 using DisplayProfileManager.Scripts.Models;
+using DisplayProfileManager.Vrr.Models;
 using DisplayProfileManager.Wallpapers.Models;
 
 namespace DisplayProfileManager.Profiles.Models
@@ -29,10 +31,14 @@ namespace DisplayProfileManager.Profiles.Models
         public int SchemaVersion { get; set; } = 0;
         [JsonProperty("displaySettings")]
         public List<DisplaySetting> DisplaySettings { get; set; } = [];
+        [JsonProperty("vrrSettings")]
+        public VrrSetting VrrSettings { get; set; } = new VrrSetting();
         [JsonProperty("wallpaperSettings")]
         public WallpaperSettings WallpaperSettings { get; set; } = null;
         [JsonProperty("audioSettings")]
         public AudioSetting AudioSettings { get; set; } = new AudioSetting();
+        [JsonProperty("mouseSettings")]
+        public MouseSetting MouseSettings { get; set; } = new MouseSetting();
         [JsonProperty("scriptSettings")]
         public ScriptSettings ScriptSettings { get; set; } = new ScriptSettings();
         [JsonProperty("hotkeyConfig")]

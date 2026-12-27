@@ -1,6 +1,6 @@
 # Scripts
 
-A profile can run scripts after the display, wallpaper, and audio stages have completed. Scripts can launch applications, invoke automation tools, or perform other changes associated with a change of display context.
+A profile can run scripts after the display, wallpaper, audio, and mouse stages have completed. Scripts can launch applications, invoke automation tools, or perform other changes associated with a change of display context.
 
 ---
 
@@ -9,7 +9,7 @@ A profile can run scripts after the display, wallpaper, and audio stages have co
 | Type          | How it runs                                                                     |
 | ------------- | ------------------------------------------------------------------------------- |
 | `.exe`        | Converted to a `.lnk` shortcut on import and launched through the Windows Shell |
-| `.lnk`        | Launched through the Windows Shell                                               |
+| `.lnk`        | Launched through the Windows Shell                                              |
 | `.ps1`        | PowerShell with `-ExecutionPolicy Bypass`                                       |
 | `.bat`/`.cmd` | `cmd.exe /c`                                                                    |
 | `.vbs`/`.js`  | `cscript.exe /nologo`                                                           |

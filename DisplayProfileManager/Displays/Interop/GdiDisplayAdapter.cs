@@ -121,6 +121,7 @@ namespace DisplayProfileManager.Displays.Interop
             ResetEx = 0x20000000,
             NoReset = 0x10000000,
         }
+
         public enum DispChange : int
         {
             Successful = 0,
@@ -170,7 +171,8 @@ namespace DisplayProfileManager.Displays.Interop
                             DevMode = devMode
                         };
 
-                        _logger.Debug($"Display[{deviceIndex}]: Device={displayDevice.DeviceName}, " + $"String={displayDevice.DeviceString}, DeviceID={displayDevice.DeviceID}, Primary={displayInfo.IsPrimary}");
+                        _logger.Debug($"Display[{deviceIndex}]: Device={displayDevice.DeviceName}, " +
+                                      $"String={displayDevice.DeviceString}, DeviceID={displayDevice.DeviceID}, Primary={displayInfo.IsPrimary}");
                         displays.Add(displayInfo);
                     }
                 }

@@ -17,6 +17,7 @@ namespace DisplayProfileManager.Tests.UI
         private sealed class FakeOverlay : IQuickSwitchOverlay
         {
             public event EventHandler Closed;
+
             public int ActivationCount { get; private set; }
             public int CloseCount { get; private set; }
 
@@ -192,10 +193,7 @@ namespace DisplayProfileManager.Tests.UI
         {
             int closeCalls = 0;
             int actionCalls = 0;
-            var interaction = new QuickSwitchInteractionController(
-                (profile, source) => Task.FromResult(new ProfileApplyResult()),
-                () => closeCalls++,
-                null);
+            var interaction = new QuickSwitchInteractionController((profile, source) => Task.FromResult(new ProfileApplyResult()), () => closeCalls++, null);
 
             bool first = interaction.DismissAndExecute(() => actionCalls++);
             bool second = interaction.DismissAndExecute(() => actionCalls++);
@@ -213,10 +211,7 @@ namespace DisplayProfileManager.Tests.UI
             var profile = new Profile("Profile") { Id = "profile" };
             var release = new TaskCompletionSource<ProfileApplyResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             int closeCalls = 0;
-            var interaction = new QuickSwitchInteractionController(
-                (selected, source) => release.Task,
-                () => closeCalls++,
-                null);
+            var interaction = new QuickSwitchInteractionController((selected, source) => release.Task, () => closeCalls++, null);
 
             int deferredCloseSchedules = 0;
             var apply = interaction.ApplyAsync(profile);
@@ -244,7 +239,6 @@ namespace DisplayProfileManager.Tests.UI
 
             Assert.AreEqual(4, refreshCalls);
         }
-
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -288,9 +282,7 @@ namespace DisplayProfileManager.Tests.UI
                 Assert.IsTrue(blockerEntered.Wait(TimeSpan.FromSeconds(5)));
 
                 int refreshCalls = 0;
-                using var coordinator = new QuickSwitchSettingsRefreshCoordinator(
-                    owner.Dispatcher,
-                    () => Interlocked.Increment(ref refreshCalls));
+                using var coordinator = new QuickSwitchSettingsRefreshCoordinator(owner.Dispatcher, () => Interlocked.Increment(ref refreshCalls));
 
                 await Task.Run(coordinator.RequestRefresh);
                 coordinator.Dispose();
@@ -310,8 +302,7 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void OpeningSettings_DoesNotAcquireHotkeySuspension()
         {
-            string main = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "MainWindow.xaml.cs")));
+            string main = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "MainWindow.xaml.cs")));
 
             int open = main.IndexOf("public void OpenSettingsWindow()", StringComparison.Ordinal);
             int construct = main.IndexOf("new SettingsWindow(", open, StringComparison.Ordinal);
@@ -328,8 +319,7 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void CaptureSuspension_CoversBothHotkeyFamiliesAndBlocksEarlyReconcile()
         {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "Hotkeys", "HotkeyCoordinator.cs")));
+            string code = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "Hotkeys", "HotkeyCoordinator.cs")));
 
             int suspend = code.IndexOf("public IDisposable SuspendForHotkeyCapture()", StringComparison.Ordinal);
             int callback = code.IndexOf("private Action CreateProfileHotkeyCallback", suspend, StringComparison.Ordinal);
@@ -337,35 +327,24 @@ namespace DisplayProfileManager.Tests.UI
 
             StringAssert.Contains(suspendPath, "_registrar.UnregisterAllProfileHotkeys();");
             StringAssert.Contains(suspendPath, "_quickSwitchRegistration.Disable();");
-            StringAssert.Contains(code, "if (_disposed || _captureSuspension.IsSuspended) return;");
-            StringAssert.Contains(code, "if (_disposed || _captureSuspension.IsSuspended || _revertingQuickSwitch) return;");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void CaptureResume_PreservesLatestFirstQuickSwitchFallbackPolicy()
-        {
-            string code = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "Hotkeys", "HotkeyCoordinator.cs")));
-
-            StringAssert.Contains(code, "_captureQuickSwitchFallback = _quickSwitchRegistration.IsRegistered");
-            StringAssert.Contains(code, "RegisterAllProfileHotkeys();");
-            StringAssert.Contains(code, "bool enabled = _settings.IsQuickSwitchEnabled();");
-            StringAssert.Contains(code, "HotkeyConfig requested = _settings.GetQuickSwitchHotkey();");
-            StringAssert.Contains(code, "ReconcileQuickSwitchWithFallback(");
-            StringAssert.Contains(code, "_quickSwitchWarning?.Invoke(warning);");
-            StringAssert.Contains(code, "_ = RevertFailedQuickSwitchSettingAsync();");
-            StringAssert.Contains(code, "_captureSuspension.Shutdown();");
+            int rebuild = code.IndexOf("public void RegisterAllProfileHotkeys()", StringComparison.Ordinal);
+            StringAssert.Contains(code[rebuild..suspend], "if (_disposed || _captureSuspension.IsSuspended) return;");
+            int reconcile = code.IndexOf("private void ReconcileQuickSwitchRegistration(", StringComparison.Ordinal);
+            int pending = code.IndexOf(
+                "if (_disposed || _captureSuspension.IsSuspended || _quickSwitchChangePending) return;",
+                reconcile,
+                StringComparison.Ordinal);
+            int registration = code.IndexOf("var result = _quickSwitchRegistration.Reconcile(", reconcile, StringComparison.Ordinal);
+            Assert.IsTrue(reconcile >= 0 && pending > reconcile && registration > pending);
+            StringAssert.Contains(code, "bool probe = _captureSuspension.IsSuspended;");
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void BothEditorsReceiveTheSameCaptureScopeFactory()
         {
-            string settings = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "SettingsWindow.xaml.cs")));
-            string profile = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Windows", "ProfileEditWindow.xaml.cs")));
+            string settings = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "SettingsWindow.xaml.cs")));
+            string profile = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "ProfileEditWindow.xaml.cs")));
 
             StringAssert.Contains(settings, "QuickSwitchHotkeyEditor.CaptureScopeFactory = _suspendHotkeysForCapture;");
             StringAssert.Contains(profile, "HotkeyEditor.CaptureScopeFactory = _suspendHotkeysForCapture;");

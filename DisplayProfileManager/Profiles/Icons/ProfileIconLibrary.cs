@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -20,7 +20,6 @@ namespace DisplayProfileManager.Profiles.Icons
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DisplayProfileManager", "Icons");
             if (!Directory.Exists(folder))
                 Directory.CreateDirectory(folder);
-
             return folder;
         }
 
@@ -76,7 +75,7 @@ namespace DisplayProfileManager.Profiles.Icons
         public static async Task<string> ImportIconAsync(string sourcePath)
         {
             string ext = Path.GetExtension(sourcePath).ToLowerInvariant();
-            if (ext != ".ico") throw new InvalidOperationException($"Only .ico files are supported. Got '{ext}'.");
+            if (ext != ".ico") throw new InvalidOperationException($"Only .ico files are supported, not '{ext}'");
 
             string iconsFolder = GetIconsFolderPath();
             string destFilename = ResolveNameConflict(iconsFolder, Path.GetFileName(sourcePath));

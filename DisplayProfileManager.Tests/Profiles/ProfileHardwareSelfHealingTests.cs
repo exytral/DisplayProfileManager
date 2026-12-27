@@ -16,42 +16,24 @@ namespace DisplayProfileManager.Tests.Profiles
         private List<Profile> _profiles;
 
         [TestInitialize]
-        public void Setup()
-        {
-            _profiles = [];
-        }
+        public void Setup() => _profiles = [];
 
-        private static bool HasIncompleteHardwareInfo(DisplaySetting setting) =>
-            ProfileHardwareReconciler.HasIncompleteHardwareInfo(setting);
+        private static bool HasIncompleteHardwareInfo(DisplaySetting setting) => ProfileHardwareReconciler.HasIncompleteHardwareInfo(setting);
 
-        private static bool BackfillHardwareInfoFromLive(
-            DisplaySetting setting,
-            DisplayConfigInfo live) =>
-            ProfileHardwareReconciler.BackfillHardwareInfoFromLive(setting, live);
+        private static bool BackfillHardwareInfoFromLive(DisplaySetting setting, DisplayConfigInfo live) => ProfileHardwareReconciler.BackfillHardwareInfoFromLive(setting, live);
 
-        private List<Profile> BackfillHardwareInfoAcrossProfiles(
-            Profile appliedProfile,
-            List<DisplayConfigInfo> liveConfigs) =>
-            ProfileHardwareReconciler.BackfillHardwareInfoAcrossProfiles(appliedProfile, _profiles, liveConfigs);
+        private List<Profile> BackfillHardwareInfoAcrossProfiles(Profile appliedProfile, List<DisplayConfigInfo> liveConfigs) => ProfileHardwareReconciler.BackfillHardwareInfoAcrossProfiles(appliedProfile, _profiles, liveConfigs);
 
-        private void SeedProfiles(params Profile[] profiles)
-        {
-            _profiles.AddRange(profiles);
-        }
+        private void SeedProfiles(params Profile[] profiles) => _profiles.AddRange(profiles);
 
         private static Profile ProfileWith(params DisplaySetting[] settings)
         {
-            var profile = new Profile("Test Profile");
+            var profile = new Profile("Profile");
             profile.DisplaySettings.AddRange(settings);
             return profile;
         }
 
-        private static DisplayConfigInfo LiveConfig(
-            uint targetId,
-            int nativeWidth,
-            int nativeHeight,
-            string manufacturer,
-            string productCode)
+        private static DisplayConfigInfo LiveConfig(uint targetId, int nativeWidth, int nativeHeight, string manufacturer, string productCode)
         {
             return new DisplayConfigInfo
             {
@@ -87,9 +69,7 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void HasIncompleteHardwareInfo_MissingNativeDimensions_ReturnsTrue()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithNativeResolution(0, 0)
-                .Build();
+            var setting = new DisplaySettingBuilder().WithNativeResolution(0, 0).Build();
 
             var result = HasIncompleteHardwareInfo(setting);
 
@@ -100,10 +80,7 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void HasIncompleteHardwareInfo_MissingEdidIdentity_ReturnsTrue()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithNativeResolution(1920, 1080)
-                .WithEdid("", "")
-                .Build();
+            var setting = new DisplaySettingBuilder().WithNativeResolution(1920, 1080).WithEdid("", "").Build();
 
             var result = HasIncompleteHardwareInfo(setting);
 
@@ -114,11 +91,7 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void HasIncompleteHardwareInfo_ColorProfileNull_IsPreserved()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithNativeResolution(1920, 1080)
-                .WithEdid("MAN", "A1B2")
-                .WithColorProfile(null)
-                .Build();
+            var setting = new DisplaySettingBuilder().WithNativeResolution(1920, 1080).WithEdid("MAN", "1001").WithColorProfile(null).Build();
 
             var result = HasIncompleteHardwareInfo(setting);
 
@@ -130,10 +103,7 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void HasIncompleteHardwareInfo_FullyPopulated_ReturnsFalse()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithNativeResolution(1920, 1080)
-                .WithEdid("MAN", "A1B2")
-                .Build();
+            var setting = new DisplaySettingBuilder().WithNativeResolution(1920, 1080).WithEdid("MAN", "1001").Build();
 
             var result = HasIncompleteHardwareInfo(setting);
 
@@ -144,10 +114,8 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoFromLive_MissingNative_FillsFromLive()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithNativeResolution(0, 0)
-                .Build();
-            var live = LiveConfig(1, 2560, 1440, "", "");
+            var setting = new DisplaySettingBuilder().WithNativeResolution(0, 0).Build();
+            var live = LiveConfig(11, 2560, 1440, "", "");
 
             var changed = BackfillHardwareInfoFromLive(setting, live);
 
@@ -160,12 +128,10 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoFromLive_UsesPreferredNativeMetadataInsteadOfCurrentSignalSize()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithNativeResolution(0, 0)
-                .Build();
+            var setting = new DisplaySettingBuilder().WithNativeResolution(0, 0).Build();
             var live = new DisplayConfigInfo
             {
-                TargetId = 1,
+                TargetId = 11,
                 Width = 4096,
                 Height = 2160,
                 NativeWidth = 3840,
@@ -183,10 +149,8 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoFromLive_PopulatedNative_IsPreserved()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithNativeResolution(1920, 1080)
-                .Build();
-            var live = LiveConfig(1, 2560, 1440, "", "");
+            var setting = new DisplaySettingBuilder().WithNativeResolution(1920, 1080).Build();
+            var live = LiveConfig(11, 2560, 1440, "", "");
 
             BackfillHardwareInfoFromLive(setting, live);
 
@@ -198,43 +162,35 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoFromLive_MissingEdid_FillsFromLive()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithEdid("", "")
-                .Build();
-            var live = LiveConfig(1, 0, 0, "MAN", "A1B2");
+            var setting = new DisplaySettingBuilder().WithEdid("", "").Build();
+            var live = LiveConfig(11, 0, 0, "MAN", "1001");
 
             var changed = BackfillHardwareInfoFromLive(setting, live);
 
             Assert.IsTrue(changed);
             Assert.AreEqual("MAN", setting.ManufacturerName);
-            Assert.AreEqual("A1B2", setting.ProductCodeID);
+            Assert.AreEqual("1001", setting.ProductCodeID);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void BackfillHardwareInfoFromLive_PopulatedEdid_IsPreserved()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithEdid("DEV", "C3D4")
-                .Build();
-            var live = LiveConfig(1, 0, 0, "MAN", "A1B2");
+            var setting = new DisplaySettingBuilder().WithEdid("DEV", "1002").Build();
+            var live = LiveConfig(11, 0, 0, "MAN", "1001");
 
             BackfillHardwareInfoFromLive(setting, live);
 
             Assert.AreEqual("DEV", setting.ManufacturerName);
-            Assert.AreEqual("C3D4", setting.ProductCodeID);
+            Assert.AreEqual("1002", setting.ProductCodeID);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void BackfillHardwareInfoFromLive_ColorProfileNull_RemainsNull()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithNativeResolution(0, 0)
-                .WithEdid("", "")
-                .WithColorProfile(null)
-                .Build();
-            var live = LiveConfig(1, 2560, 1440, "MAN", "A1B2");
+            var setting = new DisplaySettingBuilder().WithNativeResolution(0, 0).WithEdid("", "").WithColorProfile(null).Build();
+            var live = LiveConfig(11, 2560, 1440, "MAN", "1001");
 
             BackfillHardwareInfoFromLive(setting, live);
 
@@ -245,14 +201,11 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoAcrossProfiles_LiveTargetMatch_FillsAppliedProfileNativeDimensions()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(0, 0)
-                .Build();
+            var setting = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(0, 0).Build();
             var profile = ProfileWith(setting);
             var liveConfigs = new List<DisplayConfigInfo>
             {
-                LiveConfig(1, 2560, 1440, "", "")
+                LiveConfig(11, 2560, 1440, "", "")
             };
 
             var changed = BackfillHardwareInfoAcrossProfiles(profile, liveConfigs);
@@ -265,43 +218,33 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoAcrossProfiles_LiveTargetMatch_FillsAppliedProfileEdidIdentity()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithEdid("", "")
-                .Build();
+            var setting = new DisplaySettingBuilder().WithTargetId(11).WithEdid("", "").Build();
             var profile = ProfileWith(setting);
             var liveConfigs = new List<DisplayConfigInfo>
             {
-                LiveConfig(1, 0, 0, "MAN", "A1B2")
+                LiveConfig(11, 0, 0, "MAN", "1001")
             };
 
             BackfillHardwareInfoAcrossProfiles(profile, liveConfigs);
 
             Assert.AreEqual("MAN", setting.ManufacturerName);
-            Assert.AreEqual("A1B2", setting.ProductCodeID);
+            Assert.AreEqual("1001", setting.ProductCodeID);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void BackfillHardwareInfoAcrossProfiles_CompleteAppliedProfile_DoesNotScanOtherProfiles()
         {
-            var appliedSetting = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(1920, 1080)
-                .WithEdid("MAN", "A1B2")
-                .Build();
+            var appliedSetting = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(1920, 1080).WithEdid("MAN", "1001").Build();
             var applied = ProfileWith(appliedSetting);
 
-            var otherSetting = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(0, 0)
-                .Build();
+            var otherSetting = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(0, 0).Build();
             var other = ProfileWith(otherSetting);
             SeedProfiles(applied, other);
 
             var liveConfigs = new List<DisplayConfigInfo>
             {
-                LiveConfig(1, 2560, 1440, "MAN", "A1B2")
+                LiveConfig(11, 2560, 1440, "MAN", "1001")
             };
 
             var changed = BackfillHardwareInfoAcrossProfiles(applied, liveConfigs);
@@ -314,22 +257,16 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoAcrossProfiles_AppliedProfileRepair_AlsoRepairsOtherLoadedProfileSameTargetId()
         {
-            var appliedSetting = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(0, 0)
-                .Build();
+            var appliedSetting = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(0, 0).Build();
             var applied = ProfileWith(appliedSetting);
 
-            var otherSetting = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(0, 0)
-                .Build();
+            var otherSetting = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(0, 0).Build();
             var other = ProfileWith(otherSetting);
             SeedProfiles(applied, other);
 
             var liveConfigs = new List<DisplayConfigInfo>
             {
-                LiveConfig(1, 2560, 1440, "", "")
+                LiveConfig(11, 2560, 1440, "", "")
             };
 
             var changed = BackfillHardwareInfoAcrossProfiles(applied, liveConfigs);
@@ -342,28 +279,19 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoAcrossProfiles_MultipleOtherProfilesSameTargetId_AllRepair()
         {
-            var appliedSetting = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(0, 0)
-                .Build();
+            var appliedSetting = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(0, 0).Build();
             var applied = ProfileWith(appliedSetting);
 
-            var otherSetting1 = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(0, 0)
-                .Build();
+            var otherSetting1 = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(0, 0).Build();
             var other1 = ProfileWith(otherSetting1);
 
-            var otherSetting2 = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(0, 0)
-                .Build();
+            var otherSetting2 = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(0, 0).Build();
             var other2 = ProfileWith(otherSetting2);
             SeedProfiles(applied, other1, other2);
 
             var liveConfigs = new List<DisplayConfigInfo>
             {
-                LiveConfig(1, 2560, 1440, "", "")
+                LiveConfig(11, 2560, 1440, "", "")
             };
 
             var changed = BackfillHardwareInfoAcrossProfiles(applied, liveConfigs);
@@ -377,22 +305,16 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoAcrossProfiles_UnmatchedTargetId_RemainsUnchanged()
         {
-            var appliedSetting = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(0, 0)
-                .Build();
+            var appliedSetting = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(0, 0).Build();
             var applied = ProfileWith(appliedSetting);
 
-            var otherSetting = new DisplaySettingBuilder()
-                .WithTargetId(9)
-                .WithNativeResolution(0, 0)
-                .Build();
+            var otherSetting = new DisplaySettingBuilder().WithTargetId(22).WithNativeResolution(0, 0).Build();
             var other = ProfileWith(otherSetting);
             SeedProfiles(applied, other);
 
             var liveConfigs = new List<DisplayConfigInfo>
             {
-                LiveConfig(1, 2560, 1440, "", "")
+                LiveConfig(11, 2560, 1440, "", "")
             };
 
             var changed = BackfillHardwareInfoAcrossProfiles(applied, liveConfigs);
@@ -405,15 +327,11 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoAcrossProfiles_ColorProfileNull_IsPreserved()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(0, 0)
-                .WithColorProfile(null)
-                .Build();
+            var setting = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(0, 0).WithColorProfile(null).Build();
             var profile = ProfileWith(setting);
             var liveConfigs = new List<DisplayConfigInfo>
             {
-                LiveConfig(1, 2560, 1440, "MAN", "A1B2")
+                LiveConfig(11, 2560, 1440, "MAN", "1001")
             };
 
             BackfillHardwareInfoAcrossProfiles(profile, liveConfigs);
@@ -425,15 +343,11 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void BackfillHardwareInfoAcrossProfiles_CompleteNativeAndEdid_IsNotOverwritten()
         {
-            var setting = new DisplaySettingBuilder()
-                .WithTargetId(1)
-                .WithNativeResolution(1920, 1080)
-                .WithEdid("DEV", "C3D4")
-                .Build();
+            var setting = new DisplaySettingBuilder().WithTargetId(11).WithNativeResolution(1920, 1080).WithEdid("DEV", "1002").Build();
             var profile = ProfileWith(setting);
             var liveConfigs = new List<DisplayConfigInfo>
             {
-                LiveConfig(1, 2560, 1440, "MAN", "A1B2")
+                LiveConfig(11, 2560, 1440, "MAN", "1001")
             };
 
             var changed = BackfillHardwareInfoAcrossProfiles(profile, liveConfigs);
@@ -450,17 +364,17 @@ namespace DisplayProfileManager.Tests.Profiles
             var canonical = ProfileWith(
                 new DisplaySetting
                 {
-                    TargetId = 1,
-                    ManufacturerName = "AAA",
+                    TargetId = 11,
+                    ManufacturerName = "MAN",
                     ProductCodeID = "1001",
                     LastKnownHdrSupported = true,
                     LastKnownWcgSupported = false
                 },
                 new DisplaySetting
                 {
-                    TargetId = 1,
-                    ManufacturerName = "BBB",
-                    ProductCodeID = "2002",
+                    TargetId = 11,
+                    ManufacturerName = "DEV",
+                    ProductCodeID = "1002",
                     LastKnownHdrSupported = false,
                     LastKnownWcgSupported = true
                 });
@@ -499,9 +413,9 @@ namespace DisplayProfileManager.Tests.Profiles
         public void SavedProfileCapabilityMerge_AmbiguousTargetWithoutUniqueEdid_RemainsUnresolved()
         {
             var canonical = ProfileWith(
-                new DisplaySetting { TargetId = 1, LastKnownHdrSupported = true },
-                new DisplaySetting { TargetId = 1, LastKnownHdrSupported = false });
-            var draft = ProfileWith(new DisplaySetting { TargetId = 1, LastKnownHdrSupported = null });
+                new DisplaySetting { TargetId = 11, LastKnownHdrSupported = true },
+                new DisplaySetting { TargetId = 11, LastKnownHdrSupported = false });
+            var draft = ProfileWith(new DisplaySetting { TargetId = 11, LastKnownHdrSupported = null });
 
             ProfileHardwareReconciler.MergeCanonicalHardwareSelfHealMetadata(draft, canonical);
 
@@ -518,9 +432,7 @@ namespace DisplayProfileManager.Tests.Profiles
             var second = ProfileWith(secondSetting);
             var live = new List<DisplayConfigInfo> { LiveCapability(11, "MAN", "1001", hdrSupported: true, wcgSupported: false) };
 
-            var changed = ProfileHardwareReconciler.HealAdvancedColorCapabilitiesAcrossProfiles(
-                [first, second],
-                live);
+            var changed = ProfileHardwareReconciler.HealAdvancedColorCapabilitiesAcrossProfiles([first, second], live);
 
             Assert.AreEqual(true, firstSetting.LastKnownHdrSupported);
             Assert.AreEqual(false, firstSetting.LastKnownWcgSupported);

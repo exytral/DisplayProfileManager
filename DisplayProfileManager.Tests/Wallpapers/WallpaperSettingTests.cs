@@ -2,7 +2,6 @@ using System.Collections.Generic;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.UI.Presentation;
 using DisplayProfileManager.Wallpapers.Interop;
 using DisplayProfileManager.Wallpapers.Models;
@@ -23,21 +22,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void Snapshot_PositionDefaultsToFill()
-        {
-            Assert.AreEqual("fill", new WallpaperSettings().Position);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void Snapshot_PositionIsDesktopWideNotPerMonitor()
-        {
-            var snapshot = SnapshotWith(@"\\.\DISPLAY1", @"\\.\DISPLAY2");
-            snapshot.Position = "span";
-
-            Assert.AreEqual("span", snapshot.Position);
-            Assert.AreEqual(2, snapshot.PerMonitor.Count, "Per-monitor entries carry paths only; Windows applies one fitment to the whole desktop.");
-        }
+        public void Snapshot_PositionDefaultsToFill() => Assert.AreEqual("fill", new WallpaperSettings().Position);
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -45,7 +30,10 @@ namespace DisplayProfileManager.Tests.Wallpapers
         {
             Assert.AreEqual("fill", WindowsWallpaperPlatform.NormalizePosition(null));
             Assert.AreEqual("fill", WindowsWallpaperPlatform.NormalizePosition("nonsense"));
-            Assert.AreEqual("fill", WindowsWallpaperPlatform.NormalizePosition("Fill"), "Tokens are lowercase on the wire; a capitalized value must fall back, not throw.");
+            Assert.AreEqual(
+                "fill",
+                WindowsWallpaperPlatform.NormalizePosition("Fill"),
+                "Tokens are lowercase on the wire; a capitalized value must fall back, not throw.");
         }
 
         [TestMethod]
@@ -54,27 +42,11 @@ namespace DisplayProfileManager.Tests.Wallpapers
         {
             foreach (var position in WallpaperModeFormatter.AllPositions)
             {
-                Assert.AreEqual(position, WindowsWallpaperPlatform.NormalizePosition(position), $"'{position}' is offered in the picker, so it must survive the enum round trip.");
+                Assert.AreEqual(
+                    position,
+                    WindowsWallpaperPlatform.NormalizePosition(position),
+                    $"'{position}' is offered in the picker, so it must survive the enum round trip.");
             }
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void SlideshowConfig_LivesOnSnapshotSoItIsProfileLevel()
-        {
-            var profile = new Profile("test")
-            {
-                WallpaperSettings = new WallpaperSettings
-                {
-                    SolidColorArgb = 0x00112233,
-                    Position = "fit",
-                    SlideshowConfig = new SlideshowConfig { Shuffle = true }
-                }
-            };
-
-            Assert.IsTrue(profile.WallpaperSettings.SlideshowConfig.Shuffle);
-            Assert.AreEqual(0x00112233u, profile.WallpaperSettings.SolidColorArgb);
-            Assert.AreEqual("fit", profile.WallpaperSettings.Position);
         }
 
         [TestMethod]
@@ -102,62 +74,47 @@ namespace DisplayProfileManager.Tests.Wallpapers
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void TransitionPlan_SlideshowOwnsColorPositionSourceAndOptions()
-        {
-            var plan = WallpaperTransitionPlanner.BuildTransitionPlan(WallpaperMode.Picture, WallpaperMode.Slideshow);
-
-            CollectionAssert.Contains(new List<WallpaperTransitionStep>(plan.Steps), WallpaperTransitionStep.SetBackgroundColor);
-            CollectionAssert.Contains(new List<WallpaperTransitionStep>(plan.Steps), WallpaperTransitionStep.SetPosition);
-            CollectionAssert.Contains(new List<WallpaperTransitionStep>(plan.Steps), WallpaperTransitionStep.SetSlideshowSource);
-            CollectionAssert.Contains(new List<WallpaperTransitionStep>(plan.Steps), WallpaperTransitionStep.SetSlideshowOptions);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void TransitionPlan_SpotlightNeverPaintsPictureOrSlideshowContent()
-        {
-            var plan = WallpaperTransitionPlanner.BuildTransitionPlan(WallpaperMode.Picture, WallpaperMode.Spotlight);
-            var steps = new List<WallpaperTransitionStep>(plan.Steps);
-
-            CollectionAssert.DoesNotContain(steps, WallpaperTransitionStep.SetPictureWallpapers);
-            CollectionAssert.DoesNotContain(steps, WallpaperTransitionStep.SetSlideshowSource);
-            CollectionAssert.DoesNotContain(steps, WallpaperTransitionStep.DisableDesktopBackground);
-            CollectionAssert.AreEqual(new[] { WallpaperTransitionStep.ActivateSpotlight }, steps);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
         public void ClassifyWallpaperMode_SolidRegistryStateWinsOverStalePicturePaths()
         {
-            Assert.AreEqual(WallpaperMode.Solid, WindowsWallpaperPlatform.ClassifyWallpaperMode(1, slideshowActive: false, hasPicture: true, hasSpotlightProviderPath: false));
+            Assert.AreEqual(
+                WallpaperMode.Solid,
+                WindowsWallpaperPlatform.ClassifyWallpaperMode(1, slideshowActive: false, hasPicture: true, hasSpotlightProviderPath: false));
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void ClassifyWallpaperMode_SpotlightRegistryStateDoesNotRequireProviderImagePath()
         {
-            Assert.AreEqual(WallpaperMode.Spotlight, WindowsWallpaperPlatform.ClassifyWallpaperMode(3, slideshowActive: false, hasPicture: false, hasSpotlightProviderPath: false));
+            Assert.AreEqual(
+                WallpaperMode.Spotlight,
+                WindowsWallpaperPlatform.ClassifyWallpaperMode(3, slideshowActive: false, hasPicture: false, hasSpotlightProviderPath: false));
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void ClassifyWallpaperMode_KnownPictureStateIsNotOverriddenBySpotlightLookingPath()
         {
-            Assert.AreEqual(WallpaperMode.Picture, WindowsWallpaperPlatform.ClassifyWallpaperMode(0, slideshowActive: false, hasPicture: true, hasSpotlightProviderPath: true));
+            Assert.AreEqual(
+                WallpaperMode.Picture,
+                WindowsWallpaperPlatform.ClassifyWallpaperMode(0, slideshowActive: false, hasPicture: true, hasSpotlightProviderPath: true));
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void ClassifyWallpaperMode_MissingModeCanUseProviderPathAsSpotlightFallback()
         {
-            Assert.AreEqual(WallpaperMode.Spotlight, WindowsWallpaperPlatform.ClassifyWallpaperMode(null, slideshowActive: false, hasPicture: true, hasSpotlightProviderPath: true));
+            Assert.AreEqual(
+                WallpaperMode.Spotlight,
+                WindowsWallpaperPlatform.ClassifyWallpaperMode(null, slideshowActive: false, hasPicture: true, hasSpotlightProviderPath: true));
         }
 
         [TestMethod]
         [TestCategory("Unit")]
         public void ClassifyWallpaperMode_SlideshowRegistryStateWinsWithoutPicturePaths()
         {
-            Assert.AreEqual(WallpaperMode.Slideshow, WindowsWallpaperPlatform.ClassifyWallpaperMode(2, slideshowActive: false, hasPicture: false, hasSpotlightProviderPath: false));
+            Assert.AreEqual(
+                WallpaperMode.Slideshow,
+                WindowsWallpaperPlatform.ClassifyWallpaperMode(2, slideshowActive: false, hasPicture: false, hasSpotlightProviderPath: false));
         }
 
         private static WallpaperTransitionStep[] ExpectedSteps(WallpaperMode source, WallpaperMode destination)

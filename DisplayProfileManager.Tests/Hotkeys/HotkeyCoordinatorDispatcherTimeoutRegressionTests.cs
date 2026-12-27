@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows.Threading;
+
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using DisplayProfileManager.Hotkeys;
 using DisplayProfileManager.Hotkeys.Models;
 using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Settings;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace DisplayProfileManager.Tests.Hotkeys
 {
@@ -20,6 +22,7 @@ namespace DisplayProfileManager.Tests.Hotkeys
             public int WrongThread;
             public int UnregisterCalls;
             public int DisposeCalls;
+
             private void Owner() { if (Thread.CurrentThread.ManagedThreadId != OwnerId) Interlocked.Increment(ref WrongThread); }
             public int RegisterHotkey(uint key, uint mods, Action handler) { Owner(); return 1; }
             public bool UnregisterHotkey(int id) { Owner(); return true; }
@@ -29,6 +32,7 @@ namespace DisplayProfileManager.Tests.Hotkeys
             public void UnregisterAllProfileHotkeys() { Owner(); UnregisterCalls++; }
             public void Dispose() { Owner(); DisposeCalls++; }
         }
+
         [TestMethod]
         [TestCategory("Unit")]
         public void B1_FiveSecondOwnerQueueTimeout_AbortsAndThenOwnerCanFinishOnce()
@@ -46,11 +50,14 @@ namespace DisplayProfileManager.Tests.Hotkeys
                 {
                     dispatcher = Dispatcher.CurrentDispatcher;
                     fake = new Fake { OwnerId = Thread.CurrentThread.ManagedThreadId };
-                    coordinator = new HotkeyCoordinator(fake,
+                    coordinator = new HotkeyCoordinator(
+                        fake,
                         (ProfileService)RuntimeHelpers.GetUninitializedObject(typeof(ProfileService)),
                         (ProfileApplyService)RuntimeHelpers.GetUninitializedObject(typeof(ProfileApplyService)),
                         (SettingsService)RuntimeHelpers.GetUninitializedObject(typeof(SettingsService)),
-                        () => { }, null, ownerDispatcher: dispatcher);
+                        () => { },
+                        null,
+                        ownerDispatcher: dispatcher);
                     ready.Set();
                     dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
                     {

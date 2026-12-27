@@ -24,7 +24,7 @@ namespace DisplayProfileManager.UI.Presentation
         private const double MinimumDurationMs = 100.0;
         private const double MaximumDurationMs = 180.0;
         private const double Epsilon = 0.0001;
-        private static readonly ConditionalWeakTable<ScrollViewer, AnimationState> States = [];
+        private static readonly ConditionalWeakTable<ScrollViewer, AnimationState> _states = [];
 
         internal static bool? ClientAreaAnimationOverrideForTests;
         internal static ModifierKeys? KeyboardModifiersOverrideForTests;
@@ -32,20 +32,23 @@ namespace DisplayProfileManager.UI.Presentation
         internal static bool SuppressRenderingCallbacksForTests;
 
         public static readonly DependencyProperty IsEnabledProperty = DependencyProperty.RegisterAttached(
-            "IsEnabled", typeof(bool), typeof(SmoothScrollBehavior), new PropertyMetadata(false, OnIsEnabledChanged));
+            "IsEnabled",
+            typeof(bool),
+            typeof(SmoothScrollBehavior),
+            new PropertyMetadata(false, OnIsEnabledChanged));
 
         public static readonly DependencyProperty WheelRoutingProperty = DependencyProperty.RegisterAttached(
-            "WheelRouting", typeof(SmoothScrollWheelRouting), typeof(SmoothScrollBehavior),
+            "WheelRouting",
+            typeof(SmoothScrollWheelRouting),
+            typeof(SmoothScrollBehavior),
             new PropertyMetadata(SmoothScrollWheelRouting.SelfThenAncestor));
 
         public static bool GetIsEnabled(DependencyObject element) => (bool)element.GetValue(IsEnabledProperty);
         public static void SetIsEnabled(DependencyObject element, bool value) => element.SetValue(IsEnabledProperty, value);
 
-        public static SmoothScrollWheelRouting GetWheelRouting(DependencyObject element) =>
-            (SmoothScrollWheelRouting)element.GetValue(WheelRoutingProperty);
+        public static SmoothScrollWheelRouting GetWheelRouting(DependencyObject element) => (SmoothScrollWheelRouting)element.GetValue(WheelRoutingProperty);
 
-        public static void SetWheelRouting(DependencyObject element, SmoothScrollWheelRouting value) =>
-            element.SetValue(WheelRoutingProperty, value);
+        public static void SetWheelRouting(DependencyObject element, SmoothScrollWheelRouting value) => element.SetValue(WheelRoutingProperty, value);
 
         private static void OnIsEnabledChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
@@ -53,7 +56,7 @@ namespace DisplayProfileManager.UI.Presentation
 
             if ((bool)e.NewValue)
             {
-                var state = States.GetOrCreateValue(viewer);
+                var state = _states.GetOrCreateValue(viewer);
                 state.RemoveWhenSettled = false;
                 viewer.PreviewMouseWheel -= Viewer_PreviewMouseWheel;
                 viewer.PreviewMouseWheel += Viewer_PreviewMouseWheel;
@@ -73,7 +76,7 @@ namespace DisplayProfileManager.UI.Presentation
                 viewer.Loaded -= Viewer_Loaded;
                 viewer.Unloaded -= Viewer_Unloaded;
 
-                if (!States.TryGetValue(viewer, out var state))
+                if (!_states.TryGetValue(viewer, out var state))
                 {
                     viewer.ScrollChanged -= Viewer_ScrollChanged;
                     return;
@@ -99,8 +102,7 @@ namespace DisplayProfileManager.UI.Presentation
                 return;
             }
 
-            if (TryHandleOpenComboBoxWheel(viewer, e))
-                return;
+            if (TryHandleOpenComboBoxWheel(viewer, e)) return;
 
             if (HasNestedWheelOwner(viewer, e.OriginalSource as DependencyObject)) return;
 
@@ -134,7 +136,7 @@ namespace DisplayProfileManager.UI.Presentation
 
         private static double ApplyGesture(ScrollViewer viewer, double normalizedUnits, int wheelScrollLines)
         {
-            var state = States.GetOrCreateValue(viewer);
+            var state = _states.GetOrCreateValue(viewer);
 
             if (wheelScrollLines == 0)
             {
@@ -149,8 +151,7 @@ namespace DisplayProfileManager.UI.Presentation
             }
 
             int direction = Math.Sign(normalizedUnits);
-            double baseTarget = SelectBaseTarget(
-                viewer.VerticalOffset, state.TargetOffset, state.IsActive, state.LastWheelDirection, direction);
+            double baseTarget = SelectBaseTarget(viewer.VerticalOffset, state.TargetOffset, state.IsActive, state.LastWheelDirection, direction);
 
             var request = ComputeWheelRequest(baseTarget, viewer.ScrollableHeight, normalizedUnits, distancePerUnit);
             if (Math.Abs(request.ConsumedUnits) <= Epsilon)
@@ -197,7 +198,7 @@ namespace DisplayProfileManager.UI.Presentation
         private static void Viewer_ScrollChanged(object sender, ScrollChangedEventArgs e)
         {
             var viewer = (ScrollViewer)sender;
-            if (!States.TryGetValue(viewer, out var state)) return;
+            if (!_states.TryGetValue(viewer, out var state)) return;
 
             if (state.HasPendingInternalOffset)
             {
@@ -249,14 +250,14 @@ namespace DisplayProfileManager.UI.Presentation
         private static void Viewer_Loaded(object sender, RoutedEventArgs e)
         {
             var viewer = (ScrollViewer)sender;
-            if (States.TryGetValue(viewer, out var state) && GetIsEnabled(viewer))
+            if (_states.TryGetValue(viewer, out var state) && GetIsEnabled(viewer))
                 AttachComboBoxDiscovery(viewer, state);
         }
 
         private static void Viewer_Unloaded(object sender, RoutedEventArgs e)
         {
             var viewer = (ScrollViewer)sender;
-            if (States.TryGetValue(viewer, out var state))
+            if (_states.TryGetValue(viewer, out var state))
             {
                 DetachComboBoxDiscovery(viewer, state);
                 DetachComboBoxSubscriptions(state);
@@ -420,8 +421,7 @@ namespace DisplayProfileManager.UI.Presentation
             state.SettlementOperation = viewer.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
             {
                 state.SettlementOperation = null;
-                if (!States.TryGetValue(viewer, out var current) || !ReferenceEquals(current, state) || !state.HasPendingInternalOffset)
-                    return;
+                if (!_states.TryGetValue(viewer, out var current) || !ReferenceEquals(current, state) || !state.HasPendingInternalOffset) return;
 
                 double actualOffset = ClampOffset(viewer.VerticalOffset, viewer.ScrollableHeight);
                 double expectedOffset = ClampOffset(state.PendingInternalOffset, viewer.ScrollableHeight);
@@ -479,7 +479,7 @@ namespace DisplayProfileManager.UI.Presentation
 
         private static void CancelAnimation(ScrollViewer viewer, bool reconcilePendingInternalOffset = true)
         {
-            if (!States.TryGetValue(viewer, out var state)) return;
+            if (!_states.TryGetValue(viewer, out var state)) return;
 
             if (reconcilePendingInternalOffset)
                 ReconcilePendingInternalOffset(viewer, state, viewer.VerticalOffset);
@@ -493,11 +493,11 @@ namespace DisplayProfileManager.UI.Presentation
 
         private static void RemoveSettledState(ScrollViewer viewer)
         {
-            if (States.TryGetValue(viewer, out var state))
+            if (_states.TryGetValue(viewer, out var state))
                 CancelPendingSettlement(state);
 
             viewer.ScrollChanged -= Viewer_ScrollChanged;
-            States.Remove(viewer);
+            _states.Remove(viewer);
         }
 
         private static void UnsubscribeRendering(AnimationState state)
@@ -646,8 +646,7 @@ namespace DisplayProfileManager.UI.Presentation
                 ?? state.ComboBox.Template?.FindName("PART_Popup", state.ComboBox) as Popup;
             var popupRoot = popup?.Child;
             var popupScroller = popupRoot == null ? null : FindDescendantScrollViewer(popupRoot);
-            if (ReferenceEquals(state.PopupRoot, popupRoot) && ReferenceEquals(state.PopupScroller, popupScroller))
-                return;
+            if (ReferenceEquals(state.PopupRoot, popupRoot) && ReferenceEquals(state.PopupScroller, popupScroller)) return;
 
             DetachPopupWheelOwner(state);
             if (popupRoot == null || popupScroller == null) return;
@@ -818,7 +817,7 @@ namespace DisplayProfileManager.UI.Presentation
 
         internal static void RenderFrameForTests(ScrollViewer viewer, double elapsedMs)
         {
-            if (States.TryGetValue(viewer, out var state))
+            if (_states.TryGetValue(viewer, out var state))
                 RenderFrame(viewer, state, elapsedMs);
         }
 
@@ -826,7 +825,7 @@ namespace DisplayProfileManager.UI.Presentation
 
         internal static int GetPopupWheelSubscriptionCountForTests(ScrollViewer viewer)
         {
-            if (!States.TryGetValue(viewer, out var state))
+            if (!_states.TryGetValue(viewer, out var state))
             {
                 return 0;
             }
@@ -841,13 +840,13 @@ namespace DisplayProfileManager.UI.Presentation
             return count;
         }
 
-        internal static int GetComboBoxSubscriptionCountForTests(ScrollViewer viewer) => States.TryGetValue(viewer, out var state) ? state.ComboBoxes.Count : 0;
+        internal static int GetComboBoxSubscriptionCountForTests(ScrollViewer viewer) => _states.TryGetValue(viewer, out var state) ? state.ComboBoxes.Count : 0;
 
         internal static void ScrollComboBoxPopupForTests(ScrollViewer viewer, int delta, int wheelScrollLines) => ScrollComboBoxPopup(viewer, delta, wheelScrollLines);
 
         internal static ScrollStateSnapshot GetStateSnapshotForTests(ScrollViewer viewer)
         {
-            if (!States.TryGetValue(viewer, out var state))
+            if (!_states.TryGetValue(viewer, out var state))
             {
                 return new ScrollStateSnapshot(false, false, false, false, 0, 0);
             }
@@ -897,6 +896,7 @@ namespace DisplayProfileManager.UI.Presentation
             public bool RenderingSubscribed;
             public EventHandler RenderingHandler;
             public EventHandler LayoutUpdatedHandler;
+
             public Dictionary<ComboBox, ComboBoxPopupState> ComboBoxes { get; } = [];
         }
 
@@ -904,6 +904,7 @@ namespace DisplayProfileManager.UI.Presentation
         {
             public ScrollViewer PageViewer { get; } = pageViewer;
             public ComboBox ComboBox { get; } = comboBox;
+
             public UIElement PopupRoot;
             public ScrollViewer PopupScroller;
             public EventHandler DropDownOpenedHandler;

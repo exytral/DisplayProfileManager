@@ -24,7 +24,10 @@ namespace DisplayProfileManager.Tests.Displays
         {
             var info = new DisplayConfigInfo();
 
-            Assert.AreEqual(DisplayConfigNative.DisplayConfigRotation.Identity, info.Rotation, "Default rotation must be IDENTITY for backward compat with old profiles.");
+            Assert.AreEqual(
+                DisplayConfigNative.DisplayConfigRotation.Identity,
+                info.Rotation,
+                "Default rotation must be IDENTITY for backward compat with old profiles.");
         }
 
         [TestMethod]
@@ -54,7 +57,7 @@ namespace DisplayProfileManager.Tests.Displays
                 NativeWidth = 4096,
                 NativeHeight = 2160
             };
-            var adapter = new AdapterLuid { LowPart = 7 };
+            var adapter = new AdapterLuid { LowPart = 0x111 };
 
             bool result = DisplayConfigService.PopulatePreferredResolution(
                 info,
@@ -84,7 +87,7 @@ namespace DisplayProfileManager.Tests.Displays
 
             bool result = DisplayConfigService.PopulatePreferredResolution(
                 info,
-                DisplayConfigNative.ToNative(new AdapterLuid { LowPart = 7 }),
+                DisplayConfigNative.ToNative(new AdapterLuid { LowPart = 0x111 }),
                 33,
                 (ref DisplayConfigNative.DisplayConfigTargetPreferredMode preferred) => 31);
 

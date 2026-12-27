@@ -86,11 +86,11 @@ namespace DisplayProfileManager.Tests.Displays
                 AdapterLuid = adapterA,
                 TargetId = 0,
                 ManufacturerName = "MAN",
-                ProductCodeID = "1234",
+                ProductCodeID = "1001",
                 ReadableDeviceName = "Moved"
             };
             var oldPort = Display(adapterA, 0, 0, "DEV", "9999");
-            var moved = Display(adapterB, 7, 4, "MAN", "1234");
+            var moved = Display(adapterB, 7, 4, "MAN", "1001");
             moved.RawTargetId = 0x10007;
             moved.PathIndex = 8;
 
@@ -109,8 +109,8 @@ namespace DisplayProfileManager.Tests.Displays
         public void ResolveCurrentApplyAddress_ExactAddressMatchingEdid_UsesExactAddress()
         {
             var adapter = Luid(0x111);
-            var setting = Setting(adapter, 33, 7, true, "MAN", "1234");
-            var exact = Display(adapter, 33, 9, "MAN", "1234");
+            var setting = Setting(adapter, 33, true, "MAN", "1001");
+            var exact = Display(adapter, 33, 9, "MAN", "1001");
             var other = Display(Luid(2), 33, 3, "DEV", "9999");
 
             var resolved = DisplayAddressResolver.ResolveCurrentApplyAddressDetailed(setting, [other, exact], out var status);
@@ -124,7 +124,7 @@ namespace DisplayProfileManager.Tests.Displays
         public void ResolveCurrentApplyAddress_ExactAddressMismatchedEdid_RetainsLocationRoleFallback()
         {
             var adapter = Luid(0x111);
-            var setting = Setting(adapter, 33, 7, true, "MAN", "1234");
+            var setting = Setting(adapter, 33, true, "MAN", "1001");
             var exact = Display(adapter, 33, 9, "MAN", "5678");
 
             var resolved = DisplayAddressResolver.ResolveCurrentApplyAddressDetailed(setting, [exact], out var status);
@@ -139,9 +139,9 @@ namespace DisplayProfileManager.Tests.Displays
         {
             var oldAdapter = Luid(0x111);
             var newAdapter = Luid(0x222);
-            var setting = Setting(oldAdapter, 33, 7, true, "MAN", "1234");
+            var setting = Setting(oldAdapter, 33, true, "MAN", "1001");
             var exact = Display(oldAdapter, 33, 9, "MAN", "5678");
-            var moved = Display(newAdapter, 44, 3, "MAN", "1234");
+            var moved = Display(newAdapter, 44, 3, "MAN", "1001");
 
             var resolved = DisplayAddressResolver.ResolveCurrentApplyAddressDetailed(setting, [exact, moved], out var status);
 
@@ -153,11 +153,11 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void ResolveCurrentApplyAddress_StaleAddressDuplicateEdidTwins_ReturnsAmbiguous()
         {
-            var setting = Setting(Luid(0x111), 999, 7, true, "MAN", "1234");
+            var setting = Setting(Luid(0x111), 999, true, "MAN", "1001");
             var live = new List<DisplayConfigInfo>
             {
-                Display(Luid(1), 33, 1, "MAN", "1234"),
-                Display(Luid(2), 44, 2, "MAN", "1234")
+                Display(Luid(1), 33, 1, "MAN", "1001"),
+                Display(Luid(2), 44, 2, "MAN", "1001")
             };
 
             var resolved = DisplayAddressResolver.ResolveCurrentApplyAddressDetailed(setting, live, out var status);
@@ -170,7 +170,7 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void ResolveCurrentApplyAddress_UniqueTargetWithoutEdid_UsesGenericPortFallback()
         {
-            var setting = Setting(Luid(0x111), 33, 7, true);
+            var setting = Setting(Luid(0x111), 33, true);
             var current = Display(Luid(0x222), 33, 99);
             current.IsEnabled = false;
 
@@ -184,7 +184,7 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void ResolveCurrentApplyAddress_DuplicateTargetsWithoutIdentity_ReturnsAmbiguous()
         {
-            var setting = Setting(Luid(0x111), 33, 7, true);
+            var setting = Setting(Luid(0x111), 33, true);
             var live = new List<DisplayConfigInfo>
             {
                 Display(Luid(1), 33, 1),
@@ -201,13 +201,11 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void ResolveLiveDisplay_DuplicateTargetsWithUniqueEdid_FollowsIdentity()
         {
-            var setting = Setting(Luid(99), 33, 7, true, "MAN", "1234");
+            var setting = Setting(Luid(0x222), 33, true, "MAN", "1001");
             var other = Display(Luid(1), 33, 1, "DEV", "9999");
-            var match = Display(Luid(2), 33, 2, "MAN", "1234");
+            var match = Display(Luid(2), 33, 2, "MAN", "1001");
 
-            var resolved = DisplayAddressResolver.ResolveLiveDisplay(
-                setting,
-                [other, match]);
+            var resolved = DisplayAddressResolver.ResolveLiveDisplay(setting, [other, match]);
 
             Assert.AreSame(match, resolved);
         }
@@ -216,8 +214,8 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void ResolveCurrentApplyAddress_StaleAdapterUniqueEdidInactiveTarget_FollowsCurrentAddress()
         {
-            var setting = Setting(Luid(0x111), 33, 7, true, "MAN", "1234");
-            var current = Display(Luid(0x222), 33, 99, "MAN", "1234");
+            var setting = Setting(Luid(0x111), 33, true, "MAN", "1001");
+            var current = Display(Luid(0x222), 33, 99, "MAN", "1001");
             current.IsEnabled = false;
 
             var resolved = DisplayAddressResolver.ResolveCurrentApplyAddressDetailed(setting, [current], out var status);
@@ -230,13 +228,9 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void TryMapDisplaySettingsForApply_EmptyAddressSnapshot_FailsClosed()
         {
-            var setting = Setting(Luid(0x111), 33, 7, true, "MAN", "1234");
+            var setting = Setting(Luid(0x111), 33, true, "MAN", "1001");
 
-            bool allSafe = DisplayApplyPolicy.TryMapDisplaySettingsForApply(
-                [setting],
-                [],
-                [],
-                out var executionView);
+            bool allSafe = DisplayApplyPolicy.TryMapDisplaySettingsForApply([setting], [], [], out var executionView);
 
             Assert.IsFalse(allSafe);
             Assert.AreEqual(0, executionView.Count);
@@ -247,10 +241,10 @@ namespace DisplayProfileManager.Tests.Displays
         public void CanonicalizeDisplayEndpoints_AlternateRoutes_PrefersActiveRepresentative()
         {
             var adapter = Luid(0x222);
-            var inactive = Display(adapter, 33, 8, "MAN", "1234");
+            var inactive = Display(adapter, 33, 8, "MAN", "1001");
             inactive.IsEnabled = false;
             inactive.PathIndex = 2;
-            var active = Display(adapter, 33, 1, "MAN", "1234");
+            var active = Display(adapter, 33, 1, "MAN", "1001");
             active.PathIndex = 9;
 
             var endpoints = DisplayAddressResolver.CanonicalizeDisplayEndpoints([inactive, active]);
@@ -263,20 +257,16 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void TryMapDisplaySettingsForApply_AmbiguousIdentity_FailsClosedBeforeTopologyExecution()
         {
-            var safe = Setting(Luid(1), 11, 0, true, "MAN", "1001");
-            var ambiguous = Setting(Luid(0x111), 999, 7, true, "MAN", "1234");
+            var safe = Setting(Luid(1), 11, true, "MAN", "1001");
+            var ambiguous = Setting(Luid(0x111), 999, true, "MAN", "1001");
             var addresses = new List<DisplayConfigInfo>
             {
                 Display(Luid(1), 11, 0, "MAN", "1001"),
-                Display(Luid(1), 33, 1, "MAN", "1234"),
-                Display(Luid(2), 44, 2, "MAN", "1234")
+                Display(Luid(1), 33, 1, "MAN", "1001"),
+                Display(Luid(2), 44, 2, "MAN", "1001")
             };
 
-            bool allSafe = DisplayApplyPolicy.TryMapDisplaySettingsForApply(
-                [safe, ambiguous],
-                [],
-                addresses,
-                out var executionView);
+            bool allSafe = DisplayApplyPolicy.TryMapDisplaySettingsForApply([safe, ambiguous], [], addresses, out var executionView);
 
             Assert.IsFalse(allSafe);
             Assert.AreEqual(1, executionView.Count);
@@ -289,16 +279,13 @@ namespace DisplayProfileManager.Tests.Displays
         {
             var staleAdapter = Luid(0x111);
             var currentAdapter = Luid(0x222);
-            var setting = Setting(staleAdapter, 33, 42, true, "MAN", "1234");
-            var address = Display(currentAdapter, 33, 9, "MAN", "1234");
+            var setting = Setting(staleAdapter, 33, true, "MAN", "1001");
+            var address = Display(currentAdapter, 33, 9, "MAN", "1001");
             address.IsEnabled = false;
             address.RawTargetId = 0x10000u | 33u;
             address.PathIndex = 6;
 
-            var mapped = DisplayApplyPolicy.MapDisplaySettingForApply(
-                setting,
-                [],
-                [address]);
+            var mapped = DisplayApplyPolicy.MapDisplaySettingForApply(setting, [], [address]);
 
             Assert.IsTrue(CcdAddress.LuidEquals(currentAdapter, mapped.AdapterId));
             Assert.AreEqual(33u, mapped.TargetId);
@@ -315,9 +302,9 @@ namespace DisplayProfileManager.Tests.Displays
             var currentAdapter = Luid(0x222);
             var settings = new[]
             {
-                Setting(staleAdapter, 11, 0, false, "MAN", "1001"),
-                Setting(staleAdapter, 22, 1, false, "MAN", "1002"),
-                Setting(staleAdapter, 33, 2, true, "MAN", "1003")
+                Setting(staleAdapter, 11, false, "MAN", "1001"),
+                Setting(staleAdapter, 22, false, "MAN", "1002"),
+                Setting(staleAdapter, 33, true, "MAN", "1003")
             };
             var addresses = CurrentAddresses(currentAdapter);
             var active = addresses.FindAll(d => d.IsEnabled);
@@ -340,9 +327,9 @@ namespace DisplayProfileManager.Tests.Displays
             var currentAdapter = Luid(0x222);
             var settings = new[]
             {
-                Setting(staleAdapter, 11, 0, true, "MAN", "1001"),
-                Setting(staleAdapter, 22, 1, true, "MAN", "1002"),
-                Setting(staleAdapter, 33, 2, true, "MAN", "1003")
+                Setting(staleAdapter, 11, true, "MAN", "1001"),
+                Setting(staleAdapter, 22, true, "MAN", "1002"),
+                Setting(staleAdapter, 33, true, "MAN", "1003")
             };
             var addresses = CurrentAddresses(currentAdapter);
             var mapped = Map(settings, addresses.FindAll(d => d.IsEnabled), addresses);
@@ -358,9 +345,9 @@ namespace DisplayProfileManager.Tests.Displays
             var currentAdapter = Luid(0x222);
             var settings = new[]
             {
-                Setting(staleAdapter, 11, 0, true, "MAN", "1001"),
-                Setting(staleAdapter, 22, 1, true, "MAN", "1002"),
-                Setting(staleAdapter, 33, 2, false, "MAN", "1003")
+                Setting(staleAdapter, 11, true, "MAN", "1001"),
+                Setting(staleAdapter, 22, true, "MAN", "1002"),
+                Setting(staleAdapter, 33, false, "MAN", "1003")
             };
             var addresses = CurrentAddresses(currentAdapter);
             var mapped = Map(settings, addresses.FindAll(d => d.IsEnabled), addresses);
@@ -374,8 +361,8 @@ namespace DisplayProfileManager.Tests.Displays
         {
             var staleAdapter = Luid(0x111);
             var currentAdapter = Luid(0x222);
-            var first = Setting(staleAdapter, 11, 42, true, "MAN", "1001");
-            var second = Setting(staleAdapter, 22, 77, true, "MAN", "1002");
+            var first = Setting(staleAdapter, 11, true, "MAN", "1001");
+            var second = Setting(staleAdapter, 22, true, "MAN", "1002");
             first.CloneGroupId = "clone-a";
             first.IsCloneSource = true;
             second.CloneGroupId = "clone-a";
@@ -445,10 +432,7 @@ namespace DisplayProfileManager.Tests.Displays
             var liveB = Display(adapterB, 0, 5);
             DisplaySetting captured = null;
 
-            bool result = ColorProfileAdapter.ApplyColorProfiles(
-                [profile],
-                [liveA, liveB],
-                (setting, _) => { captured = setting; return true; });
+            bool result = ColorProfileAdapter.ApplyColorProfiles([profile], [liveA, liveB], (setting, _) => { captured = setting; return true; });
 
             Assert.IsTrue(result);
             Assert.IsNotNull(captured);
@@ -456,14 +440,9 @@ namespace DisplayProfileManager.Tests.Displays
             Assert.AreEqual(0u, captured.TargetId);
         }
 
-        private static DisplaySetting Setting(
-            AdapterLuid adapterId,
-            uint targetId,
-            uint _legacySourceId,
-            bool enabled,
-            string manufacturer = "",
-            string product = "") =>
-            new()
+        private static DisplaySetting Setting(AdapterLuid adapterId, uint targetId, bool enabled, string manufacturer = "", string product = "")
+        {
+            return new()
             {
                 AdapterLuid = adapterId,
                 TargetId = targetId,
@@ -472,6 +451,7 @@ namespace DisplayProfileManager.Tests.Displays
                 ManufacturerName = manufacturer,
                 ProductCodeID = product
             };
+        }
 
         private static List<DisplayConfigInfo> CurrentAddresses(AdapterLuid adapterId)
         {
@@ -485,10 +465,7 @@ namespace DisplayProfileManager.Tests.Displays
             return result;
         }
 
-        private static List<DisplayConfigInfo> Map(
-            DisplaySetting[] settings,
-            List<DisplayConfigInfo> active,
-            List<DisplayConfigInfo> addresses)
+        private static List<DisplayConfigInfo> Map(DisplaySetting[] settings, List<DisplayConfigInfo> active, List<DisplayConfigInfo> addresses)
         {
             bool safe = DisplayApplyPolicy.TryMapDisplaySettingsForApply(settings, active, addresses, out var result);
             Assert.IsTrue(safe);
@@ -504,13 +481,9 @@ namespace DisplayProfileManager.Tests.Displays
 
         private static AdapterLuid Luid(uint lowPart) => new() { LowPart = lowPart, HighPart = 0 };
 
-        private static DisplayConfigInfo Display(
-            AdapterLuid adapterId,
-            uint targetId,
-            uint sourceId,
-            string manufacturer = "",
-            string product = "") =>
-            new()
+        private static DisplayConfigInfo Display(AdapterLuid adapterId, uint targetId, uint sourceId, string manufacturer = "", string product = "")
+        {
+            return new()
             {
                 AdapterId = adapterId,
                 TargetId = targetId,
@@ -521,9 +494,11 @@ namespace DisplayProfileManager.Tests.Displays
                 ProductCodeID = product,
                 FriendlyName = $"{CcdAddress.FormatLuid(adapterId)}:{targetId}"
             };
+        }
 
-        private static DisplayConfigNative.DisplayConfigPathInfo Path(AdapterLuid adapterId, uint targetId, uint sourceId) =>
-            new()
+        private static DisplayConfigNative.DisplayConfigPathInfo Path(AdapterLuid adapterId, uint targetId, uint sourceId)
+        {
+            return new()
             {
                 sourceInfo = new DisplayConfigNative.DisplayConfigPathSourceInfo
                 {
@@ -539,5 +514,6 @@ namespace DisplayProfileManager.Tests.Displays
                 },
                 flags = (uint)DisplayConfigNative.DisplayConfigPathInfoFlags.Active
             };
+        }
     }
 }

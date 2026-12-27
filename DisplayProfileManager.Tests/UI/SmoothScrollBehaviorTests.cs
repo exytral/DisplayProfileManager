@@ -31,24 +31,15 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DistancePerWheelUnit_ConfiguredLines_UsesSixteenDipsPerLine()
-        {
-            Assert.AreEqual(48.0, SmoothScrollBehavior.GetDistancePerWheelUnit(3, 500), 0.0001);
-        }
+        public void DistancePerWheelUnit_ConfiguredLines_UsesSixteenDipsPerLine() => Assert.AreEqual(48.0, SmoothScrollBehavior.GetDistancePerWheelUnit(3, 500), 0.0001);
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DistancePerWheelUnit_ZeroLines_DisablesMovement()
-        {
-            Assert.AreEqual(0.0, SmoothScrollBehavior.GetDistancePerWheelUnit(0, 500), 0.0001);
-        }
+        public void DistancePerWheelUnit_ZeroLines_DisablesMovement() => Assert.AreEqual(0.0, SmoothScrollBehavior.GetDistancePerWheelUnit(0, 500), 0.0001);
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DistancePerWheelUnit_PageMode_UsesReceiverViewport()
-        {
-            Assert.AreEqual(360.0, SmoothScrollBehavior.GetDistancePerWheelUnit(-1, 360), 0.0001);
-        }
+        public void DistancePerWheelUnit_PageMode_UsesReceiverViewport() => Assert.AreEqual(360.0, SmoothScrollBehavior.GetDistancePerWheelUnit(-1, 360), 0.0001);
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -225,9 +216,7 @@ namespace DisplayProfileManager.Tests.UI
             {
                 var (viewer, comboBox) = CreateScrollableViewerWithComboBox();
 
-                bool found = SmoothScrollBehavior.HasOpenComboBoxForTests(
-                    viewer,
-                    candidate => ReferenceEquals(candidate, comboBox));
+                bool found = SmoothScrollBehavior.HasOpenComboBoxForTests(viewer, candidate => ReferenceEquals(candidate, comboBox));
 
                 Assert.IsTrue(found);
             });
@@ -500,7 +489,7 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void DelayedInternalScrollChanged_AcknowledgesWithoutCancellingTrajectory()
+        public void DelayedInternalScrollChanged_AcknowledgesWithoutCancelingTrajectory()
         {
             RunOnSta(() =>
             {
@@ -659,60 +648,24 @@ namespace DisplayProfileManager.Tests.UI
                 Assert.IsTrue(reversed.TargetOffset < transitionOffset);
 
                 bool oldDirectionObserved = false;
+                int verticalScrollChangedCount = 0;
                 viewer.ScrollChanged += (_, e) =>
                 {
                     if (e.VerticalOffset > transitionOffset + 0.0001)
                         oldDirectionObserved = true;
+
+                    if (Math.Abs(e.VerticalChange) > 0.0001)
+                        verticalScrollChangedCount++;
                 };
 
                 FlushLayout(viewer);
 
                 var settled = SmoothScrollBehavior.GetStateSnapshotForTests(viewer);
                 Assert.IsFalse(oldDirectionObserved);
+                Assert.AreEqual(0, verticalScrollChangedCount);
                 Assert.AreEqual(transitionOffset, viewer.VerticalOffset, 0.0001);
                 Assert.IsTrue(settled.IsActive);
                 Assert.IsFalse(settled.HasPendingInternalOffset);
-
-                SmoothScrollBehavior.RenderFrameForTests(viewer, 50);
-                FlushLayout(viewer);
-
-                Assert.IsTrue(viewer.VerticalOffset < transitionOffset);
-            });
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ReplacementToCurrent_NoVerticalScrollChanged_SettlesAndReleasesBackpressure()
-        {
-            RunOnSta(() =>
-            {
-                var viewer = CreateScrollableViewer();
-                viewer.ScrollToVerticalOffset(120);
-                FlushLayout(viewer);
-                SmoothScrollBehavior.ClientAreaAnimationOverrideForTests = true;
-                SmoothScrollBehavior.SetIsEnabled(viewer, true);
-                double transitionOffset = viewer.VerticalOffset;
-
-                SmoothScrollBehavior.ApplyGestureForTests(viewer, -1, 3);
-                SmoothScrollBehavior.RenderFrameForTests(viewer, 40);
-                Assert.IsTrue(SmoothScrollBehavior.GetStateSnapshotForTests(viewer).HasPendingInternalOffset);
-
-                int verticalScrollChangedCount = 0;
-                viewer.ScrollChanged += (_, e) =>
-                {
-                    if (Math.Abs(e.VerticalChange) > 0.0001)
-                        verticalScrollChangedCount++;
-                };
-
-                SmoothScrollBehavior.ApplyGestureForTests(viewer, 1, 3);
-                Assert.AreEqual(transitionOffset, SmoothScrollBehavior.GetStateSnapshotForTests(viewer).PendingInternalOffset, 0.0001);
-
-                FlushLayout(viewer);
-
-                var settled = SmoothScrollBehavior.GetStateSnapshotForTests(viewer);
-                Assert.AreEqual(0, verticalScrollChangedCount);
-                Assert.IsFalse(settled.HasPendingInternalOffset);
-                Assert.IsTrue(settled.IsActive);
 
                 SmoothScrollBehavior.RenderFrameForTests(viewer, 50);
                 FlushLayout(viewer);
@@ -747,11 +700,11 @@ namespace DisplayProfileManager.Tests.UI
 
                 SmoothScrollBehavior.KeyboardModifiersOverrideForTests = ModifierKeys.Control;
                 var wheel = RaisePreviewWheel(viewer, -120);
-                var cancelled = SmoothScrollBehavior.GetStateSnapshotForTests(viewer);
+                var canceled = SmoothScrollBehavior.GetStateSnapshotForTests(viewer);
 
                 Assert.IsFalse(wheel.Handled);
-                Assert.IsFalse(cancelled.IsActive);
-                Assert.AreEqual(transitionOffset, cancelled.PendingInternalOffset, 0.0001);
+                Assert.IsFalse(canceled.IsActive);
+                Assert.AreEqual(transitionOffset, canceled.PendingInternalOffset, 0.0001);
 
                 FlushLayout(viewer);
 
@@ -860,10 +813,10 @@ namespace DisplayProfileManager.Tests.UI
                 };
 
                 viewer.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
-                var cancelled = SmoothScrollBehavior.GetStateSnapshotForTests(viewer);
-                Assert.IsFalse(cancelled.IsActive);
-                Assert.IsTrue(cancelled.HasPendingInternalOffset);
-                Assert.IsFalse(cancelled.RenderingSubscribed);
+                var canceled = SmoothScrollBehavior.GetStateSnapshotForTests(viewer);
+                Assert.IsFalse(canceled.IsActive);
+                Assert.IsTrue(canceled.HasPendingInternalOffset);
+                Assert.IsFalse(canceled.RenderingSubscribed);
 
                 FlushLayout(viewer);
 
@@ -947,8 +900,7 @@ namespace DisplayProfileManager.Tests.UI
         {
             comboBox.ApplyTemplate();
             return comboBox.Template.FindName("Popup", comboBox) as Popup
-                ?? comboBox.Template.FindName("PART_Popup", comboBox) as Popup
-                ?? throw new AssertFailedException("ComboBox template popup was not found");
+                ?? comboBox.Template.FindName("PART_Popup", comboBox) as Popup ?? throw new AssertFailedException("ComboBox template popup was not found");
         }
 
         private static ScrollViewer FindDescendantScrollViewer(DependencyObject root)
@@ -1040,6 +992,8 @@ namespace DisplayProfileManager.Tests.UI
                 try
                 {
                     SmoothScrollBehavior.SuppressRenderingCallbacksForTests = true;
+                    // Isolate wheel routing from modifier keys held on the real keyboard during the run
+                    SmoothScrollBehavior.KeyboardModifiersOverrideForTests = ModifierKeys.None;
                     action();
                 }
                 catch (Exception ex)

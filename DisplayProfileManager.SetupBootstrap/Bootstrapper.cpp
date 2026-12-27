@@ -52,7 +52,7 @@ namespace
     bool RegistrationExists(HKEY root, const wchar_t* scopedAppId)
     {
         return RegistrationKeyExists(root, scopedAppId) ||
-            RegistrationKeyExists(root, LegacyAppId);
+               RegistrationKeyExists(root, LegacyAppId);
     }
 
     bool IsProcessElevated()
@@ -205,15 +205,14 @@ namespace
         if (!created)
             return false;
 
-        // Keep DELETE sharing denied through process creation and completion.
-        // A writable TEMP parent alone must not permit renaming this directory.
+        // Deny delete sharing until setup ends because a writable TEMP parent could rename this directory
         guard = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
             nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (guard == INVALID_HANDLE_VALUE)
             return false;
         BY_HANDLE_FILE_INFORMATION info{};
         return GetFileInformationByHandle(guard, &info) &&
-            !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+               !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
     }
 
     bool ExtractPayload(std::wstring& directory, std::wstring& executable, HANDLE& directoryGuard)
@@ -263,8 +262,7 @@ namespace
             return false;
         }
 
-        // The executable must not receive the default token-owned child DACL.
-        // Secure the file at CREATE_NEW, before any payload bytes are written.
+        // Secure the file before any payload bytes are written because the default DACL grants the token owner access
         PSECURITY_DESCRIPTOR payloadSecurity = nullptr;
         if (!CreateStagingSecurityDescriptor(payloadSecurity))
             return false;

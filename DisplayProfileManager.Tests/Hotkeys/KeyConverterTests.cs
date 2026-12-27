@@ -13,39 +13,23 @@ namespace DisplayProfileManager.Tests.Hotkeys
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ToVirtualKey_LetterKey_ReturnsExpectedCode()
-        {
-            Assert.AreEqual(0x41, KeyConverter.ToVirtualKey(Key.A));
-        }
+        public void ToVirtualKey_LetterKey_ReturnsExpectedCode() => Assert.AreEqual(0x41, KeyConverter.ToVirtualKey(Key.A));
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ToVirtualKey_FunctionKey_ReturnsExpectedCode()
-        {
-            Assert.AreEqual(0x70, KeyConverter.ToVirtualKey(Key.F1));
-        }
+        public void ToVirtualKey_FunctionKey_ReturnsExpectedCode() => Assert.AreEqual(0x70, KeyConverter.ToVirtualKey(Key.F1));
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ToVirtualKey_UnmappedKey_ReturnsZero()
-        {
-            // Key.ImeProcessed has no entry in the lookup table
-            Assert.AreEqual(0, KeyConverter.ToVirtualKey(Key.ImeProcessed));
-        }
+        public void ToVirtualKey_UnmappedKey_ReturnsZero() => Assert.AreEqual(0, KeyConverter.ToVirtualKey(Key.ImeProcessed));
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ToWpfKey_KnownVirtualKeyCode_ReturnsExpectedKey()
-        {
-            Assert.AreEqual(Key.A, KeyConverter.ToWpfKey(0x41));
-        }
+        public void ToWpfKey_KnownVirtualKeyCode_ReturnsExpectedKey() => Assert.AreEqual(Key.A, KeyConverter.ToWpfKey(0x41));
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ToWpfKey_UnknownVirtualKeyCode_ReturnsNone()
-        {
-            Assert.AreEqual(Key.None, KeyConverter.ToWpfKey(0xFFFF));
-        }
+        public void ToWpfKey_UnknownVirtualKeyCode_ReturnsNone() => Assert.AreEqual(Key.None, KeyConverter.ToWpfKey(0xFFFF));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -60,10 +44,7 @@ namespace DisplayProfileManager.Tests.Hotkeys
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ConvertModifierKeys_SingleModifier_SetsExpectedBit()
-        {
-            Assert.AreEqual(0x0002u, KeyConverter.ConvertModifierKeys(ModifierKeys.Control));
-        }
+        public void ConvertModifierKeys_SingleModifier_SetsExpectedBit() => Assert.AreEqual(0x0002u, KeyConverter.ConvertModifierKeys(ModifierKeys.Control));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -76,10 +57,7 @@ namespace DisplayProfileManager.Tests.Hotkeys
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ConvertModifierKeys_None_ReturnsZero()
-        {
-            Assert.AreEqual(0u, KeyConverter.ConvertModifierKeys(ModifierKeys.None));
-        }
+        public void ConvertModifierKeys_None_ReturnsZero() => Assert.AreEqual(0u, KeyConverter.ConvertModifierKeys(ModifierKeys.None));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -106,16 +84,73 @@ namespace DisplayProfileManager.Tests.Hotkeys
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void IsModifierKey_ShiftKey_ReturnsTrue()
+        public void IsModifierKey_ShiftKey_ReturnsTrue() => Assert.IsTrue(KeyConverter.IsModifierKey(Key.LeftShift));
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void IsModifierKey_LetterKey_ReturnsFalse() => Assert.IsFalse(KeyConverter.IsModifierKey(Key.A));
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void IsLockKey_LockKeys_ReturnsTrue()
         {
-            Assert.IsTrue(KeyConverter.IsModifierKey(Key.LeftShift));
+            Assert.IsTrue(KeyConverter.IsLockKey(Key.CapsLock));
+            Assert.IsTrue(KeyConverter.IsLockKey(Key.Capital));
+            Assert.IsTrue(KeyConverter.IsLockKey(Key.NumLock));
+            Assert.IsTrue(KeyConverter.IsLockKey(Key.Scroll));
         }
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void IsModifierKey_LetterKey_ReturnsFalse()
+        public void IsLockKey_RegularAndModifierKeys_ReturnsFalse()
         {
-            Assert.IsFalse(KeyConverter.IsModifierKey(Key.A));
+            Assert.IsFalse(KeyConverter.IsLockKey(Key.A));
+            Assert.IsFalse(KeyConverter.IsLockKey(Key.LeftShift));
+            Assert.IsFalse(KeyConverter.IsLockKey(Key.System));
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void IsModifierKey_LockKeysWhenDisallowed_ReturnsTrue()
+        {
+            Assert.IsTrue(KeyConverter.IsModifierKey(Key.CapsLock));
+            Assert.IsTrue(KeyConverter.IsModifierKey(Key.NumLock));
+            Assert.IsTrue(KeyConverter.IsModifierKey(Key.Scroll));
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void IsModifierKey_LockKeysWhenAllowed_ReturnsFalse()
+        {
+            Assert.IsFalse(KeyConverter.IsModifierKey(Key.CapsLock, allowLockKeys: true));
+            Assert.IsFalse(KeyConverter.IsModifierKey(Key.NumLock, allowLockKeys: true));
+            Assert.IsFalse(KeyConverter.IsModifierKey(Key.Scroll, allowLockKeys: true));
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void IsModifierKey_RealModifiersWhenLockKeysAllowed_StayTrue()
+        {
+            foreach (var key in new[]
+            {
+                Key.LeftShift, Key.RightShift,
+                Key.LeftCtrl, Key.RightCtrl,
+                Key.LeftAlt, Key.RightAlt,
+                Key.LWin, Key.RWin,
+                Key.System
+            })
+            {
+                Assert.IsTrue(KeyConverter.IsModifierKey(key, allowLockKeys: true));
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void GetDisplayName_LockKeys_ReturnsReadableNames()
+        {
+            Assert.AreEqual("Caps Lock", KeyConverter.GetDisplayName(Key.CapsLock));
+            Assert.AreEqual("Num Lock", KeyConverter.GetDisplayName(Key.NumLock));
+            Assert.AreEqual("Scroll Lock", KeyConverter.GetDisplayName(Key.Scroll));
         }
     }
 }

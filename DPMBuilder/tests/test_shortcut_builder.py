@@ -734,7 +734,7 @@ SUPPLEMENTARY_PS1 = "C:\\Games\\" + chr(0x1F3AE) + " Quest\\Start.ps1"
 
 
 def evaluate_vbs_string(expression):
-    # Accepts only the string literal, ChrW and & forms that build_vbs may emit
+    # Accepts only the string literal, ChrW, and & forms that build_vbs may emit
     units = []
     position = 0
     expect_operand = True
@@ -805,15 +805,16 @@ class ShortcutVbsWrapperTests(unittest.TestCase):
     def expected_command(self, path):
         return f'"{builder.POWERSHELL_EXE}" -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{path}"'
 
-    def test_long_unicode_paths_are_bounded_and_preserve_argv(self):
+    def test_wrapper_is_ascii_bounded_and_preserves_argv(self):
         paths = [
+            *self.PATHS,
             "C:\\" + ("漢" * 70) + "\\Start.ps1",
             "C:\\" + ("漢" * 100) + "\\Start.ps1",
             "C:\\" + ("A😀漢'" * 70) + "\\Start.ps1",
             "C:\\" + ("測" * 200) + "\\Start.ps1",
         ]
         for path in paths:
-            with self.subTest(length=len(path)):
+            with self.subTest(path=ascii(path)):
                 source = builder.build_vbs(path)
                 self.assertTrue(source.isascii())
                 self.assertLessEqual(max(map(len, source.splitlines())), 900)
@@ -835,33 +836,6 @@ class ShortcutVbsWrapperTests(unittest.TestCase):
         )
 
         self.assertEqual(expected, builder.build_vbs(ASCII_PS1))
-
-    def test_wrapper_source_is_ascii_for_unicode_paths(self):
-        for path in self.PATHS:
-            with self.subTest(path=ascii(path)):
-                self.assertTrue(builder.build_vbs(path).isascii())
-
-    def test_wrapper_command_round_trips_under_ansi_and_unicode_decoding(self):
-        for path in self.PATHS:
-            for codepage in ("cp1252", "cp932", "utf-8"):
-                with self.subTest(path=ascii(path), codepage=codepage):
-                    data = builder.build_vbs(path).encode("utf-8")
-
-                    command = run_command_from_wrapper(data.decode(codepage, errors="replace"))
-
-                    self.assertEqual(self.expected_command(path), command)
-
-    def test_wrapper_command_line_splits_to_expected_arguments(self):
-        if not hasattr(ctypes, "WinDLL"):
-            self.skipTest("CommandLineToArgvW requires Windows")
-        for path in self.PATHS:
-            with self.subTest(path=ascii(path)):
-                command = run_command_from_wrapper(builder.build_vbs(path))
-
-                self.assertEqual(
-                    [builder.POWERSHELL_EXE, "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", path],
-                    windows_argv(command),
-                )
 
     def test_lone_surrogate_round_trips_through_chrw(self):
         path = "C:\\Games\\" + chr(0xD800) + "\\Start.ps1"

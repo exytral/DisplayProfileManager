@@ -153,9 +153,7 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void LegacyContract_UnsupportedProvider_MapsNeitherAdvancedColorCapability()
         {
-            var target = CaptureLegacy(
-                0,
-                DisplayConfigNative.DisplayConfigColorEncoding.Rgb);
+            var target = CaptureLegacy(0, DisplayConfigNative.DisplayConfigColorEncoding.Rgb);
 
             Assert.IsFalse(target.IsHdrSupported);
             Assert.IsFalse(target.IsWcgSupported);

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -30,18 +30,19 @@ namespace DisplayProfileManager.Tests.Displays
                     modeInfoIdx = 8
                 },
                 flags = (uint)DisplayConfigNative.DisplayConfigPathInfoFlags.Active |
-                    (supportsVirtualMode
-                        ? (uint)DisplayConfigNative.DisplayConfigPathInfoFlags.SupportVirtualMode
-                        : 0u)
+                        (supportsVirtualMode ? (uint)DisplayConfigNative.DisplayConfigPathInfoFlags.SupportVirtualMode : 0u)
             };
         }
 
-        private static DisplayConfigInfo Display(uint targetId, uint sourceId) => new()
+        private static DisplayConfigInfo Display(uint targetId, uint sourceId)
         {
+            return new()
+            {
                 TargetId = targetId,
                 SourceId = sourceId,
                 IsEnabled = true
             };
+        }
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -65,8 +66,7 @@ namespace DisplayProfileManager.Tests.Displays
 
             DisplayConfigService.PreparePathsForTopology(paths, displays);
 
-            Assert.AreEqual(0xFFFFFFFFu, paths[0].sourceInfo.modeInfoIdx,
-                "A non-virtual path interprets the whole union as modeInfoIdx.");
+            Assert.AreEqual(0xFFFFFFFFu, paths[0].sourceInfo.modeInfoIdx, "A non-virtual path interprets the whole union as modeInfoIdx.");
             Assert.AreEqual(0xFFFFFFFFu, paths[0].targetInfo.modeInfoIdx);
         }
 
@@ -83,7 +83,9 @@ namespace DisplayProfileManager.Tests.Displays
 
             DisplayConfigService.PreparePathsForTopology(paths, displays);
 
-            Assert.AreNotEqual(paths[0].sourceInfo.id, paths[1].sourceInfo.id,
+            Assert.AreNotEqual(
+                paths[0].sourceInfo.id,
+                paths[1].sourceInfo.id,
                 "Invalid modeInfoIdx low bits must not collapse distinct extended groups together.");
             Assert.AreEqual(0xFFFFFFFFu, paths[0].sourceInfo.modeInfoIdx);
             Assert.AreEqual(0xFFFFFFFFu, paths[1].sourceInfo.modeInfoIdx);

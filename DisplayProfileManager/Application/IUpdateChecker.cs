@@ -4,6 +4,6 @@ namespace DisplayProfileManager.Application
 {
     public interface IUpdateChecker
     {
-        Task<UpdateCheckResult> CheckAsync();
+        Task<UpdateCheckResult> CheckAsync(bool bypassStartupOptOut = false);
     }
 }

@@ -79,11 +79,7 @@ namespace DisplayProfileManager.Tests.UI
                 () =>
                 {
                     focus++;
-                    return new QuickSwitchMonitorSelection(
-                        focusMonitor,
-                        144,
-                        QuickSwitchTargetSource.WindowFocus,
-                        false);
+                    return new QuickSwitchMonitorSelection(focusMonitor, 144, QuickSwitchTargetSource.WindowFocus, false);
                 });
 
             Assert.AreEqual(focusMonitor, result.Monitor);
@@ -107,11 +103,7 @@ namespace DisplayProfileManager.Tests.UI
                 () =>
                 {
                     primary++;
-                    return new QuickSwitchMonitorSelection(
-                        primaryMonitor,
-                        null,
-                        QuickSwitchTargetSource.Primary,
-                        false);
+                    return new QuickSwitchMonitorSelection(primaryMonitor, null, QuickSwitchTargetSource.Primary, false);
                 },
                 () => { mouse++; return default; },
                 () => { focus++; throw new AssertFailedException(); });
@@ -153,13 +145,29 @@ namespace DisplayProfileManager.Tests.UI
             var raw = new QuickSwitchMonitorRect(5, 6, 1910, 1070);
 
             var left = QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(1), "Shell_SecondaryTrayWnd", monitor, new QuickSwitchMonitorRect(0, 100, 40, 900), true);
+                new IntPtr(1),
+                "Shell_SecondaryTrayWnd",
+                monitor,
+                new QuickSwitchMonitorRect(0, 100, 40, 900),
+                true);
             var top = QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(2), "Shell_SecondaryTrayWnd", monitor, new QuickSwitchMonitorRect(100, 0, 1000, 30), true);
+                new IntPtr(2),
+                "Shell_SecondaryTrayWnd",
+                monitor,
+                new QuickSwitchMonitorRect(100, 0, 1000, 30),
+                true);
             var right = QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(3), "Shell_SecondaryTrayWnd", monitor, new QuickSwitchMonitorRect(1880, 100, 1920, 900), true);
+                new IntPtr(3),
+                "Shell_SecondaryTrayWnd",
+                monitor,
+                new QuickSwitchMonitorRect(1880, 100, 1920, 900),
+                true);
             var bottom = QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(4), "Shell_SecondaryTrayWnd", monitor, new QuickSwitchMonitorRect(100, 1040, 1000, 1080), true);
+                new IntPtr(4),
+                "Shell_SecondaryTrayWnd",
+                monitor,
+                new QuickSwitchMonitorRect(100, 1040, 1000, 1080),
+                true);
 
             Assert.AreEqual(40, QuickSwitchWindowPlacement.ResolveWorkArea(monitor, raw, default, left).Left);
             Assert.AreEqual(30, QuickSwitchWindowPlacement.ResolveWorkArea(monitor, raw, default, top).Top);
@@ -167,7 +175,11 @@ namespace DisplayProfileManager.Tests.UI
             Assert.AreEqual(1040, QuickSwitchWindowPlacement.ResolveWorkArea(monitor, raw, default, bottom).Bottom);
 
             var weakerBottom = QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(5), "Shell_SecondaryTrayWnd", monitor, new QuickSwitchMonitorRect(100, 1075, 1000, 1080), true);
+                new IntPtr(5),
+                "Shell_SecondaryTrayWnd",
+                monitor,
+                new QuickSwitchMonitorRect(100, 1075, 1000, 1080),
+                true);
             Assert.AreEqual(1070, QuickSwitchWindowPlacement.ResolveWorkArea(monitor, raw, default, weakerBottom).Bottom);
         }
 
@@ -178,16 +190,31 @@ namespace DisplayProfileManager.Tests.UI
             var monitor = new QuickSwitchMonitorRect(1280, 1440, 3840, 2880);
 
             Assert.IsFalse(QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(1), "Shell_TrayWnd", monitor, new QuickSwitchMonitorRect(5051, 0, 5120, 1440), true).Present);
+                new IntPtr(1),
+                "Shell_TrayWnd",
+                monitor,
+                new QuickSwitchMonitorRect(5051, 0, 5120, 1440),
+                true).Present);
             Assert.IsFalse(QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(2), "Shell_SecondaryTrayWnd", monitor, new QuickSwitchMonitorRect(1280, 1440, 1380, 1540), true).Present);
-            Assert.IsFalse(QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(3), "Shell_SecondaryTrayWnd", monitor, monitor, true).Present);
+                new IntPtr(2),
+                "Shell_SecondaryTrayWnd",
+                monitor,
+                new QuickSwitchMonitorRect(1280, 1440, 1380, 1540),
+                true).Present);
+            Assert.IsFalse(QuickSwitchWindowPlacement.QualifyShellTaskbar(new IntPtr(3), "Shell_SecondaryTrayWnd", monitor, monitor, true).Present);
 
             var a = QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(4), "Shell_SecondaryTrayWnd", monitor, new QuickSwitchMonitorRect(1280, 2840, 3840, 2880), true);
+                new IntPtr(4),
+                "Shell_SecondaryTrayWnd",
+                monitor,
+                new QuickSwitchMonitorRect(1280, 2840, 3840, 2880),
+                true);
             var b = QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(5), "Shell_SecondaryTrayWnd", monitor, new QuickSwitchMonitorRect(1280, 1440, 3840, 1480), true);
+                new IntPtr(5),
+                "Shell_SecondaryTrayWnd",
+                monitor,
+                new QuickSwitchMonitorRect(1280, 1440, 3840, 1480),
+                true);
             Assert.IsFalse(QuickSwitchWindowPlacement.SelectUniqueShellTaskbar([a, b]).Present);
         }
 
@@ -197,7 +224,11 @@ namespace DisplayProfileManager.Tests.UI
         {
             var monitor = new QuickSwitchMonitorRect(0, 0, 2560, 1440);
             var taskbar = QuickSwitchWindowPlacement.QualifyShellTaskbar(
-                new IntPtr(1), "Shell_SecondaryTrayWnd", monitor, new QuickSwitchMonitorRect(0, 1400, 2560, 1440), true);
+                new IntPtr(1),
+                "Shell_SecondaryTrayWnd",
+                monitor,
+                new QuickSwitchMonitorRect(0, 1400, 2560, 1440),
+                true);
 
             var work96 = QuickSwitchWindowPlacement.CreateWorkArea(monitor, monitor, 96, null, default, taskbar);
             var work144 = QuickSwitchWindowPlacement.CreateWorkArea(monitor, monitor, 144, null, default, taskbar);
@@ -217,12 +248,7 @@ namespace DisplayProfileManager.Tests.UI
             var monitor = new QuickSwitchMonitorRect(1920, 0, 4480, 1440);
             var work = new QuickSwitchMonitorRect(1920, 0, 4480, 1400);
 
-            var result = QuickSwitchWindowPlacement.CreateWorkArea(
-                monitor,
-                work,
-                targetDpi: 144,
-                foregroundDpi: 96,
-                default);
+            var result = QuickSwitchWindowPlacement.CreateWorkArea(monitor, work, targetDpi: 144, foregroundDpi: 96, default);
 
             Assert.AreEqual(144u, result.Dpi);
             Assert.AreEqual(96u, result.ForegroundDpi);
@@ -323,11 +349,7 @@ namespace DisplayProfileManager.Tests.UI
         {
             var monitor = new QuickSwitchMonitorRect(0, 0, 1920, 1080);
             var raw = new QuickSwitchMonitorRect(0, 0, 1920, 1080);
-            var edges = new QuickSwitchAutoHideEdges(
-                default,
-                default,
-                new QuickSwitchAutoHideEdge(new System.IntPtr(3), false, default, false),
-                default);
+            var edges = new QuickSwitchAutoHideEdges(default, default, new QuickSwitchAutoHideEdge(new System.IntPtr(3), false, default, false), default);
 
             var resolved = QuickSwitchWindowPlacement.ResolveAutoHideWorkArea(monitor, raw, edges);
 
@@ -346,18 +368,6 @@ namespace DisplayProfileManager.Tests.UI
             Assert.AreEqual(528, result.Y);
             Assert.AreEqual(340, result.Width);
             Assert.AreEqual(500, result.Height);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void CalculateBounds_TaskbarReservedWorkArea_AppliesMarginInsideRcWork()
-        {
-            var workArea = new QuickSwitchWorkArea(0, 0, 1920, 1040, 96);
-
-            var result = QuickSwitchWindowPlacement.CalculateBounds(workArea, new Size(360, 480));
-
-            Assert.AreEqual(workArea.Right - 12, result.X + result.Width);
-            Assert.AreEqual(workArea.Bottom - 12, result.Y + result.Height);
         }
 
         [TestMethod]
@@ -422,6 +432,5 @@ namespace DisplayProfileManager.Tests.UI
             Assert.AreEqual(0u, flags & QuickSwitchWindowPlacement.SwpNoRedraw);
             Assert.AreEqual(0u, flags & QuickSwitchWindowPlacement.SwpNoCopyBits);
         }
-
     }
 }

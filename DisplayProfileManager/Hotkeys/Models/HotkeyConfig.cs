@@ -29,13 +29,7 @@ namespace DisplayProfileManager.Hotkeys.Models
             IsEnabled = isEnabled;
         }
 
-        public bool IsValid()
-        {
-            return Key != Key.None && Key != Key.LeftAlt && Key != Key.RightAlt &&
-                   Key != Key.LeftCtrl && Key != Key.RightCtrl &&
-                   Key != Key.LeftShift && Key != Key.RightShift &&
-                   Key != Key.LWin && Key != Key.RWin;
-        }
+        public bool IsValid() => Key != Key.None && Key != Key.LeftAlt && Key != Key.RightAlt && Key != Key.LeftCtrl && Key != Key.RightCtrl && Key != Key.LeftShift && Key != Key.RightShift && Key != Key.LWin && Key != Key.RWin && Key != Key.System;
 
         public bool Equals(HotkeyConfig other)
         {
@@ -78,18 +72,7 @@ namespace DisplayProfileManager.Hotkeys.Models
             if ((ModifierKeys & ModifierKeys.Windows) == ModifierKeys.Windows)
                 parts.Add("Win");
 
-            var keyStr = Key.ToString();
-            if (keyStr.StartsWith("D") && keyStr.Length == 2 && char.IsDigit(keyStr[1]))
-                keyStr = keyStr[1].ToString();
-            else if (keyStr == "OemPlus")
-                keyStr = "+";
-            else if (keyStr == "OemMinus")
-                keyStr = "-";
-            else if (keyStr == "OemPeriod")
-                keyStr = ".";
-            else if (keyStr == "OemComma")
-                keyStr = ",";
-            parts.Add(keyStr);
+            parts.Add(Interop.KeyConverter.GetDisplayName(Key));
 
             return string.Join(" + ", parts);
         }

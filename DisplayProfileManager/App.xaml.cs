@@ -15,6 +15,7 @@ using DisplayProfileManager.Displays.Events;
 using DisplayProfileManager.Hotkeys;
 using DisplayProfileManager.Hotkeys.Interop;
 using DisplayProfileManager.Integration;
+using DisplayProfileManager.Pointer;
 using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Profiles.Persistence;
@@ -25,6 +26,7 @@ using DisplayProfileManager.UI.Presentation;
 using DisplayProfileManager.UI.Themes;
 using DisplayProfileManager.UI.Tray;
 using DisplayProfileManager.UI.Windows;
+using DisplayProfileManager.Vrr;
 using DisplayProfileManager.Wallpapers;
 
 namespace DisplayProfileManager
@@ -43,6 +45,7 @@ namespace DisplayProfileManager
         private QuickSwitchOverlayHost _quickSwitchOverlayHost;
         private string _pendingQuickSwitchWarning;
         private Task<UpdateCheckResult> _updateCheckTask;
+        private Task<UpdateCheckResult> _manualUpdateCheckTask;
         private UpdateCheckResult _latestUpdateCheckResult;
 
         private SettingsService _settingsService;
@@ -54,6 +57,8 @@ namespace DisplayProfileManager
         private IScriptRunner _scriptRunner;
         private IWallpaperService _wallpaperService;
         private IAudioDeviceService _audioService;
+        private IMouseSettingsService _mouseService;
+        private IVrrService _vrrService;
         private IDisplayApplyAdapter _displayApplyAdapter;
         private DisplayEditorService _displayEditorService;
         private DisplayEventMonitor _displayEventMonitor;
@@ -63,6 +68,7 @@ namespace DisplayProfileManager
         private StartMenuProfileShortcutManager _profileShortcutManager;
         private HotkeyCoordinator _hotkeyCoordinator;
         private SingleInstanceCoordinator _singleInstanceCoordinator;
+        private readonly MainWindowShowGate _showGate = new();
         private ApplicationCommandRouter _commandRouter;
         private TrayMenuController _trayMenuController;
 
@@ -75,6 +81,7 @@ namespace DisplayProfileManager
                 _logger.Warn($"SetCurrentProcessExplicitAppUserModelID failed with HRESULT 0x{appUserModelIdResult:X8}");
 
             GenericFocusVisualPolicy.Install();
+            SelectionMotion.InstallCheckBoxFade();
             ComposeApplication();
             _commandRouter.ProfileApplyFailed += OnCommandProfileApplyFailed;
 
@@ -91,13 +98,19 @@ namespace DisplayProfileManager
                 string shellFlag = cli.ShellAction == ShellAction.RegisterDeveloper ? "--shell-dev" : "--shell";
 
                 if (exitCode == 1)
-                    _logger.Error(registeringShell ? $"{shellFlag} operation failed. Exiting." : "--unshell operation failed. Exiting.");
+                    _logger.Error(registeringShell ? $"{shellFlag} operation failed, exiting" : "--unshell operation failed, exiting");
                 else if (registeringShell)
+                {
                     _logger.Info(exitCode == 0
-                        ? $"{shellFlag}: shell extension registered. Exiting."
-                        : $"{shellFlag}: shell extension was already registered. Exiting.");
+                        ? $"{shellFlag}: shell extension registered, exiting"
+                        : $"{shellFlag}: shell extension was already registered, exiting");
+                }
                 else
-                    _logger.Info(exitCode == 0 ? "--unshell: shell extension removed and Explorer restarted. Exiting." : "--unshell: shell extension was not registered. Exiting.");
+                {
+                    _logger.Info(exitCode == 0
+                        ? "--unshell: shell extension removed and Explorer restarted, exiting"
+                        : "--unshell: shell extension was not registered, exiting");
+                }
 
                 Shutdown(exitCode);
                 return;
@@ -137,22 +150,25 @@ namespace DisplayProfileManager
                 if (devMode)
                 {
                     bool devSent = await _singleInstanceCoordinator.SendAsync("CMD:EXIT", IpcAuthorityKind.Dev);
-                    _logger.Info(devSent ? "--dev --exit command sent. Exiting." : "--dev --exit: no active dev instance found. Exiting.");
+                    _logger.Info(devSent ? "--dev --exit command sent, exiting" : "--dev --exit: no active dev instance found, exiting");
                     Shutdown(devSent ? 0 : 2);
                     return;
                 }
 
                 if (!isAuthoritative)
                 {
-                    bool normalSent = await _singleInstanceCoordinator.SendAsync("CMD:EXIT", IpcAuthorityKind.Normal, SingleInstanceCoordinator.IpcAuthorityReadyTimeoutMs);
+                    bool normalSent = await _singleInstanceCoordinator.SendAsync(
+                        "CMD:EXIT",
+                        IpcAuthorityKind.Normal,
+                        SingleInstanceCoordinator.IpcAuthorityReadyTimeoutMs);
                     if (normalSent)
                     {
-                        _logger.Info("--exit command sent to normal instance. Exiting.");
+                        _logger.Info("--exit command sent to normal instance, exiting");
                         Shutdown(0);
                     }
                     else
                     {
-                        _logger.Error("Normal instance owns the single-instance mutex, but its IPC pipe did not become ready. Exit command not redirected to dev authority.");
+                        _logger.Error("Normal instance owns the single-instance mutex, but its IPC pipe did not become ready. Exit command not redirected to dev authority");
                         Shutdown(1);
                     }
 
@@ -165,12 +181,12 @@ namespace DisplayProfileManager
 
                 if (sent)
                 {
-                    _logger.Info("--exit command sent. Exiting.");
+                    _logger.Info("--exit command sent, exiting");
                     Shutdown(0);
                 }
                 else
                 {
-                    _logger.Info("--exit: no active normal or dev instance found. Exiting.");
+                    _logger.Info("--exit: no active normal or dev instance found, exiting");
                     Shutdown(2);
                 }
 
@@ -193,12 +209,12 @@ namespace DisplayProfileManager
 
                     if (allSent)
                     {
-                        _logger.Info("All commands passed to active instance. Exiting.");
+                        _logger.Info("All commands passed to active instance, exiting");
                         Shutdown();
                         return;
                     }
 
-                    _logger.Error("Active instance owns the single-instance mutex, but its IPC pipe did not become ready. Command not executed locally.");
+                    _logger.Error("Active instance owns the single-instance mutex, but its IPC pipe did not become ready. Command not executed locally");
                     Shutdown(1);
                     return;
                 }
@@ -230,23 +246,23 @@ namespace DisplayProfileManager
 
                 if (allSent)
                 {
-                    _logger.Info("All commands passed to active dev instance. Exiting.");
+                    _logger.Info("All commands passed to active dev instance, exiting");
                     Shutdown();
                     return;
                 }
 
                 if (sentAny)
                 {
-                    _logger.Error("Dev IPC authority stopped accepting commands after partial dispatch. Remaining commands will not execute locally.");
+                    _logger.Error("Dev IPC authority stopped accepting commands after partial dispatch. Remaining commands will not execute locally");
                     Shutdown(1);
                     return;
                 }
             }
             if (!devMode && commandQueue.Count > 0)
             {
-                if (isRefresh || (isTheme && string.IsNullOrEmpty(theme)))
+                if (cli.OnlyActsOnRunningInstance)
                 {
-                    _logger.Info("Target maintenance command requires active instance. Exiting.");
+                    _logger.Info("Target maintenance command requires active instance, exiting");
                     Shutdown();
                     return;
                 }
@@ -258,7 +274,7 @@ namespace DisplayProfileManager
 
                     if (!await _settingsService.LoadSettingsAsync())
                         _logger.Warn("--theme: settings failed to load -> not saved");
-                    else if (!_themeService.ThemeExists(theme))
+                    else if (!_themeService.CanSaveTheme(theme))
                         _logger.Error($"--theme: '{theme}' is not available theme -> not saved");
                     else
                     {
@@ -266,12 +282,12 @@ namespace DisplayProfileManager
                         saved = true;
                     }
 
-                    if (!isProfile)
+                    if (!cli.WantsProfile)
                     {
                         if (saved)
-                            _logger.Info($"Theme '{theme}' saved. Exiting.");
+                            _logger.Info($"Theme '{theme}' saved, exiting");
                         else
-                            _logger.Info("Exiting without theme change.");
+                            _logger.Info("Exiting without theme change");
 
                         Shutdown();
                         return;
@@ -305,33 +321,36 @@ namespace DisplayProfileManager
                     HeadlessApplyOutcome outcome = HeadlessApplyPolicy.Evaluate(result);
                     if (outcome == HeadlessApplyOutcome.CurrentProfilePersistenceFailed)
                     {
-                        _logger.Warn($"Headless apply succeeded for profile '{profile}', but current-profile marker persistence failed. Exiting with failure.");
+                        _logger.Warn($"Headless apply succeeded for profile '{profile}', but current-profile marker persistence failed, exiting with failure");
                         Shutdown(1);
                         return;
                     }
 
                     _logger.Info(outcome == HeadlessApplyOutcome.Complete
-                        ? "Headless apply complete. Exiting."
-                        : $"Headless apply failed for profile '{profile}'. Exiting.");
+                        ? "Headless apply complete, exiting"
+                        : $"Headless apply failed for profile '{profile}', exiting");
                     Shutdown(outcome == HeadlessApplyOutcome.Complete ? 0 : 1);
                     return;
                 }
                 else if (!result.Success)
-                    _logger.Warn($"CLI apply failed for profile '{profile}'. Continuing to main window.");
+                    _logger.Warn($"CLI apply failed for profile '{profile}'. Continuing to main window");
             }
 
             try
             {
                 await InitializeApplicationAsync();
 
-                EventManager.RegisterClassHandler(typeof(ScrollViewer), UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(OnScrollViewerPreviewMouseWheel));
+                EventManager.RegisterClassHandler(
+                    typeof(ScrollViewer),
+                    UIElement.PreviewMouseWheelEvent,
+                    new MouseWheelEventHandler(OnScrollViewerPreviewMouseWheel));
 
                 SetupTrayIcon();
 
                 if (string.IsNullOrEmpty(profile))
                     await HandleStartupProfileAsync();
                 _ = CheckForUpdatesAndNotifyAsync();
-                if (!startInTray)
+                if (_showGate.MarkReady(showOnStartup: !startInTray))
                     ShowMainWindow();
                 if (_settingsService.IsFirstRun())
                     await _settingsService.CompleteFirstRunAsync();
@@ -367,6 +386,8 @@ namespace DisplayProfileManager
             _scriptRunner = new ScriptRunner(_scriptLibrary);
             _wallpaperService = new WallpaperService();
             _audioService = new AudioDeviceService();
+            _mouseService = new MouseSettingsService();
+            _vrrService = new VrrService();
             _displayApplyAdapter = new DisplayApplyAdapter(() => engineeringOverrides.ForceTopologyRecovery, displayEventOptions.TraceEnabled);
             _displayEditorService = new DisplayEditorService();
             if (displayEventOptions.EvidenceMode != DisplayEventEvidenceMode.Disabled)
@@ -381,7 +402,7 @@ namespace DisplayProfileManager
             var profileStore = new ProfileStore(appData);
             var profileMigration = new ProfileMigrationService(_settingsService);
             var profileDraftFactory = new ProfileDraftFactory();
-            var profileCaptureService = new ProfileCaptureService();
+            var profileCaptureService = new ProfileCaptureService(_vrrService);
             _profileService = new ProfileService(
                 profileStore,
                 profileMigration,
@@ -396,6 +417,8 @@ namespace DisplayProfileManager
                 _displayApplyAdapter,
                 _wallpaperService,
                 _audioService,
+                _mouseService,
+                _vrrService,
                 _scriptRunner,
                 _settingsService,
                 _profileService.GetProfile,
@@ -411,25 +434,23 @@ namespace DisplayProfileManager
                 _profileService,
                 _settingsService,
                 new StartMenuProfileShortcutStore(),
-                () => Environment.ProcessPath ?? throw new InvalidOperationException("Current executable path is unavailable."));
-            _settingsCoordinator = new SettingsCoordinator(
-                _settingsService,
-                new AutoStartService(),
-                _shellExtensionRegistrar,
-                _profileShortcutManager);
+                () => Environment.ProcessPath ?? throw new InvalidOperationException("Current executable path is unavailable"));
+            _settingsCoordinator = new SettingsCoordinator(_settingsService, new AutoStartService(), _shellExtensionRegistrar, _profileShortcutManager);
 
             _profileEditorService = new ProfileEditorService(
                 _profileService,
                 _displayEditorService,
                 _scriptLibrary,
                 _audioService,
+                _mouseService,
+                _vrrService,
                 _wallpaperService);
-            _trayMenuController = new TrayMenuController(_profileService, _profileApplyService);
+            _trayMenuController = new TrayMenuController(_profileService, _profileApplyService, _settingsService);
             _singleInstanceCoordinator = new SingleInstanceCoordinator();
             _commandRouter = new ApplicationCommandRouter(_profileService, _profileApplyService, _settingsService, _themeService);
         }
 
-        private bool CheckSingleInstance() => _singleInstanceCoordinator.AcquireNormalAuthority(() => Dispatcher.InvokeAsync(ShowMainWindow).Task);
+        private bool CheckSingleInstance() => _singleInstanceCoordinator.AcquireNormalAuthority(() => Dispatcher.InvokeAsync(() => _showGate.RequestShow(ShowMainWindow)).Task);
 
         private async Task InitializeApplicationAsync()
         {
@@ -496,10 +517,7 @@ namespace DisplayProfileManager
             });
         }
 
-        private async Task HandleIpcMessageAsync(string receivedValue)
-        {
-            await _commandRouter.HandleIpcMessageAsync(receivedValue, Shutdown);
-        }
+        private async Task HandleIpcMessageAsync(string receivedValue) => await _commandRouter.HandleIpcMessageAsync(receivedValue, Shutdown);
 
         private void ShowMainWindow()
         {
@@ -513,7 +531,8 @@ namespace DisplayProfileManager
                     _audioService,
                     _profileEditorService,
                     _settingsCoordinator,
-                    () => _hotkeyCoordinator?.SuspendForHotkeyCapture());
+                    () => _hotkeyCoordinator?.SuspendForHotkeyCapture(),
+                    () => _hotkeyCoordinator);
                 _mainWindow.Closed += OnMainWindowClosed;
             }
 
@@ -522,7 +541,7 @@ namespace DisplayProfileManager
             if (_mainWindow.WindowState == WindowState.Minimized)
                 _mainWindow.WindowState = WindowState.Normal;
 
-            if (_latestUpdateCheckResult != null)
+            if (_settingsService.ShouldCheckForUpdates() && _latestUpdateCheckResult != null)
                 _mainWindow.ShowUpdateAvailableNotice(_latestUpdateCheckResult);
 
             _mainWindow.Topmost = true;
@@ -533,32 +552,90 @@ namespace DisplayProfileManager
 
         internal void ShowMainWindowFromQuickSwitch() => ShowMainWindow();
 
-        public async Task<UpdateCheckResult> CheckForUpdatesAndNotifyAsync(bool notify = true, bool force = false)
+        public async Task<UpdateCheckResult> CheckForUpdatesAndNotifyAsync(bool notify = true, bool force = false, bool bypassStartupOptOut = false)
         {
+            if (bypassStartupOptOut)
+            {
+                if (_manualUpdateCheckTask == null || _manualUpdateCheckTask.IsCompleted)
+                    _manualUpdateCheckTask = ExecuteUpdateCheckAsync(_settingsService, _updateChecker, notify: false, bypassStartupOptOut: true);
+
+                return await _manualUpdateCheckTask;
+            }
+
             if (!_settingsService.ShouldCheckForUpdates())
             {
                 return null;
             }
 
             if (force || _updateCheckTask == null)
-                _updateCheckTask = _updateChecker.CheckAsync();
-
-            var result = await _updateCheckTask;
-            _latestUpdateCheckResult = result;
-
-            if (result == null || !result.UpdateAvailable)
             {
-                return result;
+                _latestUpdateCheckResult = null;
+                _updateCheckTask = _updateChecker.CheckAsync();
             }
 
-            _mainWindow?.ShowUpdateAvailableNotice(result);
+            var checkTask = _updateCheckTask;
+            var result = await ExecuteUpdateCheckAsync(
+                _settingsService,
+                _updateChecker,
+                notify,
+                bypassStartupOptOut,
+                update =>
+                {
+                    if (update.UpdateAvailable)
+                        _mainWindow?.ShowUpdateAvailableNotice(update);
+                    else
+                        _mainWindow?.ClearUpdateNotice();
+                },
+                (title, message, releaseUrl) => _trayIcon?.ShowUpdateNotification(title, message, releaseUrl),
+                checkTask,
+                () => ReferenceEquals(_updateCheckTask, checkTask));
 
-            if (notify)
+            if (!ReferenceEquals(_updateCheckTask, checkTask))
             {
-                _trayIcon?.ShowUpdateNotification(
-                    "Update available",
-                    $"Display Profile Manager {result.LatestVersion} is available.",
-                    result.ReleaseUrl);
+                return null;
+            }
+
+            _latestUpdateCheckResult = result;
+            return result;
+        }
+
+        internal static async Task<UpdateCheckResult> ExecuteUpdateCheckAsync(
+            SettingsService settingsService,
+            IUpdateChecker updateChecker,
+            bool notify,
+            bool bypassStartupOptOut,
+            Action<UpdateCheckResult> onAutomaticResult = null,
+            Action<string, string, string> showTrayBalloon = null,
+            Task<UpdateCheckResult> existingCheckTask = null,
+            Func<bool> isCurrentCheck = null)
+        {
+            if (bypassStartupOptOut)
+            {
+                return await updateChecker.CheckAsync(bypassStartupOptOut: true);
+            }
+
+            if (!settingsService.ShouldCheckForUpdates())
+            {
+                return null;
+            }
+
+            var result = existingCheckTask != null ? await existingCheckTask : await updateChecker.CheckAsync();
+
+            if (!settingsService.ShouldCheckForUpdates() || isCurrentCheck?.Invoke() == false)
+            {
+                return null;
+            }
+
+            if (result == null)
+            {
+                return null;
+            }
+
+            onAutomaticResult?.Invoke(result);
+
+            if (result.UpdateAvailable && notify)
+            {
+                showTrayBalloon?.Invoke("Update available", $"Display Profile Manager {result.LatestVersion} is available.", result.ReleaseUrl);
             }
 
             return result;
@@ -577,13 +654,12 @@ namespace DisplayProfileManager
         {
             try
             {
-                _quickSwitchOverlayHost ??= new QuickSwitchOverlayHost(() =>
-                    new QuickSwitchOverlayWindow(
-                        _profileService,
-                        _profileApplyService,
-                        _settingsService,
-                        _themeService,
-                        OnHotkeyApplyCompleted));
+                _quickSwitchOverlayHost ??= new QuickSwitchOverlayHost(() => new QuickSwitchOverlayWindow(
+                    _profileService,
+                    _profileApplyService,
+                    _settingsService,
+                    _themeService,
+                    OnHotkeyApplyCompleted));
 
                 _hotkeyCoordinator = new HotkeyCoordinator(
                     new GlobalHotkeyRegistrar(),
@@ -610,13 +686,7 @@ namespace DisplayProfileManager
             return await _commandRouter.ApplyProfileAsync(profileNameOrId, source);
         }
 
-        private void OnCommandProfileApplyFailed(Profile profile, ProfileApplyResult result)
-        {
-            _trayIcon?.ShowNotification(
-                "Apply failed",
-                ProfileApplyFormatter.GetApplyResultErrorMessage(profile.Name, result),
-                TrayNotificationIcon.Error);
-        }
+        private void OnCommandProfileApplyFailed(Profile profile, ProfileApplyResult result) => _trayIcon?.ShowNotification("Apply failed", ProfileApplyFormatter.GetApplyResultErrorMessage(profile.Name, result), TrayNotificationIcon.Error);
 
         private void OnHotkeyApplyCompleted(Profile profile, ProfileApplyResult result)
         {
@@ -644,7 +714,7 @@ namespace DisplayProfileManager
             double seconds = Math.Ceiling(e.DurationMilliseconds / 100.0) / 10.0;
             string elapsed = $"{seconds:0.#} {(seconds == 1 ? "second" : "seconds")}";
 
-            string message = ProfileApplyFormatter.AppendApplyWarnings($"{source} in {elapsed}", e.WarningSummary);
+            string message = ProfileApplyFormatter.AppendApplySummaries($"{source} in {elapsed}", e.WarningSummary, e.NoticeSummary);
             var icon = string.IsNullOrEmpty(e.WarningSummary) ? TrayNotificationIcon.None : TrayNotificationIcon.Info;
             _trayIcon?.ShowNotification(e.Profile.Name, message, icon);
         }

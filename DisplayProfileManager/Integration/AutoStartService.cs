@@ -46,17 +46,13 @@ namespace DisplayProfileManager.Integration
             }
         }
 
-        public AutoStartOperationResult EnableAutoStart(
-            AutoStartMode mode,
-            bool startInTray = false)
+        public AutoStartOperationResult EnableAutoStart(AutoStartMode mode, bool startInTray = false)
         {
             try
             {
                 if (mode == AutoStartMode.Registry)
                 {
-                    return EnableAutoStartRegistry(startInTray)
-                        ? AutoStartOperationResult.Success
-                        : AutoStartOperationResult.Failed;
+                    return EnableAutoStartRegistry(startInTray) ? AutoStartOperationResult.Success : AutoStartOperationResult.Failed;
                 }
 
                 return EnableAutoStartTaskScheduler(startInTray);
@@ -75,9 +71,7 @@ namespace DisplayProfileManager.Integration
                 AutoStartOperationResult registryResult = AutoStartOperationResult.Success;
                 if (IsAutoStartEnabledRegistry())
                 {
-                    registryResult = DisableAutoStartRegistry()
-                        ? AutoStartOperationResult.Success
-                        : AutoStartOperationResult.Failed;
+                    registryResult = DisableAutoStartRegistry() ? AutoStartOperationResult.Success : AutoStartOperationResult.Failed;
                 }
 
                 AutoStartOperationResult taskSchedulerResult = AutoStartOperationResult.Success;
@@ -89,8 +83,7 @@ namespace DisplayProfileManager.Integration
                     return AutoStartOperationResult.Canceled;
                 }
 
-                return registryResult == AutoStartOperationResult.Success
-                    && taskSchedulerResult == AutoStartOperationResult.Success
+                return registryResult == AutoStartOperationResult.Success && taskSchedulerResult == AutoStartOperationResult.Success
                     ? AutoStartOperationResult.Success
                     : AutoStartOperationResult.Failed;
             }
@@ -281,45 +274,49 @@ namespace DisplayProfileManager.Integration
 
         private static AutoStartOperationResult ExecuteElevatedTaskXml(string tempXmlPath)
         {
-                using var process = new Process
+            using var process = new Process
+            {
+                StartInfo = new ProcessStartInfo
                 {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "schtasks.exe",
-                        Arguments = $"/Create /TN \"{FullTaskPath}\" /XML \"{tempXmlPath}\" /F",
-                        UseShellExecute = true,
-                        Verb = "runas",
-                        CreateNoWindow = true,
-                        WindowStyle = ProcessWindowStyle.Hidden
-                    }
-                };
-                _logger.Debug($"Elevating: schtasks {process.StartInfo.Arguments}");
-                try
-                {
-                    process.Start();
+                    FileName = "schtasks.exe",
+                    Arguments = $"/Create /TN \"{FullTaskPath}\" /XML \"{tempXmlPath}\" /F",
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
                 }
-                catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCanceled)
-                {
-                    _logger.Info("Task Scheduler auto-start setup canceled");
-                    return AutoStartOperationResult.Canceled;
-                }
+            };
+            _logger.Debug($"Elevating: schtasks {process.StartInfo.Arguments}");
+            try
+            {
+                process.Start();
+            }
+            catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCanceled)
+            {
+                _logger.Info("Task Scheduler auto-start setup canceled");
+                return AutoStartOperationResult.Canceled;
+            }
 
-                process.WaitForExit();
+            process.WaitForExit();
 
-                if (process.ExitCode == 0)
-                {
-                    _logger.Info("Successfully created Task Scheduler auto-start (elevated)");
-                    return AutoStartOperationResult.Success;
-                }
-                else
-                {
-                    _logger.Error($"Failed to create Task Scheduler auto-start (elevated). Exit code: {process.ExitCode}");
-                    return AutoStartOperationResult.Failed;
-                }
+            if (process.ExitCode == 0)
+            {
+                _logger.Info("Successfully created Task Scheduler auto-start (elevated)");
+                return AutoStartOperationResult.Success;
+            }
+            else
+            {
+                _logger.Error($"Failed to create Task Scheduler auto-start (elevated). Exit code: {process.ExitCode}");
+                return AutoStartOperationResult.Failed;
+            }
         }
 
-        internal static AutoStartOperationResult StageTaskXml(string xml, Func<string> reserve,
-            Action<string, string> write, Func<string, AutoStartOperationResult> execute, Action<string> cleanup)
+        internal static AutoStartOperationResult StageTaskXml(
+            string xml,
+            Func<string> reserve,
+            Action<string, string> write,
+            Func<string, AutoStartOperationResult> execute,
+            Action<string> cleanup)
         {
             string path = reserve();
             try
@@ -333,7 +330,7 @@ namespace DisplayProfileManager.Integration
             }
         }
 
-        private static AutoStartOperationResult RunStagedTaskXml(string xml, Func<string, AutoStartOperationResult> execute)
+        internal static AutoStartOperationResult RunStagedTaskXml(string xml, Func<string, AutoStartOperationResult> execute)
         {
             string folder = null;
             return StageTaskXml(xml,
@@ -414,7 +411,9 @@ namespace DisplayProfileManager.Integration
         {
             var currentUser = Esc(Environment.UserDomainName + "\\" + Environment.UserName);
             var timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
-            var description = Esc(startInTray ? "Starts Display Profile Manager minimized to system tray when user logs on" : "Starts Display Profile Manager when user logs on");
+            var description = Esc(startInTray
+                ? "Starts Display Profile Manager minimized to system tray when user logs on"
+                : "Starts Display Profile Manager when user logs on");
             var argumentsElement = startInTray ? $"\n      <Arguments>--tray</Arguments>" : "";
             var commandPath = Esc(executablePath);
             var workingDirectory = Esc(Path.GetDirectoryName(executablePath) ?? string.Empty);
@@ -530,6 +529,7 @@ namespace DisplayProfileManager.Integration
         public bool IsValid { get; set; }
         public string TaskStatus { get; set; } = string.Empty;
         public DateTime? LastRunTime { get; set; }
+
         public override string ToString() => $"Enabled: {IsEnabled}, Valid: {IsValid}, Status: {TaskStatus}, Command: {Command}, LastRun: {LastRunTime}";
     }
 }

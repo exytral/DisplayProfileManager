@@ -13,6 +13,7 @@ namespace DisplayProfileManager.Tests.Profiles
     public class ProfileNamingPolicyTests
     {
         [TestMethod]
+        [TestCategory("Unit")]
         [Timeout(5000)]
         public void SaturatedMarkerChainTerminatesWithDistinctBoundedName()
         {
@@ -25,6 +26,7 @@ namespace DisplayProfileManager.Tests.Profiles
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         [Timeout(5000)]
         public void RepeatedCopyChainsAndCaseInsensitiveCollisionsProgress()
         {
@@ -33,29 +35,12 @@ namespace DisplayProfileManager.Tests.Profiles
             var result = ProfileNamingPolicy.GetUniqueProfileName(profiles, chain);
             Assert.AreNotEqual(chain, result);
             Assert.IsTrue(result.Length <= 60);
-            var ordinary = ProfileNamingPolicy.GetDuplicateProfileName(
-                [new Profile("Desk"), new Profile("DESK - COPY")], "Desk");
-            Assert.AreEqual("Desk - Copy (1)", ordinary);
+            var ordinary = ProfileNamingPolicy.GetDuplicateProfileName([new Profile("Profile"), new Profile("PROFILE - COPY")], "Profile");
+            Assert.AreEqual("Profile - Copy (1)", ordinary);
         }
 
         [TestMethod]
-        [Timeout(5000)]
-        public void AstralCharactersAreNotSplitAtCompactBoundary()
-        {
-            var stem = new string('A', 56) + "😀" + "ZZ";
-            var candidate = ProfileNamingPolicy.GetUniqueProfileName([new Profile(stem)], stem);
-            Assert.IsTrue(candidate.Length <= 60);
-            for (int i = 0; i < candidate.Length; i++)
-            {
-                if (char.IsHighSurrogate(candidate[i]))
-                {
-                    Assert.IsTrue(i + 1 < candidate.Length && char.IsLowSurrogate(candidate[i + 1]));
-                    i++;
-                }
-            }
-        }
-
-        [TestMethod]
+        [TestCategory("Unit")]
         [Timeout(5000)]
         public void NearLimitAndOccupiedPoolsRemainFinite()
         {
@@ -73,50 +58,40 @@ namespace DisplayProfileManager.Tests.Profiles
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         [Timeout(5000)]
         public void ActualAstralCutoffNeverSplitsSurrogatePair()
         {
             var stem = new string('A', 54) + "😀" + new string('Z', 4);
             var result = ProfileNamingPolicy.GetUniqueProfileName([new Profile(stem)], stem);
             Assert.IsTrue(result.Length <= 60);
-            for (var i = 0; i < result.Length; i++)
-            {
-                if (char.IsHighSurrogate(result[i]))
-                {
-                    Assert.IsTrue(i + 1 < result.Length && char.IsLowSurrogate(result[i + 1]));
-                    i++;
-                }
-                else
-                {
-                    Assert.IsFalse(char.IsLowSurrogate(result[i]));
-                }
-            }
+            AssertWellFormed(result);
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         [Timeout(5000)]
         public void RepeatedTruncatedAliasUsesCompactFreeCandidate()
         {
             var stem = string.Concat(Enumerable.Repeat(" (123)", 9)) + " (12)";
             var occupiedAlias = stem + " ";
-            var result = ProfileNamingPolicy.GetUniqueProfileName(
-                [new Profile(stem), new Profile(occupiedAlias)], stem);
+            var result = ProfileNamingPolicy.GetUniqueProfileName([new Profile(stem), new Profile(occupiedAlias)], stem);
             Assert.AreEqual("… (1)", result);
             Assert.IsTrue(result.Length <= 60);
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         [Timeout(5000)]
         public void FullyOccupiedTenThousandCandidatesFailWithFiniteException()
         {
-            var profiles = Enumerable.Range(1, 10000)
-                .Select(n => new Profile($"Desk ({n})")).ToList();
-            profiles.Add(new Profile("Desk"));
-            Assert.ThrowsExactly<InvalidOperationException>(
-                () => ProfileNamingPolicy.GetUniqueProfileName(profiles, "Desk"));
+            var profiles = Enumerable.Range(1, 10000).Select(n => new Profile($"Profile ({n})")).ToList();
+            profiles.Add(new Profile("Profile"));
+            Assert.ThrowsExactly<InvalidOperationException>(() => ProfileNamingPolicy.GetUniqueProfileName(profiles, "Profile"));
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         [Timeout(5000)]
         public void OnePassEnumerableIsNotReEnumerated()
         {
@@ -128,19 +103,19 @@ namespace DisplayProfileManager.Tests.Profiles
                 {
                     throw new InvalidOperationException("Repeated enumeration");
                 }
-                yield return new Profile("Desk");
-                yield return new Profile("Desk (1)");
+                yield return new Profile("Profile");
+                yield return new Profile("Profile (1)");
             }
-            Assert.AreEqual("Desk (2)", ProfileNamingPolicy.GetUniqueProfileName(Source(), "Desk"));
+            Assert.AreEqual("Profile (2)", ProfileNamingPolicy.GetUniqueProfileName(Source(), "Profile"));
             Assert.AreEqual(1, reads);
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         [Timeout(5000)]
         public void GiantMarkerChainAstralDuplicatePreservesCopyAndUtf16()
         {
-            var name = new string('G', 59) + "😀" +
-                string.Concat(Enumerable.Repeat(" (123)", 9));
+            var name = new string('G', 59) + "😀" + string.Concat(Enumerable.Repeat(" (123)", 9));
             var result = ProfileNamingPolicy.GetDuplicateProfileName([new Profile(name)], name);
             Assert.IsTrue(result.Length <= 60);
             Assert.IsTrue(result.EndsWith(" - Copy", StringComparison.Ordinal));
@@ -150,6 +125,7 @@ namespace DisplayProfileManager.Tests.Profiles
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         [Timeout(5000)]
         public void AllMarkerDuplicateRetainsCopySuffix()
         {
@@ -161,14 +137,13 @@ namespace DisplayProfileManager.Tests.Profiles
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         [Timeout(5000)]
         public void GiantMarkerCopyCollisionRetainsNumberedCopyConvention()
         {
-            var name = new string('G', 59) + "😀" +
-                string.Concat(Enumerable.Repeat(" (123)", 9));
+            var name = new string('G', 59) + "😀" + string.Concat(Enumerable.Repeat(" (123)", 9));
             var first = ProfileNamingPolicy.Compose(name, " - Copy");
-            var result = ProfileNamingPolicy.GetDuplicateProfileName(
-                [new Profile(name), new Profile(first)], name);
+            var result = ProfileNamingPolicy.GetDuplicateProfileName([new Profile(name), new Profile(first)], name);
             Assert.IsTrue(result.Length <= 60);
             Assert.IsTrue(result.EndsWith(" (1)", StringComparison.Ordinal));
             AssertWellFormed(result);
@@ -180,8 +155,7 @@ namespace DisplayProfileManager.Tests.Profiles
             {
                 if (char.IsHighSurrogate(value[i]))
                 {
-                    Assert.IsTrue(i + 1 < value.Length &&
-                        char.IsLowSurrogate(value[i + 1]));
+                    Assert.IsTrue(i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]));
                     i++;
                 }
                 else
@@ -190,6 +164,5 @@ namespace DisplayProfileManager.Tests.Profiles
                 }
             }
         }
-
     }
 }

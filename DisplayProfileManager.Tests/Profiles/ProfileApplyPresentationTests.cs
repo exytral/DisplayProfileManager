@@ -1,4 +1,4 @@
-﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.UI.Presentation;
@@ -17,10 +17,16 @@ namespace DisplayProfileManager.Tests.Profiles
                 AdvancedColorSuccess = false,
                 ColorProfileSuccess = false,
                 DpiChanged = false,
-                AudioSuccess = false
+                AudioSuccess = false,
+                VrrSuccess = false,
+                WallpaperSuccess = false,
+                MouseSuccess = false,
+                CurrentProfilePersisted = false
             };
 
-            Assert.AreEqual("Advanced Color, Color Profile, DPI, Audio", ProfileApplyFormatter.GetApplyWarningSummary(result));
+            Assert.AreEqual(
+                "Variable Refresh Rate, Advanced Color, Color Profile, DPI, Wallpaper, Audio, Mouse, Current Profile Marker",
+                ProfileApplyFormatter.GetApplyWarningSummary(result));
         }
 
         [TestMethod]
@@ -40,20 +46,17 @@ namespace DisplayProfileManager.Tests.Profiles
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void AppendApplyWarnings_WarningsPresent_AppendsNonBlockingSummary()
+        public void AppendApplySummaries_WarningsAndNotices_AppendsBothInOrder()
         {
-            string message = ProfileApplyFormatter.AppendApplyWarnings("Applied in 1.2 seconds", "Advanced Color, Audio");
+            const string message = "Applied in 1.2 seconds";
 
-            Assert.AreEqual("Applied in 1.2 seconds — Advanced Color, Audio failed to apply", message);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ProfileAppliedEventArgs_WarningSummaryProvided_PreservesSummary()
-        {
-            var args = new ProfileAppliedEventArgs(new Profile("Test"), ApplySource.Tray, 1200, "DPI");
-
-            Assert.AreEqual("DPI", args.WarningSummary);
+            Assert.AreEqual(message, ProfileApplyFormatter.AppendApplySummaries(message, string.Empty, null));
+            Assert.AreEqual(
+                $"{message} — Advanced Color, Audio failed to apply",
+                ProfileApplyFormatter.AppendApplySummaries(message, "Advanced Color, Audio", string.Empty));
+            Assert.AreEqual(
+                $"{message} — DPI failed to apply — Microphone not connected, skipped",
+                ProfileApplyFormatter.AppendApplySummaries(message, "DPI", "Microphone not connected, skipped"));
         }
 
         [TestMethod]

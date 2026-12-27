@@ -108,11 +108,33 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
+# Build the FreeSync module (x64 and x86)
+$freeSyncModule = Join-Path (Split-Path $exe) "AmdVrr.dll"
+$hasFreeSync = $Platform -in @("x64", "x86")
+if ($hasFreeSync) {
+    # Remove the previous module
+    if (Test-Path $freeSyncModule) { Remove-Item $freeSyncModule -Force -ErrorAction Stop }
+
+    Write-Host "Building AmdVrr $Configuration $Platform..." -ForegroundColor Cyan
+    & $msbuild (Join-Path $PSScriptRoot "DisplayProfileManager.AmdVrr\AmdVrr.vcxproj") /p:Configuration=$Configuration /p:Platform=$(if ($Platform -eq "x86") { "Win32" } else { $Platform }) /v:minimal
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "AmdVrr build failed." -ForegroundColor Red
+        Start-Sleep -Seconds 5
+        exit 1
+    }
+}
+
 # Build DisplayProfileManager
 Write-Host "Building DisplayProfileManager $Configuration $Platform..." -ForegroundColor Cyan
 & $msbuild $sln /t:DisplayProfileManager /p:Configuration=$Configuration /p:Platform=$Platform /p:RuntimeIdentifier=$runtimeIdentifier /p:SelfContained=false /v:minimal
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Build failed." -ForegroundColor Red
+    Start-Sleep -Seconds 5
+    exit 1
+}
+
+if ((Test-Path $freeSyncModule) -ne $hasFreeSync) {
+    Write-Host "FreeSync module check failed: $freeSyncModule must exist for x64 and x86 builds only." -ForegroundColor Red
     Start-Sleep -Seconds 5
     exit 1
 }

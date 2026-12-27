@@ -58,7 +58,11 @@ namespace DisplayProfileManager.Displays.Interop
                     return true;
                 }
 
-                match = new Rect(info.RcMonitor.Left, info.RcMonitor.Top, info.RcMonitor.Right - info.RcMonitor.Left, info.RcMonitor.Bottom - info.RcMonitor.Top);
+                match = new Rect(
+                    info.RcMonitor.Left,
+                    info.RcMonitor.Top,
+                    info.RcMonitor.Right - info.RcMonitor.Left,
+                    info.RcMonitor.Bottom - info.RcMonitor.Top);
                 return false;
             };
 

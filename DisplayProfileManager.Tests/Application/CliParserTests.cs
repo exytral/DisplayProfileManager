@@ -10,22 +10,13 @@ namespace DisplayProfileManager.Tests.Application
     {
         [TestMethod]
         [TestCategory("Unit")]
-        public void Parse_SlashThemeFollowedBySlashProfile_DoesNotConsumeProfileFlagAsValue()
+        [DataRow("/theme")]
+        [DataRow("--theme")]
+        public void Parse_ThemeFollowedByProfile_DoesNotConsumeProfileFlagAsValue(string theme)
         {
-            var options = CliParser.Parse(["/theme", "/profile", "Profile"]);
+            var options = CliParser.Parse([theme, "/profile", "Profile"]);
 
             Assert.IsTrue(options.IsTheme);
-            Assert.IsNull(options.Theme);
-            Assert.IsTrue(options.IsProfile);
-            Assert.AreEqual("Profile", options.Profile);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void Parse_DashThemeFollowedBySlashProfile_DoesNotConsumeProfileFlagAsValue()
-        {
-            var options = CliParser.Parse(["--theme", "/profile", "Profile"]);
-
             Assert.IsNull(options.Theme);
             Assert.IsTrue(options.IsProfile);
             Assert.AreEqual("Profile", options.Profile);
@@ -47,6 +38,7 @@ namespace DisplayProfileManager.Tests.Application
         {
             Assert.IsFalse(CliParser.IsValueFor("--profile"));
             Assert.IsFalse(CliParser.IsValueFor("/profile"));
+            Assert.IsFalse(CliParser.IsValueFor(null));
             Assert.IsTrue(CliParser.IsValueFor("Profile"));
         }
 
@@ -62,10 +54,7 @@ namespace DisplayProfileManager.Tests.Application
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void Normalize_IsCaseInsensitive()
-        {
-            Assert.AreEqual("profile", CliParser.Normalize("--PROFILE"));
-        }
+        public void Normalize_IsCaseInsensitive() => Assert.AreEqual("profile", CliParser.Normalize("--PROFILE"));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -95,10 +84,7 @@ namespace DisplayProfileManager.Tests.Application
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void Matches_RejectsSomethingLongerThanFlag()
-        {
-            Assert.IsFalse(CliParser.Matches("profiles", "profile"));
-        }
+        public void Matches_RejectsSomethingLongerThanFlag() => Assert.IsFalse(CliParser.Matches("profiles", "profile"));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -120,26 +106,11 @@ namespace DisplayProfileManager.Tests.Application
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void IsRefresh_DoesNotSwallowOtherRFlags()
-        {
-            Assert.IsFalse(CliParser.IsRefresh("rotate"));
-        }
+        public void IsRefresh_DoesNotSwallowOtherRFlags() => Assert.IsFalse(CliParser.IsRefresh("rotate"));
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void IsValueFor_TreatsFlagAsNotValue()
-        {
-            Assert.IsFalse(CliParser.IsValueFor("--tray"));
-            Assert.IsFalse(CliParser.IsValueFor(null));
-            Assert.IsTrue(CliParser.IsValueFor("Profile"));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void IsValueFor_AcceptsProfileNameStartingWithDigitOrSpace()
-        {
-            Assert.IsTrue(CliParser.IsValueFor("0Test Profile"));
-        }
+        public void IsValueFor_AcceptsProfileNameStartingWithDigitOrSpace() => Assert.IsTrue(CliParser.IsValueFor("0Test Profile"));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -150,6 +121,56 @@ namespace DisplayProfileManager.Tests.Application
             Assert.IsFalse(o.WantsExistingInstance);
             Assert.AreEqual(ShellAction.None, o.ShellAction);
             Assert.AreEqual(0, o.CommandQueue.Count);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void Parse_ExitQueuesCommand()
+        {
+            var o = CliParser.Parse(["--exit"]);
+
+            Assert.IsTrue(o.IsExit);
+            Assert.IsTrue(o.WantsExistingInstance);
+            CollectionAssert.AreEqual(new[] { "CMD:EXIT" }, o.CommandQueue);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [DataRow("--refresh")]
+        [DataRow("-r")]
+        [DataRow("/reload")]
+        public void Parse_RefreshQueuesCommand(string argument)
+        {
+            var o = CliParser.Parse([argument]);
+
+            Assert.IsTrue(o.IsRefresh);
+            Assert.IsTrue(o.WantsExistingInstance);
+            CollectionAssert.AreEqual(new[] { "CMD:REFRESH" }, o.CommandQueue);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void Parse_UnshellIgnoresLaterArguments()
+        {
+            var o = CliParser.Parse(["--unshell", "--profile", "A"]);
+
+            Assert.AreEqual(ShellAction.Unregister, o.ShellAction);
+            Assert.IsNull(o.Profile);
+            Assert.IsEmpty(o.CommandQueue);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [DataRow("", false, null)]
+        [DataRow(null, false, null)]
+        [DataRow("CMD:EXIT", false, null)]
+        [DataRow("PROFILE:", true, "")]
+        [DataRow("PROFILE-SOURCE:Profile", true, "Profile")]
+        public void TryParseProfileCommand_WithoutSource_UsesCommandLine(string value, bool expected, string expectedProfile)
+        {
+            Assert.AreEqual(expected, CliParser.TryParseProfileCommand(value, out string profile, out ApplySource source));
+            Assert.AreEqual(expectedProfile, profile);
+            Assert.AreEqual(ApplySource.CommandLine, source);
         }
 
         [TestMethod]
@@ -180,6 +201,7 @@ namespace DisplayProfileManager.Tests.Application
         {
             var o = CliParser.Parse(["--headless", "Profile", "--source", "DesktopContextMenu"]);
 
+            Assert.IsFalse(o.DevMode);
             Assert.AreEqual(ApplySource.DesktopContextMenu, o.ProfileSource);
             Assert.AreEqual("PROFILE-SOURCE:DesktopContextMenu:Profile", o.CommandQueue[0]);
             Assert.IsTrue(CliParser.TryParseProfileCommand(o.CommandQueue[0], out string profile, out ApplySource source));
@@ -254,17 +276,6 @@ namespace DisplayProfileManager.Tests.Application
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void Parse_DesktopContextSourceHint_DoesNotEnableDevRouting()
-        {
-            var o = CliParser.Parse(["--headless", "Profile", "--source", "DesktopContextMenu"]);
-
-            Assert.IsFalse(o.DevMode);
-            Assert.AreEqual(ApplySource.DesktopContextMenu, o.ProfileSource);
-            Assert.AreEqual("PROFILE-SOURCE:DesktopContextMenu:Profile", o.CommandQueue[0]);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
         public void Parse_DeveloperDesktopContextInvocation_PreservesSourceThroughDevRouting()
         {
             var o = CliParser.Parse(["--dev", "--headless", "Profile", "--source", "DesktopContextMenu"]);
@@ -306,6 +317,24 @@ namespace DisplayProfileManager.Tests.Application
 
         [TestMethod]
         [TestCategory("Unit")]
+        [DataRow(false, true, "--refresh")]
+        [DataRow(false, true, "--theme")]
+        [DataRow(false, false, "--theme", "Dark")]
+        [DataRow(true, false, "--theme", "Dark", "--profile", "Profile A")]
+        [DataRow(true, false, "--theme", "Dark", "--headless", "Profile A")]
+        [DataRow(true, false, "--headless", "Profile A", "--theme")]
+        [DataRow(true, false, "--refresh", "--profile", "Profile A")]
+        [DataRow(true, false, "--refresh", "--headless", "Profile A")]
+        public void Parse_CombinedFlags_KeepTheRequestedProfile(bool wantsProfile, bool onlyActsOnRunningInstance, params string[] args)
+        {
+            var o = CliParser.Parse(args);
+
+            Assert.AreEqual(wantsProfile, o.WantsProfile);
+            Assert.AreEqual(onlyActsOnRunningInstance, o.OnlyActsOnRunningInstance);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
         public void Parse_DevModeIsNotExistingInstanceRequest()
         {
             var o = CliParser.Parse(["--dev"]);
@@ -314,5 +343,4 @@ namespace DisplayProfileManager.Tests.Application
             Assert.IsFalse(o.WantsExistingInstance);
         }
     }
-
 }

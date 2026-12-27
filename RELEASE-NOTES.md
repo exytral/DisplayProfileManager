@@ -1,10 +1,14 @@
 # Display Profile Manager
 
-## Display profiles, automation, wallpaper, audio, and customization
+## Display profiles, audio, automation, and customization
 
 ### 🖥️ Display Profiles
 
 Manage complex multi-monitor desktop configurations from preset profiles. Configure per-monitor enable/disable state, primary display, resolution, refresh rate, rotation, DPI, HDR/WCG, and color profiles; extend or clone displays in any combination; and reliably restore configurations when displays change, wake from deep sleep, or an apply fails. Preview saved layouts directly in profile Details, capture and restore wallpaper, switch default playback and recording devices, and attach helper scripts to run after display configuration has finished.
+
+### 🖱️ Variable refresh rate and mouse
+
+Use one profile for a desk and another for a TV or remote session. Each can set AMD FreeSync or NVIDIA G-SYNC on supported displays, and the mouse settings you choose.
 
 ### 💻 CLI
 
@@ -21,6 +25,35 @@ Customize the application with shared control styles and packaged Light, Dark, a
 ### ⚙️ Automation & integration
 
 Create, edit, and switch display profiles through the application, Quick Switch, the system tray, global hotkeys, the desktop context menu, and optional Start Menu shortcuts. Profile files remain in the managed Profiles folder; the main-window "Import" button is no longer available. Theme, icon, and script imports remain supported. The CLI supports external automation, while update checking is enabled by default with an explicit opt-out and notifies about newer releases without downloading or installing them.
+
+---
+
+## 2.4.0 — Variable refresh rate, mouse settings, and audio matching
+
+### 🖥️ Displays
+
+- **AMD FreeSync** — choose On, Off, or Skip for each supported display in the x64 and x86 editions. The AMD driver must support FreeSync. If two displays cannot be told apart, the app skips them and shows a warning.
+- **NVIDIA G-SYNC** — choose Off, fullscreen only, or fullscreen and windowed. The mode affects all displays. Identical monitor models share one Allow or Disallow choice. The global control adapts [@datbird’s work](https://github.com/exytral/DisplayProfileManager/pull/21) and the global and model controls draw on [Frost’s GsyncStatusTrayToggle](https://github.com/Fr0stX76/GsyncStatusTrayToggle).
+- **Windows 10** — fixes displays not being detected, adapted from [@Tison6’s fix](https://github.com/Tison6/DisplayProfileManager/commit/1d15b3df75b56638c782b7c92b82832bad30e855).
+- **Switching displays** — a screen can briefly go black when the driver changes modes. Check the warning summary if a setting could not be restored.
+- **Unplugged displays** — switching to a profile with an unplugged display enabled now stops before anything changes and names the display. A monitor that is only asleep is still waited for.
+- **Failed display changes** — if the displays cannot be switched, the rest of the profile is no longer applied. The **Abort the profile application if display configuration fails** setting is removed because this is now always the case.
+- **Failed switches** — if a switch fails, the status line shows what failed and, when rollback is on, what was restored, including for switches from the command line, tray, a hotkey, or Quick Switch.
+
+### 🖱️ Mouse and shortcuts
+
+- **Per-profile mouse settings** — adapted from [@datbird’s contribution](https://github.com/exytral/DisplayProfileManager/pull/20). Use **Load** to read current Windows settings, then check the ones to apply. Changes stay in effect until another profile or a Windows setting changes them.
+- **Lock keys** — opt in under **Settings → Global Hotkeys** to use Caps Lock, Num Lock, or Scroll Lock for a profile or Quick Switch. A shortcut may also toggle its lock state. Turning the option off preserves the shortcuts and stops registering them.
+- **Command line** — a profile given together with `--theme` or `--refresh` is now applied when the app is not running. `--theme` now also accepts imported themes when the app is not running.
+- **Manual update checks** — use **Check now** under **About** even when startup checks are off.
+
+### 🔊 Audio
+
+- **Audio devices with a new ID** — a profile looks for its saved playback or recording device again after a USB port change or driver reinstall, and uses it when exactly one connected device fits. Adapted from [@datbird’s change](https://github.com/datbird/DisplayProfileManager/commit/24005919bb22f10dff1070aca2ec79d7c1d1bde4). A device that is not connected is skipped and named in the notification instead of reported as a failure. If Windows cannot read every device, Display Profile Manager only looks for the saved ID and reports an audio failure when it is missing.
+
+### Upgrading
+
+Saved profiles upgrade automatically the first time this version runs. Earlier versions cannot open the upgraded files.
 
 ---
 
@@ -340,7 +373,7 @@ Display configuration is now handled through a more reliable, atomic application
 - **User themes** — custom `.xaml` files can be added to the themes folder and loaded without restarting the application.
 - **Black theme** — new built-in dark theme.
 
-**🛠️ DPM Theme Builder** — included standalone Python tool for generating DPM-compatible `.xaml` themes from the [tinted-theming](https://github.com/tinted-theming) database.
+**🛠️ DPM Theme Builder** — included standalone Python tool for generating compatible `.xaml` themes from the [tinted-theming](https://github.com/tinted-theming) database.
 
 ### ✨ UI
 
@@ -359,16 +392,16 @@ For a full technical breakdown, see [CHANGELOG.md](CHANGELOG.md).
 
 ### 📥 Downloads
 
-| File                                                   | Description                   |
-| ------------------------------------------------------ | ----------------------------- |
-| `DisplayProfileManager-{{VERSION}}-arm64-Portable.zip` | Portable — arm64              |
-| `DisplayProfileManager-{{VERSION}}-arm64-Setup.exe`    | Installer — arm64             |
-| `DisplayProfileManager-{{VERSION}}-x64-Portable.zip`   | Portable — 64-bit             |
-| `DisplayProfileManager-{{VERSION}}-x64-Setup.exe`      | Installer — x64               |
-| `DisplayProfileManager-{{VERSION}}-x86-Portable.zip`   | Portable — x86                |
-| `DisplayProfileManager-{{VERSION}}-x86-Setup.exe`      | Installer — x86               |
-| `DPMShortcutBuilder-{{VERSION}}.zip`                   | Shortcut Builder package      |
-| `DPMThemeBuilder-{{VERSION}}.zip`                      | Theme Builder package         |
+| File                                                   | Description              |
+| ------------------------------------------------------ | ------------------------ |
+| `DisplayProfileManager-{{VERSION}}-arm64-Portable.zip` | Portable — arm64         |
+| `DisplayProfileManager-{{VERSION}}-arm64-Setup.exe`    | Installer — arm64        |
+| `DisplayProfileManager-{{VERSION}}-x64-Portable.zip`   | Portable — 64-bit        |
+| `DisplayProfileManager-{{VERSION}}-x64-Setup.exe`      | Installer — x64          |
+| `DisplayProfileManager-{{VERSION}}-x86-Portable.zip`   | Portable — x86           |
+| `DisplayProfileManager-{{VERSION}}-x86-Setup.exe`      | Installer — x86          |
+| `DPMShortcutBuilder-{{VERSION}}.zip`                   | Shortcut Builder package |
+| `DPMThemeBuilder-{{VERSION}}.zip`                      | Theme Builder package    |
 
 ### Requirements
 

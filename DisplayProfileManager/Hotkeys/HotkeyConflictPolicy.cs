@@ -9,29 +9,20 @@ namespace DisplayProfileManager.Hotkeys
 {
     internal static class HotkeyConflictPolicy
     {
-        internal static bool IsAssigned(HotkeyConfig hotkey) =>
-            hotkey != null && hotkey.Key != System.Windows.Input.Key.None;
+        internal static bool IsAssigned(HotkeyConfig hotkey) => hotkey != null && hotkey.Key != System.Windows.Input.Key.None;
 
-        internal static bool UsesSameChord(HotkeyConfig first, HotkeyConfig second) =>
-            IsAssigned(first) &&
-            IsAssigned(second) &&
-            first.Key == second.Key &&
-            first.ModifierKeys == second.ModifierKeys;
+        internal static bool UsesSameChord(HotkeyConfig first, HotkeyConfig second) => IsAssigned(first) && IsAssigned(second) && first.Key == second.Key && first.ModifierKeys == second.ModifierKeys;
 
-        internal static Profile FindProfileConflict(
-            IEnumerable<Profile> profiles,
-            HotkeyConfig requested,
-            string excludedProfileId = null)
+        internal static Profile FindProfileConflict(IEnumerable<Profile> profiles, HotkeyConfig requested, string excludedProfileId = null)
         {
             if (!IsAssigned(requested) || profiles == null)
             {
                 return null;
             }
 
-            return profiles.FirstOrDefault(profile =>
-                profile != null &&
-                !string.Equals(profile.Id, excludedProfileId, StringComparison.Ordinal) &&
-                UsesSameChord(profile.HotkeyConfig, requested));
+            return profiles.FirstOrDefault(profile => profile != null &&
+                                                      !string.Equals(profile.Id, excludedProfileId, StringComparison.Ordinal) &&
+                                                      UsesSameChord(profile.HotkeyConfig, requested));
         }
     }
 }

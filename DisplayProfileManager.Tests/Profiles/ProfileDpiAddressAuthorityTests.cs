@@ -8,6 +8,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using DisplayProfileManager.Audio;
 using DisplayProfileManager.Displays;
 using DisplayProfileManager.Displays.Models;
+using DisplayProfileManager.Pointer;
 using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Profiles.Persistence;
@@ -15,6 +16,7 @@ using DisplayProfileManager.Scripts;
 using DisplayProfileManager.Settings;
 using DisplayProfileManager.Settings.Persistence;
 using DisplayProfileManager.Tests.Helpers;
+using DisplayProfileManager.Vrr;
 using DisplayProfileManager.Wallpapers;
 
 namespace DisplayProfileManager.Tests.Profiles
@@ -24,19 +26,14 @@ namespace DisplayProfileManager.Tests.Profiles
     {
         [TestMethod]
         [TestCategory("Unit")]
-        public async Task ApplyProfileAsync_InsufficientEvidenceWithAbortDisabled_DoesNotMutateDpi()
+        public async Task ApplyProfileAsync_InsufficientEvidence_DoesNotMutateDpi()
         {
             var storedAdapter = Luid(1);
             var currentAdapter = Luid(2);
-            var setting = Setting(storedAdapter, 33, 7);
+            var setting = Setting(storedAdapter, 33);
             var current = Display(currentAdapter, 33, 9);
             var probe = new ApplyProbe();
-            var runtime = Runtime(
-                [current],
-                [],
-                [current],
-                probe,
-                topologyResult: true);
+            var runtime = Runtime([current], [], [current], probe, topologyResult: true);
 
             var result = await ApplyAsync(MakeProfile(setting), runtime);
 
@@ -47,12 +44,12 @@ namespace DisplayProfileManager.Tests.Profiles
 
         [TestMethod]
         [TestCategory("Unit")]
-        public async Task ApplyProfileAsync_AmbiguousIdentityWithAbortDisabled_DoesNotMutateDpi()
+        public async Task ApplyProfileAsync_AmbiguousIdentity_DoesNotMutateDpi()
         {
             var storedAdapter = Luid(1);
-            var first = Display(storedAdapter, 33, 3, "MAN", "1234");
-            var second = Display(Luid(2), 44, 4, "MAN", "1234");
-            var setting = Setting(storedAdapter, 999, 7, "MAN", "1234");
+            var first = Display(storedAdapter, 33, 3, "MAN", "1001");
+            var second = Display(Luid(2), 44, 4, "MAN", "1001");
+            var setting = Setting(storedAdapter, 999, "MAN", "1001");
             var live = new List<DisplayConfigInfo> { first, second };
             var probe = new ApplyProbe();
             var runtime = Runtime(live, live, live, probe, topologyResult: true);
@@ -70,14 +67,14 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             var storedAdapter = Luid(1);
             var current = Display(Luid(2), 33, 3, "DEV", "9999");
-            var setting = Setting(storedAdapter, 33, 7, "MAN", "1234");
+            var setting = Setting(storedAdapter, 33, "MAN", "1001");
             var live = new List<DisplayConfigInfo> { current };
             var probe = new ApplyProbe();
             var runtime = Runtime(live, live, live, probe, topologyResult: true);
 
             var result = await ApplyAsync(MakeProfile(setting), runtime);
 
-            Assert.IsFalse(result.Success);
+            Assert.IsTrue(result.Success);
             Assert.IsTrue(result.DpiChanged);
             Assert.AreEqual(1, probe.TopologyCalls);
             Assert.AreEqual(1, probe.DpiCalls);
@@ -91,21 +88,16 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             var storedAdapter = Luid(1);
             var currentAdapter = Luid(2);
-            var setting = Setting(storedAdapter, 33, 42, "MAN", "1234", 150);
-            var address = Display(currentAdapter, 33, 9, "MAN", "1234");
+            var setting = Setting(storedAdapter, 33, "MAN", "1001", 150);
+            var address = Display(currentAdapter, 33, 9, "MAN", "1001");
             address.IsEnabled = false;
-            var fresh = Display(currentAdapter, 33, 77, "MAN", "1234", "DISPLAY-FRESH");
+            var fresh = Display(currentAdapter, 33, 77, "MAN", "1001", "DISPLAY3");
             var probe = new ApplyProbe();
-            var runtime = Runtime(
-                [],
-                [address],
-                [fresh],
-                probe,
-                topologyResult: true);
+            var runtime = Runtime([], [address], [fresh], probe, topologyResult: true);
 
             var result = await ApplyAsync(MakeProfile(setting), runtime);
 
-            Assert.IsFalse(result.Success);
+            Assert.IsTrue(result.Success);
             Assert.IsTrue(result.DpiChanged);
             Assert.AreEqual(1, probe.TopologyCalls);
             Assert.AreEqual(0u, probe.TopologyConfigs[0].SourceId);
@@ -120,19 +112,14 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public async Task ApplyProfileAsync_AuthorizedEndpointMissingAfterTopology_SkipsDpiSafely()
         {
-            var setting = Setting(Luid(1), 33, 42, "MAN", "1234", 150);
-            var address = Display(Luid(2), 33, 9, "MAN", "1234");
+            var setting = Setting(Luid(1), 33, "MAN", "1001", 150);
+            var address = Display(Luid(2), 33, 9, "MAN", "1001");
             var probe = new ApplyProbe();
-            var runtime = Runtime(
-                [],
-                [address],
-                [],
-                probe,
-                topologyResult: true);
+            var runtime = Runtime([], [address], [], probe, topologyResult: true);
 
             var result = await ApplyAsync(MakeProfile(setting), runtime);
 
-            Assert.IsFalse(result.Success);
+            Assert.IsTrue(result.Success);
             Assert.IsFalse(result.DpiChanged);
             Assert.AreEqual(1, probe.TopologyCalls);
             Assert.AreEqual(0, probe.DpiCalls);
@@ -140,24 +127,20 @@ namespace DisplayProfileManager.Tests.Profiles
 
         [TestMethod]
         [TestCategory("Unit")]
-        public async Task ApplyProfileAsync_AbsentBeforeTopology_DoesNotAuthorizeAppearingTargetForDpi()
+        public async Task ApplyProfileAsync_EnabledDisplayAbsent_ChangesNoDisplayState()
         {
-            var setting = Setting(Luid(1), 33, 7, "MAN", "1234");
-            var unrelated = Display(Luid(3), 11, 1, "DEV", "9999");
-            var appearing = Display(Luid(2), 33, 5, "MAN", "1234");
+            var setting = Setting(Luid(1), 33, "MAN", "1001");
+            var unrelated = Display(Luid(2), 11, 1, "DEV", "9999");
+            var appearing = Display(Luid(2), 33, 5, "MAN", "1001");
             var probe = new ApplyProbe();
-            var runtime = Runtime(
-                [unrelated],
-                [unrelated],
-                [appearing],
-                probe,
-                topologyResult: false);
+            var runtime = Runtime([unrelated], [unrelated], [appearing], probe, topologyResult: false);
 
             var result = await ApplyAsync(MakeProfile(setting), runtime);
 
             Assert.IsFalse(result.Success);
-            Assert.AreEqual(1, probe.TopologyCalls, "Absent is safe topology input, not an unsafe resolution status.");
+            Assert.AreEqual(0, probe.TopologyCalls, "An enabled display that is not connected stops the display stage before topology.");
             Assert.AreEqual(0, probe.DpiCalls);
+            CollectionAssert.AreEqual(new[] { setting.ReadableDeviceName }, result.DisplaysNotConnected);
         }
 
         [TestMethod]
@@ -166,22 +149,17 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             var savedAdapter = Luid(1);
             var currentAdapter = Luid(2);
-            var setting = Setting(savedAdapter, 33, 42, "MAN", "1234", 175);
+            var setting = Setting(savedAdapter, 33, "MAN", "1001", 175);
             var savedPort = Display(savedAdapter, 33, 3, "DEV", "9999", "DISPLAY-A");
-            var moved = Display(currentAdapter, 33, 9, "MAN", "1234", "DISPLAY-B");
+            var moved = Display(currentAdapter, 33, 9, "MAN", "1001", "DISPLAY2");
             var freshSavedPort = Display(savedAdapter, 33, 10, "DEV", "9999", "DISPLAY-A");
-            var freshMoved = Display(currentAdapter, 33, 20, "MAN", "1234", "DISPLAY-B");
+            var freshMoved = Display(currentAdapter, 33, 20, "MAN", "1001", "DISPLAY2");
             var probe = new ApplyProbe();
-            var runtime = Runtime(
-                [savedPort, moved],
-                [savedPort, moved],
-                [freshSavedPort, freshMoved],
-                probe,
-                topologyResult: true);
+            var runtime = Runtime([savedPort, moved], [savedPort, moved], [freshSavedPort, freshMoved], probe, topologyResult: true);
 
             var result = await ApplyAsync(MakeProfile(setting), runtime);
 
-            Assert.IsFalse(result.Success);
+            Assert.IsTrue(result.Success);
             Assert.AreEqual(1, probe.DpiCalls);
             Assert.AreEqual(175u, probe.DpiScale);
             Assert.AreEqual(20u, probe.DpiLive.SourceId);
@@ -193,20 +171,15 @@ namespace DisplayProfileManager.Tests.Profiles
         public async Task ApplyProfileAsync_UniqueSavedPortFallback_RemainsAuthorizedForDpi()
         {
             var savedAdapter = Luid(1);
-            var setting = Setting(savedAdapter, 33, 42, "MAN", "1234", 125);
+            var setting = Setting(savedAdapter, 33, "MAN", "1001", 125);
             var savedPort = Display(savedAdapter, 33, 9, "MAN", "5678", "DISPLAY-PORT");
             var fresh = Display(savedAdapter, 33, 55, "MAN", "5678", "DISPLAY-PORT");
             var probe = new ApplyProbe();
-            var runtime = Runtime(
-                [savedPort],
-                [savedPort],
-                [fresh],
-                probe,
-                topologyResult: true);
+            var runtime = Runtime([savedPort], [savedPort], [fresh], probe, topologyResult: true);
 
             var result = await ApplyAsync(MakeProfile(setting), runtime);
 
-            Assert.IsFalse(result.Success);
+            Assert.IsTrue(result.Success);
             Assert.AreEqual(1, probe.TopologyCalls);
             Assert.AreEqual(1, probe.DpiCalls);
             Assert.AreEqual(125u, probe.DpiScale);
@@ -219,18 +192,20 @@ namespace DisplayProfileManager.Tests.Profiles
             List<DisplayConfigInfo> allPathsBefore,
             List<DisplayConfigInfo> activeAfter,
             ApplyProbe probe,
-            bool topologyResult) =>
-            new TestDisplayApplyAdapter(activeBefore, allPathsBefore, activeAfter, probe, topologyResult);
+            bool topologyResult)
+        {
+            return new TestDisplayApplyAdapter(activeBefore, allPathsBefore, activeAfter, probe, topologyResult);
+        }
 
         private static async Task<ProfileApplyResult> ApplyAsync(Profile profile, IDisplayApplyAdapter runtime)
         {
             string appDataFolder = Path.Combine(Path.GetTempPath(), "DpmDpiAuthority-" + Guid.NewGuid().ToString("N"));
             var settings = new SettingsService(new SettingsStore(appDataFolder));
-            settings.Settings.AbortOnApplyFailure = false;
-            settings.Settings.RollbackAfterApplyFailure = false;
 
             try
             {
+                Assert.IsTrue(await settings.LoadSettingsAsync());
+                Assert.IsTrue(await settings.SetRollbackAfterApplyFailureAsync(false));
                 var profiles = new ProfileService(
                     new ProfileStore(appDataFolder),
                     new ProfileMigrationService(settings),
@@ -245,6 +220,8 @@ namespace DisplayProfileManager.Tests.Profiles
                     runtime,
                     new WallpaperService(),
                     new AudioDeviceService(),
+                    new MouseSettingsService(),
+                    new VrrService(),
                     new ScriptRunner(scripts),
                     settings,
                     profiles.GetProfile,
@@ -265,18 +242,12 @@ namespace DisplayProfileManager.Tests.Profiles
 
         private static Profile MakeProfile(DisplaySetting setting)
         {
-            var profile = new Profile("DPI authority regression");
+            var profile = new Profile("Profile");
             profile.DisplaySettings.Add(setting);
             return profile;
         }
 
-        private static DisplaySetting Setting(
-            AdapterLuid adapterId,
-            uint targetId,
-            uint _sourceId,
-            string manufacturer = "",
-            string product = "",
-            uint dpiScaling = 150)
+        private static DisplaySetting Setting(AdapterLuid adapterId, uint targetId, string manufacturer = "", string product = "", uint dpiScaling = 150)
         {
             var setting = new DisplaySettingBuilder()
                 .WithName($"Target {targetId}")
@@ -308,9 +279,7 @@ namespace DisplayProfileManager.Tests.Profiles
             return display;
         }
 
-        private static AdapterLuid Luid(uint lowPart) =>
-            new()
-            { LowPart = lowPart, HighPart = 0 };
+        private static AdapterLuid Luid(uint lowPart) => new() { LowPart = lowPart, HighPart = 0 };
 
         private sealed class TestDisplayApplyAdapter(
             List<DisplayConfigInfo> activeBefore,
@@ -326,20 +295,18 @@ namespace DisplayProfileManager.Tests.Profiles
             private readonly bool _topologyResult = topologyResult;
             private int _displayRead;
 
-            public List<DisplayConfigInfo> GetActiveDisplays() =>
-                ++_displayRead == 1 ? _activeBefore : _activeAfter;
+            public List<DisplayConfigInfo> GetActiveDisplays() => ++_displayRead == 1 ? _activeBefore : _activeAfter;
 
             public List<DisplayConfigInfo> GetDisplayAddresses() => _allPathsBefore;
 
-            public bool ApplyTopology(List<DisplayConfigInfo> displays)
+            public Task<bool> ApplyTopologyAsync(List<DisplayConfigInfo> displays)
             {
                 _probe.TopologyCalls++;
                 _probe.TopologyConfigs = displays;
-                return _topologyResult;
+                return Task.FromResult(_topologyResult);
             }
 
-            public Task<DisplayConfigService.DisplayConfigApplyResult> ApplyDisplayConfigDetailed(List<DisplayConfigInfo> displays) =>
-                Task.FromResult(new DisplayConfigService.DisplayConfigApplyResult { Success = false });
+            public Task<DisplayConfigService.DisplayConfigApplyResult> ApplyDisplayConfigDetailed(List<DisplayConfigInfo> displays) => Task.FromResult(new DisplayConfigService.DisplayConfigApplyResult { Success = _topologyResult });
 
             public bool ApplyDpi(DisplaySetting setting, DisplayConfigInfo liveDisplay)
             {

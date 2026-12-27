@@ -11,8 +11,9 @@ namespace DisplayProfileManager.Tests.UI
     [TestClass]
     public class AdvancedColorEditorCapabilityTests
     {
-        private static DisplaySetting Setting(uint targetId, bool? hdrSupported, bool? wcgSupported, bool hdrEnabled = false, bool wcgEnabled = false) =>
-            new()
+        private static DisplaySetting Setting(uint targetId, bool? hdrSupported, bool? wcgSupported, bool hdrEnabled = false, bool wcgEnabled = false)
+        {
+            return new()
             {
                 TargetId = targetId,
                 LastKnownHdrSupported = hdrSupported,
@@ -20,9 +21,11 @@ namespace DisplayProfileManager.Tests.UI
                 IsHdrEnabled = hdrEnabled,
                 IsWcgEnabled = wcgEnabled
             };
+        }
 
-        private static DisplayConfigInfo Live(uint targetId, bool hdrSupported, bool wcgSupported, bool available = true) =>
-            new()
+        private static DisplayConfigInfo Live(uint targetId, bool hdrSupported, bool wcgSupported, bool available = true)
+        {
+            return new()
             {
                 TargetId = targetId,
                 RawTargetId = targetId,
@@ -30,6 +33,7 @@ namespace DisplayProfileManager.Tests.UI
                 IsHdrSupported = hdrSupported,
                 IsWcgSupported = wcgSupported
             };
+        }
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -48,7 +52,9 @@ namespace DisplayProfileManager.Tests.UI
         [TestCategory("Unit")]
         public void ResolveCapabilities_InactiveUnknownTarget_RemainsUnknown()
         {
-            var (hasLiveObservation, hdrSupported, wcgSupported) = DisplaySettingControl.ResolveAdvancedColorCapabilitiesForEditor(Setting(11, hdrSupported: null, wcgSupported: null), []);
+            var (hasLiveObservation, hdrSupported, wcgSupported) = DisplaySettingControl.ResolveAdvancedColorCapabilitiesForEditor(
+                Setting(11, hdrSupported: null, wcgSupported: null),
+                []);
 
             Assert.IsFalse(hasLiveObservation);
             Assert.IsNull(hdrSupported);
@@ -75,9 +81,7 @@ namespace DisplayProfileManager.Tests.UI
         {
             var setting = Setting(11, hdrSupported: true, wcgSupported: false);
 
-            ProfileEditWindow.ReconcileAdvancedColorCapabilities(
-                setting,
-                Live(11, hdrSupported: false, wcgSupported: true, available: false));
+            ProfileEditWindow.ReconcileAdvancedColorCapabilities(setting, Live(11, hdrSupported: false, wcgSupported: true, available: false));
 
             Assert.AreEqual(true, setting.LastKnownHdrSupported);
             Assert.AreEqual(false, setting.LastKnownWcgSupported);
@@ -99,110 +103,29 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ResolveIntent_InactiveKnownCapabilities_AllowsStoredIntentToBeEdited()
+        [DataRow(false, true, true, false, false, false, true, false, true, DisplayName = "Inactive display, known support: the choice is saved")]
+        [DataRow(false, true, true, false, false, true, true, true, false, DisplayName = "Inactive display, both chosen: only HDR is saved")]
+        [DataRow(false, null, null, true, false, false, false, true, false, DisplayName = "Inactive display, unknown support: the stored choice stays")]
+        [DataRow(false, false, true, false, false, false, true, false, true, DisplayName = "Inactive display without HDR: WCG is saved")]
+        [DataRow(true, false, false, true, true, true, true, false, false, DisplayName = "Active display without support: both are cleared")]
+        [DataRow(true, false, true, false, false, true, true, false, true, DisplayName = "Active display without HDR: only WCG is saved")]
+        [DataRow(true, true, false, false, false, false, true, false, false, DisplayName = "Active display without WCG: WCG is not saved")]
+        public void ResolveIntent_SavesOnlySupportedChoices(
+            bool isActive,
+            bool? hdrSupported,
+            bool? wcgSupported,
+            bool storedHdr,
+            bool storedWcg,
+            bool requestedHdr,
+            bool requestedWcg,
+            bool expectedHdr,
+            bool expectedWcg)
         {
-            var original = Setting(11, hdrSupported: true, wcgSupported: true);
+            var original = Setting(11, hdrSupported, wcgSupported, storedHdr, storedWcg);
 
-            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(
-                original,
-                hasLiveObservation: false,
-                hdrSupported: true,
-                wcgSupported: true,
-                requestedHdrEnabled: false,
-                requestedWcgEnabled: true);
+            var saved = DisplaySettingControl.ResolveAdvancedColorIntentForSave(original, isActive, hdrSupported, wcgSupported, requestedHdr, requestedWcg);
 
-            Assert.IsFalse(isHdrEnabled);
-            Assert.IsTrue(isWcgEnabled);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ResolveIntent_InactiveUnknownCapabilities_PreservesStoredIntent()
-        {
-            var original = Setting(11, hdrSupported: null, wcgSupported: null, hdrEnabled: true);
-
-            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(
-                original,
-                hasLiveObservation: false,
-                hdrSupported: null,
-                wcgSupported: null,
-                requestedHdrEnabled: false,
-                requestedWcgEnabled: false);
-
-            Assert.IsTrue(isHdrEnabled);
-            Assert.IsFalse(isWcgEnabled);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ResolveIntent_LiveUnsupportedCapabilities_ClearUnsupportedRequestedIntent()
-        {
-            var original = Setting(11, hdrSupported: true, wcgSupported: true, hdrEnabled: true, wcgEnabled: true);
-
-            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(
-                original,
-                hasLiveObservation: true,
-                hdrSupported: false,
-                wcgSupported: false,
-                requestedHdrEnabled: true,
-                requestedWcgEnabled: true);
-
-            Assert.IsFalse(isHdrEnabled);
-            Assert.IsFalse(isWcgEnabled);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ResolveIntent_Pre24H2KnownWcgCapability_PreservesLegacyAcmEditingSemantics()
-        {
-            var original = Setting(11, hdrSupported: false, wcgSupported: true);
-
-            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(
-                original,
-                hasLiveObservation: false,
-                hdrSupported: false,
-                wcgSupported: true,
-                requestedHdrEnabled: false,
-                requestedWcgEnabled: true);
-
-            Assert.IsFalse(isHdrEnabled);
-            Assert.IsTrue(isWcgEnabled);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ResolveIntent_Pre24H2WcgProvider_AllowsAcmWithoutInventingHdr()
-        {
-            var original = Setting(11, hdrSupported: false, wcgSupported: true);
-
-            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(
-                original,
-                hasLiveObservation: true,
-                hdrSupported: false,
-                wcgSupported: true,
-                requestedHdrEnabled: true,
-                requestedWcgEnabled: true);
-
-            Assert.IsFalse(isHdrEnabled);
-            Assert.IsTrue(isWcgEnabled);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ResolveIntent_Pre24H2HdrProvider_DoesNotTreatHdrCapabilityAsAcm()
-        {
-            var original = Setting(11, hdrSupported: true, wcgSupported: false);
-
-            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(
-                original,
-                hasLiveObservation: true,
-                hdrSupported: true,
-                wcgSupported: false,
-                requestedHdrEnabled: false,
-                requestedWcgEnabled: true);
-
-            Assert.IsFalse(isHdrEnabled);
-            Assert.IsFalse(isWcgEnabled);
+            Assert.AreEqual((expectedHdr, expectedWcg), saved);
         }
 
         [TestMethod]

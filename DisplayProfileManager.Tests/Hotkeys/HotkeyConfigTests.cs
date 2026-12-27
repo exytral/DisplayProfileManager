@@ -12,28 +12,12 @@ namespace DisplayProfileManager.Tests.Hotkeys
     {
         [TestMethod]
         [TestCategory("Unit")]
-        public void DefaultConstructor_KeyIsNone()
+        public void DefaultConstructor_IsEmptyAndDisabled()
         {
             var hk = new HotkeyConfig();
 
             Assert.AreEqual(Key.None, hk.Key);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void DefaultConstructor_ModifiersAreNone()
-        {
-            var hk = new HotkeyConfig();
-
             Assert.AreEqual(ModifierKeys.None, hk.ModifierKeys);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void DefaultConstructor_IsEnabledIsFalse()
-        {
-            var hk = new HotkeyConfig();
-
             Assert.IsFalse(hk.IsEnabled);
         }
 
@@ -50,10 +34,7 @@ namespace DisplayProfileManager.Tests.Hotkeys
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void IsValid_WhenKeyIsNone_ReturnsFalse()
-        {
-            Assert.IsFalse(new HotkeyConfig(Key.None, ModifierKeys.Control).IsValid());
-        }
+        public void IsValid_WhenKeyIsNone_ReturnsFalse() => Assert.IsFalse(new HotkeyConfig(Key.None, ModifierKeys.Control).IsValid());
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -119,7 +100,7 @@ namespace DisplayProfileManager.Tests.Hotkeys
         {
             var a = new HotkeyConfig(Key.F5, ModifierKeys.Control);
 
-            Assert.IsFalse(a.Equals((HotkeyConfig)null));
+            Assert.IsFalse(a.Equals(null));
             Assert.IsFalse(a.Equals((object)null));
             Assert.IsFalse(a.Equals("F5"));
         }
@@ -148,18 +129,8 @@ namespace DisplayProfileManager.Tests.Hotkeys
             var clone = original.Clone();
 
             Assert.IsTrue(original.Equals(clone), "Clone must equal original by Key+Modifiers.");
+            Assert.IsTrue(clone.IsEnabled);
             Assert.IsFalse(ReferenceEquals(original, clone), "Clone must be a distinct object.");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void Clone_CopiesIsEnabled()
-        {
-            var original = new HotkeyConfig(Key.F2, ModifierKeys.None, isEnabled: true);
-
-            var clone = original.Clone();
-
-            Assert.AreEqual(original.IsEnabled, clone.IsEnabled);
         }
 
         [TestMethod]
@@ -186,53 +157,21 @@ namespace DisplayProfileManager.Tests.Hotkeys
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ToString_CtrlAltF5_FormatsCorrectly()
-        {
-            var hk = new HotkeyConfig(Key.F5, ModifierKeys.Control | ModifierKeys.Alt);
-            var result = hk.ToString();
-
-            StringAssert.Contains(result, "Ctrl");
-            StringAssert.Contains(result, "Alt");
-            StringAssert.Contains(result, "F5");
-        }
+        [DataRow(Key.F5, ModifierKeys.Control | ModifierKeys.Alt, "Ctrl + Alt + F5")]
+        [DataRow(Key.D1, ModifierKeys.Control, "Ctrl + 1")]
+        [DataRow(Key.OemPlus, ModifierKeys.Control, "Ctrl + +")]
+        [DataRow(Key.OemMinus, ModifierKeys.Control, "Ctrl + -")]
+        [DataRow(Key.F1, ModifierKeys.Windows, "Win + F1")]
+        [DataRow(Key.F1, ModifierKeys.Shift, "Shift + F1")]
+        public void ToString_ShowsModifiersThenKey(Key key, ModifierKeys modifiers, string expected) => Assert.AreEqual(expected, new HotkeyConfig(key, modifiers).ToString());
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ToString_DigitKey_DoesNotShowDPrefix()
+        public void ToString_LockKeys_FormatsReadableNames()
         {
-            var hk = new HotkeyConfig(Key.D1, ModifierKeys.Control);
-            var result = hk.ToString();
-
-            StringAssert.Contains(result, "1");
-            Assert.IsFalse(result.Contains("D1"), "Digit keys must not show the 'D' prefix.");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ToString_OemPlusKey_ShowsPlusSign()
-        {
-            StringAssert.Contains(new HotkeyConfig(Key.OemPlus, ModifierKeys.Control).ToString(), "+");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ToString_OemMinusKey_ShowsMinusSign()
-        {
-            StringAssert.Contains(new HotkeyConfig(Key.OemMinus, ModifierKeys.Control).ToString(), "-");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ToString_WinModifier_ShowsWin()
-        {
-            StringAssert.Contains(new HotkeyConfig(Key.F1, ModifierKeys.Windows).ToString(), "Win");
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ToString_ShiftModifier_ShowsShift()
-        {
-            StringAssert.Contains(new HotkeyConfig(Key.F1, ModifierKeys.Shift).ToString(), "Shift");
+            Assert.AreEqual("Caps Lock", new HotkeyConfig(Key.CapsLock, ModifierKeys.None).ToString());
+            Assert.AreEqual("Ctrl + Num Lock", new HotkeyConfig(Key.NumLock, ModifierKeys.Control).ToString());
+            Assert.AreEqual("Alt + Shift + Scroll Lock", new HotkeyConfig(Key.Scroll, ModifierKeys.Alt | ModifierKeys.Shift).ToString());
         }
     }
 }

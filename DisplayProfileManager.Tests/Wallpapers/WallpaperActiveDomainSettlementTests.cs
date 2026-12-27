@@ -20,19 +20,23 @@ namespace DisplayProfileManager.Tests.Wallpapers
         private const string Historical = @"\\?\DISPLAY#HISTORICAL";
         private const string Extra = @"\\?\DISPLAY#EXTRA";
 
-        private static DisplayConfigInfo Ccd(string deviceName, string monitorPath) =>
-            new()
+        private static DisplayConfigInfo Ccd(string deviceName, string monitorPath)
+        {
+            return new()
             {
                 DeviceName = deviceName,
                 MonitorDevicePath = monitorPath,
                 IsEnabled = true,
             };
+        }
 
-        private static List<DisplayConfigInfo> LiveTargets() =>
-            [
+        private static List<DisplayConfigInfo> LiveTargets()
+        {
+            return [
                 Ccd(@"\\.\DISPLAY1", TargetA),
                 Ccd(@"\\.\DISPLAY2", TargetB),
             ];
+        }
 
         private static DesktopMonitorRectResult AttachedRect() => new(WindowsWallpaperPlatform.HResultSOk, 0, 0, 1920, 1080);
 
@@ -409,9 +413,15 @@ namespace DisplayProfileManager.Tests.Wallpapers
         [TestCategory("Unit")]
         public void PictureAndSolidOwnershipVerification_RemainsImmediateAndAuthoritative()
         {
-            Assert.AreEqual(WallpaperApplyOutcome.Success, WallpaperApply.VerifyDestinationOwnership(WallpaperMode.Picture, () => WallpaperMode.Picture, () => false));
-            Assert.AreEqual(WallpaperApplyOutcome.Success, WallpaperApply.VerifyDestinationOwnership(WallpaperMode.Solid, () => WallpaperMode.Solid, () => false));
-            Assert.AreEqual(WallpaperApplyOutcome.Failed, WallpaperApply.VerifyDestinationOwnership(WallpaperMode.Picture, () => WallpaperMode.Picture, () => true));
+            Assert.AreEqual(
+                WallpaperApplyOutcome.Success,
+                WallpaperApply.VerifyDestinationOwnership(WallpaperMode.Picture, () => WallpaperMode.Picture, () => false));
+            Assert.AreEqual(
+                WallpaperApplyOutcome.Success,
+                WallpaperApply.VerifyDestinationOwnership(WallpaperMode.Solid, () => WallpaperMode.Solid, () => false));
+            Assert.AreEqual(
+                WallpaperApplyOutcome.Failed,
+                WallpaperApply.VerifyDestinationOwnership(WallpaperMode.Picture, () => WallpaperMode.Picture, () => true));
         }
     }
 }

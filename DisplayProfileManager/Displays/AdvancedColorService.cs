@@ -74,7 +74,7 @@ namespace DisplayProfileManager.Displays
                 }
 
                 MarkAdvancedColorUnavailable(displayConfig);
-                _logger.Debug($"Failed to get Advanced Color INFO_2 for {displayConfig.DeviceName}; HDR/WCG capability and state remain unavailable.");
+                _logger.Debug($"Failed to get Advanced Color INFO_2 for {displayConfig.DeviceName}; HDR/WCG capability and state remain unavailable");
                 return;
             }
 
@@ -87,7 +87,7 @@ namespace DisplayProfileManager.Displays
             }
 
             MarkAdvancedColorUnavailable(displayConfig);
-            _logger.Debug($"Failed to get legacy Advanced Color info for {displayConfig.DeviceName}; Advanced Color state remains unavailable.");
+            _logger.Debug($"Failed to get legacy Advanced Color info for {displayConfig.DeviceName}; Advanced Color state remains unavailable");
         }
 
         private static void ApplyLegacyAdvancedColorInfo(DisplayConfigInfo displayConfig, DisplayConfigGetAdvancedColorInfo colorInfo)
@@ -98,7 +98,7 @@ namespace DisplayProfileManager.Displays
             bool isWideColorEnforced = (flags & DisplayConfigAdvancedColorInfoFlags.WideColorEnforced) != 0;
             bool isForceDisabled = (flags & DisplayConfigAdvancedColorInfoFlags.AdvancedColorForceDisabled) != 0;
 
-            // Legacy INFO has no active-mode field; use its WCG flag rather than link encoding to distinguish the provider.
+            // Legacy INFO has no active-mode field
             bool isWcgProvider = !isForceDisabled && isWideColorEnforced;
             bool isHdrProvider = !isForceDisabled && !isWideColorEnforced && isSupported;
 
@@ -178,14 +178,16 @@ namespace DisplayProfileManager.Displays
                             continue;
                         }
 
-                        if ((currentMode == DisplayConfigAdvancedColorMode.Hdr || desiredMode == DisplayConfigAdvancedColorMode.Hdr) && !activeDisplay.IsHdrSupported)
+                        if ((currentMode == DisplayConfigAdvancedColorMode.Hdr || desiredMode == DisplayConfigAdvancedColorMode.Hdr) &&
+                            !activeDisplay.IsHdrSupported)
                         {
                             _logger.Warn($"Cannot change HDR state for {activeDisplay.FriendlyName}: HDR is not currently supported or is limited by policy");
                             allSuccessful = false;
                             continue;
                         }
 
-                        if ((currentMode == DisplayConfigAdvancedColorMode.Wcg || desiredMode == DisplayConfigAdvancedColorMode.Wcg) && !activeDisplay.IsWcgSupported)
+                        if ((currentMode == DisplayConfigAdvancedColorMode.Wcg || desiredMode == DisplayConfigAdvancedColorMode.Wcg) &&
+                            !activeDisplay.IsWcgSupported)
                         {
                             _logger.Warn($"Cannot change WCG state for {activeDisplay.FriendlyName}: WCG is not currently supported or is limited by policy");
                             allSuccessful = false;
@@ -292,7 +294,10 @@ namespace DisplayProfileManager.Displays
             return allSuccessful;
         }
 
-        internal static DisplayConfigAdvancedColorMode GetEffectiveAdvancedColorMode(bool hdrEnabled, bool wcgEnabled) => hdrEnabled ? DisplayConfigAdvancedColorMode.Hdr : (wcgEnabled ? DisplayConfigAdvancedColorMode.Wcg : DisplayConfigAdvancedColorMode.Sdr);
+        internal static DisplayConfigAdvancedColorMode GetEffectiveAdvancedColorMode(bool hdrEnabled, bool wcgEnabled)
+        {
+            return hdrEnabled ? DisplayConfigAdvancedColorMode.Hdr : (wcgEnabled ? DisplayConfigAdvancedColorMode.Wcg : DisplayConfigAdvancedColorMode.Sdr);
+        }
 
         internal static LegacyAcmMutationResult ClassifyLegacyAcmMutationResult(bool setterSucceeded, bool enable, bool isHdrSupported)
         {
@@ -309,12 +314,14 @@ namespace DisplayProfileManager.Displays
             return LegacyAcmMutationResult.Failed;
         }
 
-        public static bool SetAdvancedColorState(AdapterLuid adapterId, uint rawTargetId, DisplayConfigColorIntent intent) =>
-            SetAdvancedColorState(adapterId, rawTargetId, intent, enabled =>
+        public static bool SetAdvancedColorState(AdapterLuid adapterId, uint rawTargetId, DisplayConfigColorIntent intent)
+        {
+            return SetAdvancedColorState(adapterId, rawTargetId, intent, enabled =>
             {
                 var state = BuildColorStateStruct(adapterId, rawTargetId, enabled);
                 return DisplayConfigSetDeviceInfo(ref state);
             });
+        }
 
         internal static bool SetAdvancedColorState(AdapterLuid adapterId, uint rawTargetId, DisplayConfigColorIntent intent, Func<bool, int> setNativeState)
         {

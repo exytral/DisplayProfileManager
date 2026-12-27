@@ -30,11 +30,7 @@ namespace DisplayProfileManager.UI.Icons
             {
                 foreach (var footprint in projection.Footprints)
                 {
-                    var rect = new Rect(
-                        footprint.X,
-                        footprint.Y,
-                        Math.Max(1.0, footprint.Width),
-                        Math.Max(1.0, footprint.Height));
+                    var rect = new Rect(footprint.X, footprint.Y, Math.Max(1.0, footprint.Width), Math.Max(1.0, footprint.Height));
                     double radius = Math.Max(0.75, size * 0.045);
                     context.DrawRoundedRectangle(fill, null, rect, radius, radius);
                 }
@@ -48,8 +44,7 @@ namespace DisplayProfileManager.UI.Icons
 
         private static Brush CreateFillBrush()
         {
-            Brush source = System.Windows.Application.Current?.TryFindResource("PrimaryTextBrush") as Brush
-                ?? SystemColors.WindowTextBrush;
+            Brush source = System.Windows.Application.Current?.TryFindResource("PrimaryTextBrush") as Brush ?? SystemColors.WindowTextBrush;
             Brush fill = source.CloneCurrentValue();
             fill.Opacity = 0.9;
             if (fill.CanFreeze)

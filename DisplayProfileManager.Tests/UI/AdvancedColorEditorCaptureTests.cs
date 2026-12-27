@@ -9,12 +9,29 @@ namespace DisplayProfileManager.Tests.UI
     [TestClass]
     public class AdvancedColorEditorCaptureTests
     {
+        private static (bool IsHdrEnabled, bool IsWcgEnabled) Save(
+            DisplaySetting setting,
+            DisplayConfigInfo live,
+            bool requestedHdrEnabled,
+            bool requestedWcgEnabled)
+        {
+            var (hasLiveObservation, hdrSupported, wcgSupported) = DisplaySettingControl.ResolveAdvancedColorCapabilitiesForEditor(setting, [live]);
+            return DisplaySettingControl.ResolveAdvancedColorIntentForSave(
+                setting,
+                hasLiveObservation,
+                hdrSupported,
+                wcgSupported,
+                requestedHdrEnabled,
+                requestedWcgEnabled);
+        }
+
         [TestMethod]
         [TestCategory("Unit")]
         public void ExistingHdrProfile_UnavailableReconcileAndSavePreservesHdrIntent()
         {
             var setting = new DisplaySetting
             {
+                TargetId = 11,
                 IsHdrSupported = true,
                 IsWcgSupported = true,
                 IsHdrEnabled = true,
@@ -22,11 +39,13 @@ namespace DisplayProfileManager.Tests.UI
             };
             var live = new DisplayConfigInfo
             {
+                TargetId = 11,
+                RawTargetId = 11,
                 IsAdvancedColorInfoAvailable = false,
             };
 
             ProfileEditWindow.ReconcileAdvancedColorCapabilities(setting, live);
-            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(setting, advancedColorAvailable: false, requestedHdrEnabled: false, requestedWcgEnabled: false);
+            var (isHdrEnabled, isWcgEnabled) = Save(setting, live, requestedHdrEnabled: false, requestedWcgEnabled: false);
 
             Assert.IsTrue(setting.IsHdrSupported);
             Assert.IsTrue(setting.IsWcgSupported);
@@ -40,6 +59,7 @@ namespace DisplayProfileManager.Tests.UI
         {
             var setting = new DisplaySetting
             {
+                TargetId = 11,
                 IsHdrSupported = true,
                 IsWcgSupported = true,
                 IsHdrEnabled = false,
@@ -47,11 +67,13 @@ namespace DisplayProfileManager.Tests.UI
             };
             var live = new DisplayConfigInfo
             {
+                TargetId = 11,
+                RawTargetId = 11,
                 IsAdvancedColorInfoAvailable = false,
             };
 
             ProfileEditWindow.ReconcileAdvancedColorCapabilities(setting, live);
-            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(setting, advancedColorAvailable: false, requestedHdrEnabled: false, requestedWcgEnabled: false);
+            var (isHdrEnabled, isWcgEnabled) = Save(setting, live, requestedHdrEnabled: false, requestedWcgEnabled: false);
 
             Assert.IsTrue(setting.IsHdrSupported);
             Assert.IsTrue(setting.IsWcgSupported);
@@ -65,28 +87,28 @@ namespace DisplayProfileManager.Tests.UI
         {
             var setting = new DisplaySetting
             {
+                TargetId = 11,
                 IsHdrSupported = true,
                 IsWcgSupported = false,
                 IsHdrEnabled = true,
             };
 
-            ProfileEditWindow.ReconcileAdvancedColorCapabilities(
-                setting,
-                new DisplayConfigInfo { IsAdvancedColorInfoAvailable = false });
+            ProfileEditWindow.ReconcileAdvancedColorCapabilities(setting, new DisplayConfigInfo { IsAdvancedColorInfoAvailable = false });
 
-            ProfileEditWindow.ReconcileAdvancedColorCapabilities(
-                setting,
-                new DisplayConfigInfo
-                {
-                    IsAdvancedColorInfoAvailable = true,
-                    IsHdrSupported = false,
-                    IsWcgSupported = true,
-                });
+            var live = new DisplayConfigInfo
+            {
+                TargetId = 11,
+                RawTargetId = 11,
+                IsAdvancedColorInfoAvailable = true,
+                IsHdrSupported = false,
+                IsWcgSupported = true,
+            };
+            ProfileEditWindow.ReconcileAdvancedColorCapabilities(setting, live);
 
             Assert.IsFalse(setting.IsHdrSupported);
             Assert.IsTrue(setting.IsWcgSupported);
 
-            var (isHdrEnabled, isWcgEnabled) = DisplaySettingControl.ResolveAdvancedColorIntentForSave(setting, advancedColorAvailable: true, requestedHdrEnabled: false, requestedWcgEnabled: true);
+            var (isHdrEnabled, isWcgEnabled) = Save(setting, live, requestedHdrEnabled: false, requestedWcgEnabled: true);
             Assert.IsFalse(isHdrEnabled);
             Assert.IsTrue(isWcgEnabled);
         }

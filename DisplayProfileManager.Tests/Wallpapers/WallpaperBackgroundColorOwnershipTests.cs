@@ -14,9 +14,6 @@ namespace DisplayProfileManager.Tests.Wallpapers
         [DataRow(WallpaperMode.Slideshow, true)]
         [DataRow(WallpaperMode.Spotlight, false)]
         [TestCategory("Unit")]
-        public void ModeOwnsBackgroundColor_Mode_ReportsSemanticOwnership(WallpaperMode mode, bool expected)
-        {
-            Assert.AreEqual(expected, WallpaperTransitionPlanner.ModeOwnsBackgroundColor(mode));
-        }
+        public void ModeOwnsBackgroundColor_Mode_ReportsSemanticOwnership(WallpaperMode mode, bool expected) => Assert.AreEqual(expected, WallpaperTransitionPlanner.ModeOwnsBackgroundColor(mode));
     }
 }

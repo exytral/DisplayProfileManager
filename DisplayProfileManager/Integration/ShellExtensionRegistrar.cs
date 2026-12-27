@@ -29,18 +29,28 @@ namespace DisplayProfileManager.Integration
         private const int TokenElevationClass = 20;
 
         [DllImport("advapi32.dll", SetLastError = true)]
-        private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+        private static extern bool OpenProcessToken(
+            IntPtr processHandle,
+            uint desiredAccess,
+            out IntPtr tokenHandle);
 
         [DllImport("advapi32.dll", SetLastError = true)]
         private static extern bool GetTokenInformation(
-            IntPtr tokenHandle, int informationClass, out int information,
-            int informationLength, out int returnLength);
+            IntPtr tokenHandle,
+            int informationClass,
+            out int information,
+            int informationLength,
+            out int returnLength);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool CloseHandle(IntPtr handle);
 
         [DllImport("shell32.dll")]
-        private static extern void SHChangeNotify(uint wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+        private static extern void SHChangeNotify(
+            uint wEventId,
+            uint uFlags,
+            IntPtr dwItem1,
+            IntPtr dwItem2);
 
         public bool IsRegistered()
         {
@@ -87,7 +97,7 @@ namespace DisplayProfileManager.Integration
 
                 using (var clsidKey = Registry.CurrentUser.CreateSubKey(ClsidKeyPath, writable: true))
                 {
-                    clsidKey.SetValue(string.Empty, "DPM Shell Extension", RegistryValueKind.String);
+                    clsidKey.SetValue(string.Empty, "Display Profile Manager Shell Extension", RegistryValueKind.String);
 
                     using var inproc = clsidKey.CreateSubKey("InprocServer32", writable: true);
                     inproc.SetValue(string.Empty, dllPath, RegistryValueKind.String);
@@ -104,7 +114,7 @@ namespace DisplayProfileManager.Integration
                 }
 
                 NotifyAssociationChanged();
-                _logger.Info($"Registered DPM shell extension ({mode})");
+                _logger.Info($"Registered shell extension ({mode})");
                 return true;
             }
             catch (Exception ex)
@@ -121,7 +131,7 @@ namespace DisplayProfileManager.Integration
                 Registry.CurrentUser.DeleteSubKeyTree(ClsidKeyPath, throwOnMissingSubKey: false);
                 Registry.CurrentUser.DeleteSubKeyTree(HandlerKeyPath, throwOnMissingSubKey: false);
                 NotifyAssociationChanged();
-                _logger.Info("Unregistered DPM shell extension");
+                _logger.Info("Unregistered shell extension");
                 return true;
             }
             catch (Exception ex)
@@ -147,26 +157,34 @@ namespace DisplayProfileManager.Integration
         }
 
         internal static bool IsEligibleExplorer(
-            int candidateSession, string candidateSid, bool candidateElevated,
-            int currentSession, string currentSid, bool currentElevated) =>
-            candidateSession == currentSession &&
-            string.Equals(candidateSid, currentSid, StringComparison.OrdinalIgnoreCase) &&
-            candidateElevated == currentElevated;
+            int candidateSession,
+            string candidateSid,
+            bool candidateElevated,
+            int currentSession,
+            string currentSid,
+            bool currentElevated)
+        {
+            return candidateSession == currentSession &&
+                   string.Equals(candidateSid, currentSid, StringComparison.OrdinalIgnoreCase) &&
+                   candidateElevated == currentElevated;
+        }
 
-        private static bool TryGetProcessTokenIdentity(
-            Process process, out string sid, out bool elevated)
+        private static bool TryGetProcessTokenIdentity(Process process, out string sid, out bool elevated)
         {
             sid = null;
             elevated = false;
             if (!OpenProcessToken(process.Handle, TokenQuery, out var token))
+            {
                 return false;
+            }
             try
             {
                 using var identity = new WindowsIdentity(token);
                 sid = identity.User?.Value;
-                if (sid == null ||
-                    !GetTokenInformation(token, TokenElevationClass, out var elevation, sizeof(int), out _))
+                if (sid == null || !GetTokenInformation(token, TokenElevationClass, out var elevation, sizeof(int), out _))
+                {
                     return false;
+                }
                 elevated = elevation != 0;
                 return true;
             }
@@ -186,11 +204,12 @@ namespace DisplayProfileManager.Integration
             internal Action Dispose { get; set; }
         }
 
-        // Injectable effect boundary: tests exercise the actual completion result
-        // without enumerating, terminating, or starting any Windows shell process.
         internal static bool ExecuteExplorerRestart(
             System.Collections.Generic.IEnumerable<ExplorerCandidate> candidates,
-            int session, string sid, bool elevated, Func<bool> restart)
+            int session,
+            string sid,
+            bool elevated,
+            Func<bool> restart)
         {
             bool stopped = false;
             bool failed = false;
@@ -199,17 +218,14 @@ namespace DisplayProfileManager.Integration
                 bool killReturned = false;
                 try
                 {
-                    if (candidate.HasExited() || candidate.SessionId() != session)
-                        continue;
+                    if (candidate.HasExited() || candidate.SessionId() != session) continue;
                     var identity = candidate.Identity();
                     if (!identity.Valid)
                     {
                         failed = true;
                         continue;
                     }
-                    if (!IsEligibleExplorer(candidate.SessionId(), identity.Sid, identity.Elevated,
-                        session, sid, elevated))
-                        continue;
+                    if (!IsEligibleExplorer(candidate.SessionId(), identity.Sid, identity.Elevated, session, sid, elevated)) continue;
                     candidate.Kill();
                     killReturned = true;
                     stopped = true;
@@ -225,8 +241,7 @@ namespace DisplayProfileManager.Integration
                 }
                 catch (InvalidOperationException ex)
                 {
-                    // Before Kill returns, an already-exited process is a benign skip.
-                    // A successful Kill must never have its later wait failure hidden here.
+                    // A process that exits before Kill returns is a skip, not a failure
                     if (killReturned)
                     {
                         _logger.Error(ex, "Explorer operation failed after Kill");
@@ -303,8 +318,7 @@ namespace DisplayProfileManager.Integration
 
                 return ExecuteExplorerRestart(candidates, self.SessionId, currentSid, currentElevated, () =>
                 {
-                    var explorerPath = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                    var explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
                     using var restarted = Process.Start(new ProcessStartInfo
                     {
                         FileName = explorerPath,

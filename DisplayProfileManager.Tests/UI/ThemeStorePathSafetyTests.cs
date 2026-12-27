@@ -1,11 +1,10 @@
-using System;
 using System.IO;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using DisplayProfileManager.UI.Themes;
 
-namespace DisplayProfileManager.Tests.Tests.UI
+namespace DisplayProfileManager.Tests.UI
 {
     [TestClass]
     public class ThemeStorePathSafetyTests
@@ -13,6 +12,7 @@ namespace DisplayProfileManager.Tests.Tests.UI
         private const string SyntheticRoot = @"C:\PX57-707-NEVER-CREATED\Themes";
 
         [TestMethod]
+        [TestCategory("Unit")]
         [DataRow("")]
         [DataRow(" ")]
         [DataRow(".")]
@@ -49,6 +49,7 @@ namespace DisplayProfileManager.Tests.Tests.UI
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         [DataRow("Trailing .xaml")]
         [DataRow("Trailing..xaml")]
         [DataRow("System.xaml")]
@@ -68,6 +69,7 @@ namespace DisplayProfileManager.Tests.Tests.UI
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         [DataRow("Light.xaml", "Light")]
         [DataRow("Dark.xaml", "Dark")]
         [DataRow("name (1).xaml", "name (1)")]
@@ -82,6 +84,7 @@ namespace DisplayProfileManager.Tests.Tests.UI
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         public void ResolveUserThemePath_UnpairedSurrogate_ReturnsFalse()
         {
             foreach (string name in new[] { "bad" + (char)0xD800 + "name", "bad" + (char)0xDC00 + "name" })
@@ -92,7 +95,8 @@ namespace DisplayProfileManager.Tests.Tests.UI
         }
 
         [TestMethod]
-        [DataRow("Desk Setup")]
+        [TestCategory("Unit")]
+        [DataRow("Theme A")]
         [DataRow("name (1)")]
         [DataRow("Light")]
         [DataRow("Dark")]

@@ -14,6 +14,7 @@ namespace DisplayProfileManager.Application
         Task<bool> DeleteThemeAsync(string theme);
         void RefreshThemes();
         void RefreshSystemThemes();
+        bool CanSaveTheme(string theme);
         bool ThemeExists(string theme);
         bool IsSystemUsingDarkTheme();
         bool IsUserTheme(string theme);

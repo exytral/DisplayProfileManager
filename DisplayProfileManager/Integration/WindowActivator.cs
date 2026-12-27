@@ -55,7 +55,6 @@ namespace DisplayProfileManager.Integration
 
                 try
                 {
-                    Thread.Sleep(100);
                     using var showEvent = EventWaitHandle.OpenExisting(showWindowEventName);
                     showEvent.Set();
                 }

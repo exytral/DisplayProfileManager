@@ -14,9 +14,12 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 		CHANGELOG.md = CHANGELOG.md
 		CONTRIBUTING.md = CONTRIBUTING.md
 		dev-build.ps1 = dev-build.ps1
+		dev-style.ps1 = dev-style.ps1
+		Directory.Build.props = Directory.Build.props
 		LICENSE = LICENSE
 		README.md = README.md
 		RELEASE-NOTES.md = RELEASE-NOTES.md
+		SECURITY.md = SECURITY.md
 		THIRD-PARTY-LICENSES.md = THIRD-PARTY-LICENSES.md
 	EndProjectSection
 EndProject
@@ -54,31 +57,107 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "ISSUE_TEMPLATE", "ISSUE_TEM
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "DPMBuilder", "DPMBuilder", "{3AF2AD87-98B5-47C8-BA65-158F5855DFF0}"
 	ProjectSection(SolutionItems) = preProject
+		DPMBuilder\build-portable-candidates.py = DPMBuilder\build-portable-candidates.py
+		DPMBuilder\build-release.ps1 = DPMBuilder\build-release.ps1
 		DPMBuilder\DPMShortcutBuilder.pyw = DPMBuilder\DPMShortcutBuilder.pyw
 		DPMBuilder\DPMThemeBuilder.pyw = DPMBuilder\DPMThemeBuilder.pyw
+		DPMBuilder\icon.ico = DPMBuilder\icon.ico
 		DPMBuilder\LICENSE = DPMBuilder\LICENSE
 		DPMBuilder\requirements-build.txt = DPMBuilder\requirements-build.txt
+		DPMBuilder\test_package_content.py = DPMBuilder\test_package_content.py
 		DPMBuilder\THIRD-PARTY-LICENSES.md = DPMBuilder\THIRD-PARTY-LICENSES.md
-		DPMBuilder\icon.ico = DPMBuilder\icon.ico
+		DPMBuilder\validate-package-content.py = DPMBuilder\validate-package-content.py
+		DPMBuilder\verify-build-dependencies.py = DPMBuilder\verify-build-dependencies.py
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "workflows", "workflows", "{3E669510-6249-4F6B-B23C-8A7FC48F1A6C}"
 	ProjectSection(SolutionItems) = preProject
 		.github\workflows\pr-validation.yml = .github\workflows\pr-validation.yml
+		.github\workflows\promote-release.yml = .github\workflows\promote-release.yml
 		.github\workflows\release.yml = .github\workflows\release.yml
 	EndProjectSection
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DisplayProfileManager.ShellExt", "DisplayProfileManager.ShellExt\DisplayProfileManager.ShellExt.vcxproj", "{B1A2C3D4-E5F6-7890-ABCD-EF1234567891}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "AmdVrr", "DisplayProfileManager.AmdVrr\AmdVrr.vcxproj", "{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DisplayProfileManager.ShellExt.Tests", "DisplayProfileManager.ShellExt.Tests\DisplayProfileManager.ShellExt.Tests.vcxproj", "{5D84B1E4-1992-4BC1-932F-DF448709D7F8}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DisplayProfileManager.SetupBootstrap", "DisplayProfileManager.SetupBootstrap\DisplayProfileManager.SetupBootstrap.vcxproj", "{6E0529A7-B3A5-4A85-949C-8EB4A908FF1D}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DisplayProfileManager.SetupBootstrap.Tests", "DisplayProfileManager.SetupBootstrap.Tests\DisplayProfileManager.SetupBootstrap.Tests.vcxproj", "{92B623D6-D79D-42B3-B5CC-063860241D6D}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Style", "tools\Style\Style.csproj", "{09ABA692-199D-5EB9-BFFD-3E79A50715C6}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "styles", "styles", "{645780CD-067B-4009-A2F2-B7A9DBA73C45}"
 	ProjectSection(SolutionItems) = preProject
 		styles\CHANGELOG.md = styles\CHANGELOG.md
 		styles\GENERAL.md = styles\GENERAL.md
+		styles\GUI.md = styles\GUI.md
+		styles\PULL-REQUESTS.md = styles\PULL-REQUESTS.md
 		styles\RELEASE-NOTES.md = styles\RELEASE-NOTES.md
 		styles\SOURCE.md = styles\SOURCE.md
 		styles\WIKI.md = styles\WIKI.md
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{3AFDAF3D-3293-D3D7-90BF-E0AE437536FE}"
+	ProjectSection(SolutionItems) = preProject
+		DPMBuilder\tests\test_release_recipe.py = DPMBuilder\tests\test_release_recipe.py
+		DPMBuilder\tests\test_shortcut_builder.py = DPMBuilder\tests\test_shortcut_builder.py
+		DPMBuilder\tests\test_theme_builder.py = DPMBuilder\tests\test_theme_builder.py
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "demo", "demo", "{64D95518-6875-1028-FF5E-9BE4F46CB018}"
+	ProjectSection(SolutionItems) = preProject
+		docs\demo\README.md = docs\demo\README.md
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "profiles", "profiles", "{31F9A151-5B4D-245D-4236-91828328C5D4}"
+	ProjectSection(SolutionItems) = preProject
+		docs\demo\profiles\00000000-0000-4000-8000-000000000001.dpm = docs\demo\profiles\00000000-0000-4000-8000-000000000001.dpm
+		docs\demo\profiles\00000000-0000-4000-8000-000000000002.dpm = docs\demo\profiles\00000000-0000-4000-8000-000000000002.dpm
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "engineering", "engineering", "{8DD41F16-490D-2C38-D238-A6F809A5595B}"
+	ProjectSection(SolutionItems) = preProject
+		docs\engineering\ARCHITECTURE.md = docs\engineering\ARCHITECTURE.md
+		docs\engineering\DISPLAY-CONFIGURATION.md = docs\engineering\DISPLAY-CONFIGURATION.md
+		docs\engineering\VARIABLE-REFRESH-RATE.md = docs\engineering\VARIABLE-REFRESH-RATE.md
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "media", "media", "{7F77ADF5-928D-0A20-D39A-87549385C509}"
+	ProjectSection(SolutionItems) = preProject
+		docs\media\Generate-MainWindowShowcase.ps1 = docs\media\Generate-MainWindowShowcase.ps1
+		docs\media\README.md = docs\media\README.md
+		docs\media\showcase-motion-tuner.html = docs\media\showcase-motion-tuner.html
+		docs\media\showcase-motion.json = docs\media\showcase-motion.json
+		docs\media\showcase-reference.html = docs\media\showcase-reference.html
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "main-window", "main-window", "{9174DE98-1134-7C7D-D8A4-9EF0B955746C}"
+	ProjectSection(SolutionItems) = preProject
+		docs\media\main-window\theme-black.png = docs\media\main-window\theme-black.png
+		docs\media\main-window\theme-dark.png = docs\media\main-window\theme-dark.png
+		docs\media\main-window\theme-light.png = docs\media\main-window\theme-light.png
+		docs\media\main-window\theme-rose.png = docs\media\main-window\theme-rose.png
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{AAC35DA5-80A4-D266-39C4-8E09CB2AF73B}"
+	ProjectSection(SolutionItems) = preProject
+		tools\check-dependencies.py = tools\check-dependencies.py
+		tools\test_check_dependencies.py = tools\test_check_dependencies.py
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "examples", "examples", "{63103D56-C4B5-9B8D-CE7C-BD6058A9BFE1}"
+	ProjectSection(SolutionItems) = preProject
+		styles\examples\PULL-REQUEST-CHANGE.md = styles\examples\PULL-REQUEST-CHANGE.md
+		styles\examples\PULL-REQUEST-FEATURE-RELEASE.md = styles\examples\PULL-REQUEST-FEATURE-RELEASE.md
+		styles\examples\PULL-REQUEST-FIX-RELEASE.md = styles\examples\PULL-REQUEST-FIX-RELEASE.md
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "scripts", "scripts", "{2CC63F6F-3827-D953-9E07-A9F78E3F72E1}"
+	ProjectSection(SolutionItems) = preProject
+		.github\scripts\finish-release.ps1 = .github\scripts\finish-release.ps1
 	EndProjectSection
 EndProject
 Global
@@ -125,6 +204,18 @@ Global
 		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|x64.Build.0 = Release|Any CPU
 		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|x86.ActiveCfg = Release|Any CPU
 		{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}.Release|x86.Build.0 = Release|Any CPU
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Debug|Any CPU.ActiveCfg = Release|x64
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Debug|ARM64.ActiveCfg = Release|x64
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Debug|x64.ActiveCfg = Debug|x64
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Debug|x64.Build.0 = Debug|x64
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Debug|x86.ActiveCfg = Debug|Win32
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Debug|x86.Build.0 = Debug|Win32
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Release|Any CPU.ActiveCfg = Release|x64
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Release|ARM64.ActiveCfg = Release|x64
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Release|x64.ActiveCfg = Release|x64
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Release|x64.Build.0 = Release|x64
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Release|x86.ActiveCfg = Release|Win32
+		{B3FEC311-4E5D-4BC3-A6F4-A9E97DDC55B1}.Release|x86.Build.0 = Release|Win32
 		{B1A2C3D4-E5F6-7890-ABCD-EF1234567891}.Debug|Any CPU.ActiveCfg = Debug|x64
 		{B1A2C3D4-E5F6-7890-ABCD-EF1234567891}.Debug|Any CPU.Build.0 = Debug|x64
 		{B1A2C3D4-E5F6-7890-ABCD-EF1234567891}.Debug|ARM64.ActiveCfg = Debug|ARM64
@@ -150,6 +241,30 @@ Global
 		{5D84B1E4-1992-4BC1-932F-DF448709D7F8}.Release|x64.ActiveCfg = Release|x64
 		{5D84B1E4-1992-4BC1-932F-DF448709D7F8}.Release|x64.Build.0 = Release|x64
 		{5D84B1E4-1992-4BC1-932F-DF448709D7F8}.Release|x86.ActiveCfg = Release|x64
+		{6E0529A7-B3A5-4A85-949C-8EB4A908FF1D}.Debug|Any CPU.ActiveCfg = Release|x64
+		{6E0529A7-B3A5-4A85-949C-8EB4A908FF1D}.Debug|ARM64.ActiveCfg = Release|ARM64
+		{6E0529A7-B3A5-4A85-949C-8EB4A908FF1D}.Debug|x64.ActiveCfg = Release|x64
+		{6E0529A7-B3A5-4A85-949C-8EB4A908FF1D}.Debug|x86.ActiveCfg = Release|Win32
+		{6E0529A7-B3A5-4A85-949C-8EB4A908FF1D}.Release|Any CPU.ActiveCfg = Release|x64
+		{6E0529A7-B3A5-4A85-949C-8EB4A908FF1D}.Release|ARM64.ActiveCfg = Release|ARM64
+		{6E0529A7-B3A5-4A85-949C-8EB4A908FF1D}.Release|x64.ActiveCfg = Release|x64
+		{6E0529A7-B3A5-4A85-949C-8EB4A908FF1D}.Release|x86.ActiveCfg = Release|Win32
+		{92B623D6-D79D-42B3-B5CC-063860241D6D}.Debug|Any CPU.ActiveCfg = Release|x64
+		{92B623D6-D79D-42B3-B5CC-063860241D6D}.Debug|ARM64.ActiveCfg = Release|ARM64
+		{92B623D6-D79D-42B3-B5CC-063860241D6D}.Debug|x64.ActiveCfg = Release|x64
+		{92B623D6-D79D-42B3-B5CC-063860241D6D}.Debug|x86.ActiveCfg = Release|Win32
+		{92B623D6-D79D-42B3-B5CC-063860241D6D}.Release|Any CPU.ActiveCfg = Release|x64
+		{92B623D6-D79D-42B3-B5CC-063860241D6D}.Release|ARM64.ActiveCfg = Release|ARM64
+		{92B623D6-D79D-42B3-B5CC-063860241D6D}.Release|x64.ActiveCfg = Release|x64
+		{92B623D6-D79D-42B3-B5CC-063860241D6D}.Release|x86.ActiveCfg = Release|Win32
+		{09ABA692-199D-5EB9-BFFD-3E79A50715C6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{09ABA692-199D-5EB9-BFFD-3E79A50715C6}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{09ABA692-199D-5EB9-BFFD-3E79A50715C6}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{09ABA692-199D-5EB9-BFFD-3E79A50715C6}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{09ABA692-199D-5EB9-BFFD-3E79A50715C6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{09ABA692-199D-5EB9-BFFD-3E79A50715C6}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{09ABA692-199D-5EB9-BFFD-3E79A50715C6}.Release|x64.ActiveCfg = Release|Any CPU
+		{09ABA692-199D-5EB9-BFFD-3E79A50715C6}.Release|x86.ActiveCfg = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -163,6 +278,15 @@ Global
 		{3AF2AD87-98B5-47C8-BA65-158F5855DFF0} = {1613DB26-DDED-4BC9-A633-1200FC369886}
 		{3E669510-6249-4F6B-B23C-8A7FC48F1A6C} = {EFE7AEC1-2D73-4201-9823-1B8562BAEAC1}
 		{645780CD-067B-4009-A2F2-B7A9DBA73C45} = {1613DB26-DDED-4BC9-A633-1200FC369886}
+		{3AFDAF3D-3293-D3D7-90BF-E0AE437536FE} = {3AF2AD87-98B5-47C8-BA65-158F5855DFF0}
+		{64D95518-6875-1028-FF5E-9BE4F46CB018} = {CECB3619-F746-4B0E-8DEE-C14F19944C00}
+		{31F9A151-5B4D-245D-4236-91828328C5D4} = {64D95518-6875-1028-FF5E-9BE4F46CB018}
+		{8DD41F16-490D-2C38-D238-A6F809A5595B} = {CECB3619-F746-4B0E-8DEE-C14F19944C00}
+		{7F77ADF5-928D-0A20-D39A-87549385C509} = {CECB3619-F746-4B0E-8DEE-C14F19944C00}
+		{9174DE98-1134-7C7D-D8A4-9EF0B955746C} = {7F77ADF5-928D-0A20-D39A-87549385C509}
+		{AAC35DA5-80A4-D266-39C4-8E09CB2AF73B} = {1613DB26-DDED-4BC9-A633-1200FC369886}
+		{63103D56-C4B5-9B8D-CE7C-BD6058A9BFE1} = {645780CD-067B-4009-A2F2-B7A9DBA73C45}
+		{2CC63F6F-3827-D953-9E07-A9F78E3F72E1} = {EFE7AEC1-2D73-4201-9823-1B8562BAEAC1}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {0E9B1789-6DB1-43D1-B04E-9D6050328194}

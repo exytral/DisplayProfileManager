@@ -36,6 +36,7 @@ namespace DisplayProfileManager.Tests.Integration
         {
             public bool Registered { get; set; }
             public bool RegisterResult { get; set; } = true;
+            public bool FailAfterFirstRegister { get; set; }
             public bool UnregisterResult { get; set; } = true;
             public bool RestartResult { get; set; } = true;
             public int RegisterCalls { get; private set; }
@@ -50,6 +51,11 @@ namespace DisplayProfileManager.Tests.Integration
             public bool Register(ShellRegistrationMode mode)
             {
                 RegisterCalls++;
+                if (FailAfterFirstRegister && RegisterCalls > 1)
+                {
+                    return false;
+                }
+
                 if (RegisterResult)
                 {
                     Registered = true;
@@ -98,36 +104,42 @@ namespace DisplayProfileManager.Tests.Integration
         public async Task Register_AllPreviousStateAndPersistenceCombinations_CompensateOnlyNewRegistration()
         {
             foreach (bool wasRegistered in new[] { false, true })
-            foreach (bool registerResult in new[] { false, true })
-            foreach (bool loadResult in new[] { false, true })
-            foreach (bool saveResult in new[] { false, true })
             {
-                var warnings = new List<string>();
-                var coordinator = Create(wasRegistered, registerResult, true, loadResult, saveResult, true, out var registrar);
-
-                int exitCode = await coordinator.ExecuteAsync(ShellAction.Register, warnings.Add);
-
-                if (!registerResult)
+                foreach (bool registerResult in new[] { false, true })
                 {
-                    Assert.AreEqual(1, exitCode);
-                    Assert.AreEqual(wasRegistered, registrar.Registered);
-                    Assert.AreEqual(0, registrar.UnregisterCalls);
-                    continue;
-                }
+                    foreach (bool loadResult in new[] { false, true })
+                    {
+                        foreach (bool saveResult in new[] { false, true })
+                        {
+                            var warnings = new List<string>();
+                            var coordinator = Create(wasRegistered, registerResult, true, loadResult, saveResult, true, out var registrar);
 
-                bool persisted = loadResult && saveResult;
-                if (persisted)
-                {
-                    Assert.AreEqual(wasRegistered ? 2 : 0, exitCode);
-                    Assert.IsTrue(registrar.Registered);
-                    Assert.AreEqual(0, registrar.UnregisterCalls);
-                }
-                else
-                {
-                    Assert.AreEqual(1, exitCode);
-                    Assert.AreEqual(wasRegistered, registrar.Registered);
-                    Assert.AreEqual(wasRegistered ? 0 : 1, registrar.UnregisterCalls);
-                    Assert.IsTrue(warnings.Count > 0);
+                            int exitCode = await coordinator.ExecuteAsync(ShellAction.Register, warnings.Add);
+
+                            if (!registerResult)
+                            {
+                                Assert.AreEqual(1, exitCode);
+                                Assert.AreEqual(wasRegistered, registrar.Registered);
+                                Assert.AreEqual(0, registrar.UnregisterCalls);
+                                continue;
+                            }
+
+                            bool persisted = loadResult && saveResult;
+                            if (persisted)
+                            {
+                                Assert.AreEqual(wasRegistered ? 2 : 0, exitCode);
+                                Assert.IsTrue(registrar.Registered);
+                                Assert.AreEqual(0, registrar.UnregisterCalls);
+                            }
+                            else
+                            {
+                                Assert.AreEqual(1, exitCode);
+                                Assert.AreEqual(wasRegistered, registrar.Registered);
+                                Assert.AreEqual(wasRegistered ? 0 : 1, registrar.UnregisterCalls);
+                                Assert.IsTrue(warnings.Count > 0);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -137,28 +149,34 @@ namespace DisplayProfileManager.Tests.Integration
         public async Task Unregister_AllPreviousStateAndPersistenceCombinations_NeverReregistersAfterSuccessfulTeardown()
         {
             foreach (bool wasRegistered in new[] { false, true })
-            foreach (bool unregisterResult in new[] { false, true })
-            foreach (bool loadResult in new[] { false, true })
-            foreach (bool saveResult in new[] { false, true })
             {
-                var warnings = new List<string>();
-                var coordinator = Create(wasRegistered, true, unregisterResult, loadResult, saveResult, true, out var registrar);
-
-                int exitCode = await coordinator.ExecuteAsync(ShellAction.Unregister, warnings.Add);
-
-                Assert.AreEqual(0, registrar.RegisterCalls);
-                if (!unregisterResult)
+                foreach (bool unregisterResult in new[] { false, true })
                 {
-                    Assert.AreEqual(1, exitCode);
-                    Assert.AreEqual(wasRegistered, registrar.Registered);
-                    continue;
-                }
+                    foreach (bool loadResult in new[] { false, true })
+                    {
+                        foreach (bool saveResult in new[] { false, true })
+                        {
+                            var warnings = new List<string>();
+                            var coordinator = Create(wasRegistered, true, unregisterResult, loadResult, saveResult, true, out var registrar);
 
-                Assert.IsFalse(registrar.Registered);
-                Assert.AreEqual(wasRegistered ? 0 : 2, exitCode);
-                if (!(loadResult && saveResult))
-                {
-                    Assert.IsTrue(warnings.Count > 0);
+                            int exitCode = await coordinator.ExecuteAsync(ShellAction.Unregister, warnings.Add);
+
+                            Assert.AreEqual(0, registrar.RegisterCalls);
+                            if (!unregisterResult)
+                            {
+                                Assert.AreEqual(1, exitCode);
+                                Assert.AreEqual(wasRegistered, registrar.Registered);
+                                continue;
+                            }
+
+                            Assert.IsFalse(registrar.Registered);
+                            Assert.AreEqual(wasRegistered ? 0 : 2, exitCode);
+                            if (!(loadResult && saveResult))
+                            {
+                                Assert.IsTrue(warnings.Count > 0);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -191,16 +209,33 @@ namespace DisplayProfileManager.Tests.Integration
 
         [TestMethod]
         [TestCategory("Unit")]
-        public async Task Unregister_FromDeveloperRegistration_RemovesRoutingMode()
+        [DataRow(ShellRegistrationMode.Normal, ShellAction.RegisterDeveloper)]
+        [DataRow(ShellRegistrationMode.Developer, ShellAction.Register)]
+        public async Task Register_SaveFails_RestoresPreviousRoutingMode(ShellRegistrationMode previous, ShellAction action)
         {
-            var coordinator = Create(true, true, true, true, true, true, out var registrar);
-            registrar.Mode = ShellRegistrationMode.Developer;
+            var coordinator = Create(true, true, true, true, false, true, out var registrar);
+            registrar.Mode = previous;
 
-            int exitCode = await coordinator.ExecuteAsync(ShellAction.Unregister, _ => { });
+            int exitCode = await coordinator.ExecuteAsync(action, _ => { });
 
-            Assert.AreEqual(0, exitCode);
-            Assert.IsFalse(registrar.Registered);
-            Assert.AreEqual(ShellRegistrationMode.Normal, registrar.Mode);
+            Assert.AreEqual(1, exitCode);
+            Assert.AreEqual(2, registrar.RegisterCalls);
+            Assert.AreEqual(previous, registrar.Mode);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [DataRow(true, "previous routing mode could not be restored")]
+        [DataRow(false, "compensating unregistration also failed")]
+        public async Task Register_SaveAndUndoFail_WarnsAboutBoth(bool wasRegistered, string expected)
+        {
+            var coordinator = Create(wasRegistered, true, false, true, false, true, out var registrar);
+            registrar.FailAfterFirstRegister = true;
+            var warnings = new List<string>();
+
+            Assert.AreEqual(1, await coordinator.ExecuteAsync(ShellAction.RegisterDeveloper, warnings.Add));
+            Assert.HasCount(2, warnings);
+            StringAssert.Contains(warnings[1], expected);
         }
 
         [TestMethod]

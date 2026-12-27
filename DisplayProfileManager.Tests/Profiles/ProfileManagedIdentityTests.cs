@@ -14,35 +14,18 @@ namespace DisplayProfileManager.Tests.Profiles
     {
         [TestMethod]
         [TestCategory("Unit")]
-        public void TryValidateManagedProfileIdentity_PathLikeId_IsRejectedBeforePathUse()
+        [DataRow(@"..\escape")]
+        [DataRow(@"C:\outside\profile")]
+        [DataRow("not-a-guid")]
+        public void TryValidateManagedProfileIdentity_InvalidId_IsRejectedBeforePathUse(string id)
         {
-            var profile = ValidProfile("..\\escape");
+            var profile = ValidProfile(id);
             var accepted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             bool result = ProfileStore.TryValidateManagedProfileIdentity(ManagedPath(Guid.NewGuid()), profile, accepted, out _);
 
             Assert.IsFalse(result);
             Assert.AreEqual(0, accepted.Count);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void TryValidateManagedProfileIdentity_RootedId_IsRejected()
-        {
-            var profile = ValidProfile(@"C:\outside\profile");
-            var accepted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            Assert.IsFalse(ProfileStore.TryValidateManagedProfileIdentity(ManagedPath(Guid.NewGuid()), profile, accepted, out _));
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void TryValidateManagedProfileIdentity_InvalidGuid_IsRejected()
-        {
-            var profile = ValidProfile("not-a-guid");
-            var accepted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            Assert.IsFalse(ProfileStore.TryValidateManagedProfileIdentity(Path.Combine("Profiles", "not-a-guid.dpm"), profile, accepted, out _));
         }
 
         [TestMethod]
@@ -100,12 +83,15 @@ namespace DisplayProfileManager.Tests.Profiles
             Assert.IsFalse(ProfileStore.TryValidateManagedProfileIdentity(path, profile, accepted, out _));
         }
 
-        private static Profile ValidProfile(string id) => new()
+        private static Profile ValidProfile(string id)
         {
-            Id = id,
-            Name = "Managed",
-            DisplaySettings = []
-        };
+            return new()
+            {
+                Id = id,
+                Name = "Managed",
+                DisplaySettings = []
+            };
+        }
 
         private static string ManagedPath(Guid id) => Path.Combine("Profiles", id.ToString("D") + ".dpm");
     }

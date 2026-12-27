@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using DisplayProfileManager.Integration;
 
 namespace DisplayProfileManager.Tests.Integration
@@ -10,31 +14,36 @@ namespace DisplayProfileManager.Tests.Integration
     {
         [TestMethod]
         [TestCategory("Unit")]
-        public void Overlap_UsesDistinctContentsAndOwnedCleanup()
+        public void Overlap_UsesSeparateFilesAndRemovesThem()
         {
-            var files = new Dictionary<string, string>();
-            var removed = new List<string>();
-            var result = AutoStartService.StageTaskXml("A", () => "fake-A",
-                (p, xml) => files[p] = xml,
-                p =>
+            var paths = new List<string>();
+
+            var result = AutoStartService.RunStagedTaskXml("A", outer =>
+            {
+                paths.Add(outer);
+                Assert.AreEqual(AutoStartOperationResult.Canceled, AutoStartService.RunStagedTaskXml("B", inner =>
                 {
-                    var nested = AutoStartService.StageTaskXml("B", () => "fake-B",
-                        (q, xml) => files[q] = xml,
-                        q =>
-                        {
-                            Assert.AreEqual("A", files[p]);
-                            Assert.AreEqual("B", files[q]);
-                            return AutoStartOperationResult.Success;
-                        },
-                        q => { removed.Add(q); files.Remove(q); });
-                    Assert.AreEqual(AutoStartOperationResult.Success, nested);
-                    Assert.AreEqual("A", files[p]);
-                    return AutoStartOperationResult.Success;
-                },
-                p => { removed.Add(p); files.Remove(p); });
+                    paths.Add(inner);
+                    Assert.AreEqual("A", File.ReadAllText(outer));
+                    Assert.AreEqual("B", File.ReadAllText(inner));
+                    return AutoStartOperationResult.Canceled;
+                }));
+                Assert.ThrowsExactly<InvalidOperationException>(() => AutoStartService.RunStagedTaskXml("C", failed =>
+                {
+                    paths.Add(failed);
+                    throw new InvalidOperationException();
+                }));
+
+                CollectionAssert.AreEqual(new byte[] { 0xFF, 0xFE, 0x41, 0x00 }, File.ReadAllBytes(outer));
+                return AutoStartOperationResult.Success;
+            });
+
             Assert.AreEqual(AutoStartOperationResult.Success, result);
-            CollectionAssert.AreEquivalent(new[] { "fake-A", "fake-B" }, removed);
-            Assert.AreEqual(0, files.Count);
+            Assert.AreEqual(3, paths.Select(Path.GetDirectoryName).Distinct().Count());
+            foreach (string path in paths)
+            {
+                Assert.IsFalse(Directory.Exists(Path.GetDirectoryName(path)), path);
+            }
         }
 
         [TestMethod]
@@ -45,7 +54,9 @@ namespace DisplayProfileManager.Tests.Integration
             {
                 int cleaned = 0;
                 Assert.ThrowsExactly<InvalidOperationException>(() =>
-                    AutoStartService.StageTaskXml("xml", () => "synthetic",
+                    AutoStartService.StageTaskXml(
+                        "xml",
+                        () => "synthetic",
                         (p, xml) => { if (duringWrite) throw new InvalidOperationException(); },
                         p => throw new InvalidOperationException(),
                         p => cleaned++));
@@ -54,9 +65,7 @@ namespace DisplayProfileManager.Tests.Integration
             foreach (var exit in new[] { AutoStartOperationResult.Canceled, AutoStartOperationResult.Failed })
             {
                 int cleaned = 0;
-                var result = AutoStartService.StageTaskXml("xml", () => "synthetic",
-                    (p, xml) => Assert.AreEqual("xml", xml),
-                    p => exit, p => cleaned++);
+                var result = AutoStartService.StageTaskXml("xml", () => "synthetic", (p, xml) => Assert.AreEqual("xml", xml), p => exit, p => cleaned++);
                 Assert.AreEqual(exit, result);
                 Assert.AreEqual(1, cleaned);
             }

@@ -18,11 +18,9 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public async Task WallpaperApplyHelper_RunsBlockingWallpaperWorkOffCallerThread()
         {
-            var delegateStarted = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
+            var delegateStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var releaseDelegate = new ManualResetEventSlim(false);
-            var taskReturned = new TaskCompletionSource<Task<bool>>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
+            var taskReturned = new TaskCompletionSource<Task<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var caller = new Thread(() =>
             {
                 try

@@ -140,7 +140,9 @@ namespace DisplayProfileManager.Audio
                 return guids;
             }
 
-            var fullGuids = System.Text.RegularExpressions.Regex.Matches(input, @"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b");
+            var fullGuids = System.Text.RegularExpressions.Regex.Matches(
+                input,
+                @"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b");
 
             foreach (System.Text.RegularExpressions.Match m in fullGuids)
                 guids.Add(m.Value);
@@ -178,8 +180,7 @@ namespace DisplayProfileManager.Audio
         {
             var sorted = new List<KeyValuePair<string, (string Name, DateTime Discovered)>>(_deviceCache);
 
-            sorted.Sort((a, b) =>
-                a.Value.Discovered.CompareTo(b.Value.Discovered));
+            sorted.Sort((a, b) => a.Value.Discovered.CompareTo(b.Value.Discovered));
 
             for (int i = 0; i < sorted.Count - 100; i++)
                 _deviceCache.Remove(sorted[i].Key);

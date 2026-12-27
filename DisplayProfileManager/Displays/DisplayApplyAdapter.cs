@@ -15,9 +15,13 @@ namespace DisplayProfileManager.Displays
 
         public List<DisplayConfigInfo> GetActiveDisplays() => DisplayConfigService.GetDisplayConfigs();
         public List<DisplayConfigInfo> GetDisplayAddresses() => DisplayConfigService.GetAllPathDisplayAddresses();
-        public bool ApplyTopology(List<DisplayConfigInfo> displays) => DisplayConfigService.ApplyDisplayTopology(displays, _forceTopologyRecovery?.Invoke() == true);
+
+        public Task<bool> ApplyTopologyAsync(List<DisplayConfigInfo> displays) => DisplayConfigService.ApplyDisplayTopologyAsync(displays, _forceTopologyRecovery?.Invoke() == true);
+
         public Task<DisplayConfigService.DisplayConfigApplyResult> ApplyDisplayConfigDetailed(List<DisplayConfigInfo> displays) => DisplayConfigService.ApplyDisplayConfigDetailed(displays, _displayEventTraceEnabled);
+
         public bool ApplyDpi(DisplaySetting setting, DisplayConfigInfo liveDisplay) => DpiScalingAdapter.SetDPIScaling(setting.DeviceName, setting.DpiScaling, liveDisplay);
+
         public bool ApplyAdvancedColor(List<DisplayConfigInfo> displays) => AdvancedColorService.ApplyAdvancedColorState(displays);
         public bool ApplyColorProfiles(List<DisplayConfigInfo> displays) => ColorProfileAdapter.ApplyColorProfiles(displays);
     }

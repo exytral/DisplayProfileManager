@@ -30,7 +30,13 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void Parse_DevNodesChanged_ClassifiesSubtypeWithoutPayload()
         {
-            var result = DisplayEventParser.Parse(1, DateTime.UnixEpoch, 1, DisplayEventNative.WmDeviceChange, new IntPtr(DisplayEventNative.DbtDevNodesChanged), IntPtr.Zero);
+            var result = DisplayEventParser.Parse(
+                1,
+                DateTime.UnixEpoch,
+                1,
+                DisplayEventNative.WmDeviceChange,
+                new IntPtr(DisplayEventNative.DbtDevNodesChanged),
+                IntPtr.Zero);
 
             Assert.AreEqual(nameof(DisplayEventNative.DbtDevNodesChanged), result.SubtypeName);
             Assert.IsNull(result.DeviceInterfacePath);
@@ -79,7 +85,13 @@ namespace DisplayProfileManager.Tests.Displays
                 Marshal.StructureToPtr(header, pointer, false);
                 Marshal.WriteInt32(IntPtr.Add(pointer, headerSize), 2);
 
-                var result = DisplayEventParser.Parse(3, DateTime.UnixEpoch, 3, DisplayEventNative.WmPowerBroadcast, new IntPtr(DisplayEventNative.PbtPowerSettingChange), pointer);
+                var result = DisplayEventParser.Parse(
+                    3,
+                    DateTime.UnixEpoch,
+                    3,
+                    DisplayEventNative.WmPowerBroadcast,
+                    new IntPtr(DisplayEventNative.PbtPowerSettingChange),
+                    pointer);
 
                 Assert.AreEqual(DisplayEventNative.SessionDisplayStatusGuid, result.PowerSettingGuid);
                 Assert.AreEqual(2, result.PowerStateValue);
@@ -120,13 +132,7 @@ namespace DisplayProfileManager.Tests.Displays
                 Marshal.StructureToPtr(header, pointer, false);
                 Marshal.Copy(path.ToCharArray(), 0, IntPtr.Add(pointer, headerSize), path.Length);
 
-                return DisplayEventParser.Parse(
-                    2,
-                    DateTime.UnixEpoch,
-                    2,
-                    DisplayEventNative.WmDeviceChange,
-                    new IntPtr(subtype),
-                    pointer);
+                return DisplayEventParser.Parse(2, DateTime.UnixEpoch, 2, DisplayEventNative.WmDeviceChange, new IntPtr(subtype), pointer);
             }
             finally
             {

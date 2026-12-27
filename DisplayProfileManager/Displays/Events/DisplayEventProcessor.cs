@@ -175,8 +175,7 @@ namespace DisplayProfileManager.Displays.Events
 
                 _applyScopeActive = false;
 
-                var barrier = new TaskCompletionSource<bool>(
-                    TaskCreationOptions.RunContinuationsAsynchronously);
+                var barrier = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 _pendingApplyBarrier = barrier;
                 if (!_channel.Writer.TryWrite(QueuedEvidenceItem.Barrier(_applyScopeGeneration, barrier)))
                 {
@@ -325,10 +324,7 @@ namespace DisplayProfileManager.Displays.Events
 
         private sealed class QueuedEvidenceItem
         {
-            private QueuedEvidenceItem(
-                DisplayRawEvent rawEvent,
-                long scopeGeneration,
-                TaskCompletionSource<bool> barrierCompletion)
+            private QueuedEvidenceItem(DisplayRawEvent rawEvent, long scopeGeneration, TaskCompletionSource<bool> barrierCompletion)
             {
                 RawEvent = rawEvent;
                 ScopeGeneration = scopeGeneration;
@@ -360,9 +356,7 @@ namespace DisplayProfileManager.Displays.Events
             public ValueTask DisposeAsync()
             {
                 var owner = Interlocked.Exchange(ref _owner, null);
-                return owner == null
-                    ? ValueTask.CompletedTask
-                    : new ValueTask(owner.EndApplyEvidenceScopeAsync(_appLifetime));
+                return owner == null ? ValueTask.CompletedTask : new ValueTask(owner.EndApplyEvidenceScopeAsync(_appLifetime));
             }
         }
     }

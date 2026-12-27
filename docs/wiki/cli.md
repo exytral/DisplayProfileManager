@@ -39,7 +39,7 @@ DisplayProfileManager.exe --headless
 
 ### `--theme` "name"
 
-Apply a named theme. With no name, refreshes the current theme. When a running instance is unavailable, a named theme is applied locally; a nameless `--theme` has no effect.
+Apply a named theme. With no name, refreshes the current theme. When no running instance is available, a named theme is saved for the next start, and the process exits unless `--profile` or `--headless` is also given; a nameless `--theme` has no effect.
 
 ```text
 DisplayProfileManager.exe --theme "Theme"
@@ -48,7 +48,7 @@ DisplayProfileManager.exe --theme
 
 ### `--refresh`
 
-Refresh profiles and themes from disk. `--reload` and `-r` are accepted aliases. With no running instance, the command exits without effect.
+Refresh profiles and themes from disk. `--reload` and `-r` are accepted aliases. With no running instance, the command has no effect, but a profile given with it is still applied.
 
 ```text
 DisplayProfileManager.exe --refresh
@@ -130,7 +130,7 @@ For command-bearing secondary invocations, pipe connection waits for the authori
 - `--profile`, `--headless` — forward to an existing authoritative instance; otherwise, the invocation that owns authority applies locally.
 - `--headless` never creates the main window or tray icon.
 - `--theme "Theme"` — forwards to an existing authoritative instance; otherwise, the invocation that owns authority can persist the named theme locally.
-- `--theme` with no name and `--refresh` — require an already running authoritative instance.
+- `--theme` with no name and `--refresh` — require an already running authoritative instance. Without one, they are skipped, and a profile given with them is still applied.
 - `--exit` — requires a running instance; when none is available, the invoking process exits without starting the application.
 
 See [Precedence when flags are combined](#precedence-when-flags-are-combined) above for what happens when multiple flags are given at once.
@@ -209,7 +209,7 @@ Run it from a shortcut in `shell:startup` when automatic Big Picture Mode switch
 
 DPM Shortcut Builder (`DPMShortcutBuilder.pyw`) is a standalone Python tool for creating launch shortcuts that switch a display profile before starting an application and restore a selected profile on exit.
 
-**Requirements:** Python 3.10+ with Tkinter. `pywin32` is required for `.lnk` generation when using the Python version.
+**Requirements:** Python 3.10 or later with Tkinter. `pywin32` is required for `.lnk` generation when using the Python version.
 
 > The release package contains `DPMShortcutBuilder.exe`, `DPMShortcutBuilder.pyw`, the Builder license, and Builder third-party notices. The executable bundles its Python dependencies and does not require a separate Python installation.
 
@@ -220,7 +220,7 @@ DPM Shortcut Builder (`DPMShortcutBuilder.pyw`) is a standalone Python tool for 
 1. Click **"New"** and choose a target application or supported script. The working directory is populated from the target when applicable.
 2. Select the **"Display profile"** to apply before launch.
 3. Select the **"Restore profile on exit"**. It defaults to the profile active when the shortcut starts, or a saved profile can be chosen explicitly.
-4. Add optional **Pre-start applications** to run after the profile switch and before the target launches. Each supports arguments, **"Kill on exit"**, and a delay up to 10.0 seconds.
+4. Add optional **Pre-start applications** to run after the profile switch and before the target launches. Each supports arguments, **"Kill on Exit"**, and a delay up to 10.0 seconds.
 5. Give the shortcut a name and click **"Save"**. Use **"Export .lnk…"** to copy the generated shortcut elsewhere.
 
 The **Launcher integration** panel provides launch strings for Steam, Epic Games, GOG Galaxy, Heroic, Playnite, and Generic / Desktop shortcuts.

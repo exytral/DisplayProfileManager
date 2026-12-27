@@ -6,6 +6,107 @@ For user-facing release notes, see the [GitHub Releases](https://github.com/exyt
 
 ---
 
+<a id="2.4.0"></a>
+## [2.4.0] - 2026-12-27
+
+_[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManager/releases/tag/2.4.0)_
+
+- Adapting [PR #20](https://github.com/exytral/DisplayProfileManager/pull/20) and [PR #21](https://github.com/exytral/DisplayProfileManager/pull/21) by [@datbird](https://github.com/datbird) — per-profile mouse settings and global NVIDIA G-SYNC.
+- Adapting a [commit](https://github.com/datbird/DisplayProfileManager/commit/24005919bb22f10dff1070aca2ec79d7c1d1bde4) by [@datbird](https://github.com/datbird) — audio device matching.
+- Adapting a [commit](https://github.com/Tison6/DisplayProfileManager/commit/1d15b3df75b56638c782b7c92b82832bad30e855) by [@Tison6](https://github.com/Tison6) — display detection on Windows 10.
+
+### feat — per-profile variable refresh rate
+
+- **AMD FreeSync per display** — profiles store **Skip**, **Off**, or **On** independently per display using an optional `isFreeSyncEnabled` Boolean. When available, the native module is called through its own versioned interface. Only unique connected EDID identities with readable state are changed, after topology and NVIDIA settings. Each confirmed change is logged. Failed writes report the same non-blocking **Variable Refresh Rate** warning as G-SYNC. Both vendors share bounded display-return and refresh-rate recovery.
+- **NVIDIA G-SYNC (global mode)** — profiles gain an optional `vrrSettings` section (`enabled`, `mode` = `Off` / `OnFullscreenOnly` / `On`, serialized as strings) for **Off**, **Fullscreen**, and **Fullscreen + Windowed**; `enabled` = `false` is **Skip**. It is applied through NVAPI DRS (`nvapi64.dll`/`nvapi.dll` from the driver, never shipped). Writes the five NVIDIA Control Panel G-SYNC settings in three saves, verifies readback, waits for monitor return on on/off modesets, applies the display configuration once more with `SDC_NO_OPTIMIZATION` when an NVIDIA display uses HDMI (an HDMI 2.1 link can keep a lower rate until the next mode set), and attempts to restore lowered refresh rates only when fresh topology evidence and the recovery deadline permit. Unavailable on non-NVIDIA GPUs; missing driver DLLs report unavailable without throwing. Logic adapted from [GsyncStatusTrayToggle](https://github.com/Fr0stX76/GsyncStatusTrayToggle) by [@Fr0stX76](https://github.com/Fr0stX76) (MIT).
+- **NVIDIA G-SYNC per display model** — each `DisplaySetting` gains an optional `vrrModelAllow` (`DontChange` / `Allow` / `Disallow`) mapping to **Skip**, **Allow**, and **Disallow**, ported from [GsyncStatusTrayToggle](https://github.com/Fr0stX76/GsyncStatusTrayToggle) 1.2.0 (`3ac601c9`, MIT). Applies after display topology and the global G-SYNC switch, only for connected VRR-capable NVIDIA displays and only while G-SYNC is on, using a hidden NVIDIA DRS profile per EDID model (`0xMMMM:0xPPPP`, `CPL_HIDDEN_PROFILE_ID` `0x106D5CFF`, `VRR_MODE_ID` `0x1194F158`) and `NvAPI_DISP_SetAdaptiveSyncData`. Identical EDID models share one choice; conflicting choices in one profile skip that model with a warning; DRS writes occur only on difference through the same `RecoveryWriteGate` persistence check as the global switch; refused or failed writes emit a non-blocking warning without stopping the rest of the profile. Captures live per-model state when readable and **Skip** otherwise; unavailable on non-NVIDIA PCs without failing apply. `ProfileEditWindow` adds a per-display **G-SYNC** checkbox, and **Details** in `MainWindow` shows non-default per-model settings.
+- **Apply ordering and no-admin safety** — After topology succeeds, global G-SYNC, model permissions, and per-display FreeSync run before layout. Display addresses are resolved again even after a driver error. No elevation or manifest change is required; refused writes or backend exceptions set `ProfileApplyResult.VrrSuccess = false` and surface as a non-blocking **Variable Refresh Rate** warning without stopping profile apply.
+- **Displays section UI** — Global G-SYNC is a **Global G-SYNC** segmented button beside **Identify** in the **Displays** header of `ProfileEditWindow`, and each display has **FreeSync** and **G-SYNC** checkboxes beside **Enable**, **Primary**, **HDR**, and **WCG** (**ACM** before Windows 11 24H2). A check means on, an empty box means off, and a dash leaves the setting unchanged. Long display names shorten before the checkboxes. Explanations are tooltips. Controls stay hidden when the hardware does not support them, unless the profile has a saved choice. **Details** in `MainWindow` shows global G-SYNC under **Displays** and each display's saved FreeSync and G-SYNC choices on its card, including every display in a clone group.
+- **Schema compatibility** — Absent or invalid `vrrSettings` values recover to **Skip**.
+
+### feat — per-profile mouse settings
+
+- **Per-profile Windows mouse settings** — profiles gain an optional `mouseSettings` section with independent `Apply*` flags for pointer speed (1-20), vertical wheel lines and horizontal wheel characters (1-100), double-click speed (200-900 ms, `GetDoubleClickTime` / `SPI_SETDOUBLECLICKTIME`), pointer precision, primary-button swap, and mouse trails (0 for off, 2-16, `SPI_GETMOUSETRAILS` / `SPI_SETMOUSETRAILS`; 1 is normalized to 0). Values are applied per-user without elevation through `SystemParametersInfo` with `SPIF_UPDATEINIFILE` after the audio stage. Only checked values that differ from current Windows values or cannot be read are written (`MouseChangePlan`), followed by off-path per-action `WM_SETTINGCHANGE` broadcasts (`SendMessageTimeout`, `SMTO_ABORTIFHUNG`). Failed or throwing mouse writes are non-blocking, set `ProfileApplyResult.MouseSuccess = false`, and surface in the apply warning summary.
+- **Pointer namespace** — the capability lives in `DisplayProfileManager.Pointer` because a `DisplayProfileManager.Mouse` namespace hides WPF's `System.Windows.Input.Mouse` inside the application namespace.
+- **Profile editor and details** — `ProfileEditWindow` adds a **Mouse** section between **Audio** and **Scripts** with per-setting checkboxes, sliders for pointer speed, wheel scrolling, and double-click speed (`PrimarySliderStyle`), each paired with a value box you can type in (`ValueBoxBorderStyle`; out-of-range entries are clamped when committed), segmented buttons for **Pointer Precision**, **Primary Button**, and **Mouse Trails**, and **Load** from current Windows values; the **Details** panel lists configured mouse settings.
+- **Schema compatibility** — `mouseSettings` is optional and absent, null, or malformed values recover to disabled defaults.
+
+### feat — audio device matching
+
+- **Device re-matching** — when a saved endpoint ID is no longer active (new USB port, hub change, driver reinstall), `AudioDeviceMatcher` looks for one connected device with the same name, ignoring the number Windows adds to repeated devices (`2- `). The number in front of a monitor (`3 - `) is ignored only when the container ID shows it is the same unit. The port-independent hardware ID (`PKEY_AudioEndpoint` parent instance path without its last segment, e.g. `USB\VID_1001&PID_1002&MI_00`) identifies the model, and the container ID (`PKEY_Device_ContainerId`) identifies the unit. A device with the same name but different hardware is not used. Ambiguous matches are never guessed. The profile editor selects the matched device when it opens, and the **Details** panel uses the same match.
+- **Device ID capture** — `audioSettings` gains optional `playbackHardwareId`, `captureHardwareId`, `playbackContainerId`, and `captureContainerId`, filled when the profile is saved in the editor. A successful switch also fills them in every profile that has no hardware ID and whose saved endpoint ID is connected, but a switch never stores a device it found by name. Saved details are kept while the device is unplugged or cannot be read. An invalid ID is ignored without losing the rest of `audioSettings`. Profiles with neither ID match by name.
+- **Calmer results** — a device that is already the default for every Windows role is skipped. A saved device with no match is reported as `<name> not connected, skipped` instead of an Audio failure; if Windows cannot list or read every device, only the saved ID is used and anything else is a failure. `ApplyAudioSettings` returns `AudioApplyOutcome`.
+
+### feat — profile storage
+
+- **Profile schema 7** — version 6 profiles are migrated without changing their saved values. The new variable refresh rate and mouse choices start as **Skip** or unchecked, which leaves Windows and driver settings unchanged. Older versions reject profiles saved in the new format.
+
+### feat — lock-key hotkeys
+
+- **Opt-in lock-key hotkeys (`allowLockKeysAsHotkeys`)** — adds an off-by-default **Allow lock keys as hotkeys** setting in **Settings → Global Hotkeys** covering Caps Lock, Num Lock, and Scroll Lock. When enabled, lock keys can be bound as the main key (with or without modifiers) in profile hotkeys and Quick Switch, registered globally, and formatted as readable names (`Caps Lock`, `Num Lock`, `Scroll Lock`); real modifiers remain rejected.
+- **Preserved bindings when disabled** — turning **Allow lock keys as hotkeys** off skips registration for existing lock-key bindings without deleting them and marks them as unavailable in **Settings**, **Details**, profile cards, the tray menu, and the profile editor until re-enabled. Using a lock key as a shortcut may also change its normal lock state.
+
+### fix — display topology application
+
+- **Unplugged displays are refused before anything changes** — when a display that is enabled in the profile sits on a port Windows reports empty (no monitor available, no EDID, and no monitor device, which is also when Windows Settings stops listing it), the whole switch stops before anything changes, with "Not connected: <display>. Nothing was changed." A monitor in deep sleep keeps its EDID and device and still gets the existing wait for it to wake; if Windows cannot read the port, the display is not treated as unplugged. Previously the empty port was kept as a location fallback, so the switch changed displays, failed, and had to roll back. Extends the presence-aware display handling from [2.2.0](#2.2.0).
+- **A failed display stage always stops the switch** — the **Abort the profile application if display configuration fails** setting (`abortOnApplyFailure`) is removed. A topology or layout failure now always stops the switch, so no later stage runs, as the default already did. A saved `false` is ignored. This includes the previous profile's apply during a rollback: a rollback whose displays fail is reported as failed instead of running that profile's later stages and scripts. Rollback after a failed switch stays configurable and no longer depends on the removed setting.
+- **Failed switches show in the window from every source** — a failed switch now sets the status line wherever it was started. It reads, for example, "Failed to switch to 'Profile A' via CLI — display layout failed — rolled back to 'Profile B'". The rollback itself is no longer announced as a separate successful apply. When the display stage stops the switch, the error lists that the rest of the profile was skipped instead of per-setting results that were never attempted.
+
+### fix — hotkey recording
+
+- **Clear pressed but not clicked** — while a shortcut is being recorded, pressing **Clear** and releasing the mouse elsewhere, or right-clicking it, left the recorder waiting for a save that never came, and global hotkeys stayed off until the window closed. `HotkeyEditorControl.AttachClearButton` now cancels the recording when a left press does not become a click, and a right-click no longer affects it. A shortcut recorded while another Quick Switch change is being saved is rejected instead of waiting in the same way.
+
+### fix — command line and startup
+
+- **Profile skipped with `--theme` or `--refresh`** — with no running instance, `--theme` with `--headless` saved the theme and exited without applying the profile, and `--refresh` or a bare `--theme` dropped a profile given with either flag. The profile is now applied (`CliOptions.WantsProfile`, `OnlyActsOnRunningInstance`).
+- **Imported themes ignored by `--theme`** — with no running instance, `--theme` accepted only the built-in themes, because imported ones were not loaded yet. It now also checks the themes folder (`ThemeService.CanSaveTheme`).
+- **Theme shown as System in Settings** — a theme set with `--theme` in different letter case, such as `--theme dark`, was applied, but **Settings** showed **System** as the selected theme. The name is now matched regardless of case (`SettingsWindow.SelectSavedTheme`).
+- **Opening the window during a command-line switch** — when the application is started with `--profile` and launched again before that switch finishes, the second launch's request to show the window now waits until startup has loaded the theme (`MainWindowShowGate`). Previously the window failed to open at that point and only an error was logged.
+
+### fix — display detection
+
+- **Displays missing on Windows 10** — active display detection now leaves `QDC_VIRTUAL_REFRESH_RATE_AWARE` out of its query on Windows 10 and always includes it on Windows 11 (`WithVirtualRefreshRate`). Previously the flag was used whenever a buffer size check accepted it. Windows 10 could accept that check and then reject the query itself with Error 87, leaving no displays.
+
+### fix — profile editor
+
+- **Clone menu keyboard support** — the list of displays to clone can be opened, navigated, chosen, and dismissed from the keyboard. Focus returns to the matching display afterward.
+- **Display order after cloning** — **Clone** and **Break Clone** keep the original display order, including after saving and reopening the profile. Cloned displays still appear together while cloned. The order could previously change after **Load**, after saving a clone, or when two displays shared a device name.
+- **Audio device lists** — rows in the **Output** and **Input** lists use the same hover and selection colors as the other lists.
+- **Profile editor status** — the status text starts empty and changes only after an action, instead of showing a message left over from filling in the fields.
+
+### feat — shared controls
+
+- **Segmented buttons** — **Global G-SYNC**, **Pointer Precision**, **Primary Button**, and **Mouse Trails** in the profile editor use one-click segmented buttons. The highlight slides to the new choice unless Windows animations are off (`SegmentSlideBehavior`).
+- **Check box fade** — check marks fade in and out under the same Windows setting (`SelectionMotion`). The shared style uses existing theme colors, so imported themes need no changes.
+- **Shared control height** — buttons, dropdowns, single-line text boxes, sliders, and segmented buttons in every window take one height from `ControlHeight` in `Base.xaml`, which also holds the button styles the windows used to repeat. Dropdowns and text boxes are slightly shorter than before.
+
+### feat — Check now
+
+- **About "Check now" action** — adds a **Check now** button (`CheckForUpdatesNowButton`) and inline status text (`UpdateCheckStatusTextBlock`) to **Settings → About**, coordinated through `AboutUpdateCheckCoordinator`. Clicking **Check now** invokes `App.CheckForUpdatesAndNotifyAsync(notify: false, force: true, bypassStartupOptOut: true)` and `IUpdateChecker.CheckAsync(bypassStartupOptOut: true)` so users can check for updates even when **Check for updates on startup** is disabled, without updating the automatic-check cache or showing a tray balloon. The button disables with `UiOpacity.Inactive` and guards against re-entrancy while the request is in flight, then reports up-to-date status, a clickable release link for newer versions, or a non-throwing error message on failure. During the three-day cooldown it names the newer release, counts the days left, recommends waiting, and still links to the release; the startup check stays silent until the cooldown ends.
+- **Startup update-check label** — renames `CheckForUpdatesCheckBox` in **Settings → Startup → App Startup** from **Check for new versions on startup** to **Check for updates on startup**.
+
+### build — release packages
+
+- **FreeSync module** — build the x64 and x86 `AmdVrr.dll` from `DisplayProfileManager.AmdVrr/` with a pinned, SHA-256-checked copy of the MIT-licensed AMD ADLX SDK. Verify its machine type. Exclude it from ARM64 packages.
+- **Build dependencies** — use Python 3.15.3 for release tools and check Builder dependency versions against the requirements file.
+- **Promote release workflow** — `promote-release.yml` turns a published prerelease into the latest release without changing its notes, tag, or files, then shortens the previous release's notes. Direct releases use the same script (`.github/scripts/finish-release.ps1`).
+- **Dependency updates** — System.Management moves from 10.0.14 to 10.0.16 and MSTest from 4.5.2 to 4.5.3. Builder release pins move to PyInstaller Community Hooks 2026.11 and packaging 26.4. The build workflows use the current major versions of their GitHub Actions.
+- **Dependency update warnings** — `tools/check-dependencies.py` compares pinned packages, GitHub Actions, and Python with their latest stable releases, and the AMD ADLX SDK with its newest upstream commit. Pull request builds show available updates as warnings without failing.
+- **Package content check** — `validate-package-content.py` now finds build machine paths for every Windows user name; it missed some starting with `r`, `n`, `x`, or `0`. It also rejects leftover build files such as `.pdb` and `.log`.
+
+### test — regression coverage
+
+- **Managed suite — 1,193 → 2,069 tests** — covers FreeSync and G-SYNC recovery, address changes after driver writes, mouse settings, audio device matching, unplugged displays, failed display stages, rollback, schema migration, lock-key registration, and on-demand updates.
+
+### misc — source style and contribution guidance
+
+- **Source style tool** — `tools/Style` applies the mechanical rules in `styles/SOURCE.md` to every file: line width, wrapping, `=>` bodies, braces, early escapes, blank lines, comments above single members, test attributes, XAML attribute alignment, American spelling, serial commas, the application's full name, and the files listed in the solution. `dev-style.ps1` makes the automatic fixes, and the **Check source layout** step in pull request builds fails on any finding, naming the file, line, and rule. `.editorconfig` now reports redundant qualifiers and casts (IDE0001, IDE0002, IDE0004).
+- **Source formatting** — the tool was run over all existing source, much of it written in the 2.3 rewrite, so many files change only in layout, comments, or log wording.
+- **Pull request style** — `styles/PULL-REQUESTS.md` sets one structure for contributions and releases, with filled examples in `styles/examples/`. The pull request template uses the same sections.
+- **Security policy** — `SECURITY.md` says which version gets fixes and how to report a vulnerability privately.
+
+---
+
 <a id="2.3.3"></a>
 ## [2.3.3] - 2026-10-31
 
@@ -17,7 +118,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### test — regression coverage
 
-- **Managed suite — 1,193 tests** — Release/x64 coverage preserves virtual/plain representation selection, route and clone preflight, no-op handling, terminal Error-87 behavior, bounded Error-31 recovery, and verifies that successful setters do not issue the removed post-success topology query.
+- **Managed suite — 1,153 → 1,193 tests** — Release/x64 coverage preserves virtual/plain representation selection, route and clone preflight, no-op handling, terminal Error-87 behavior, bounded Error-31 recovery, and verifies that successful setters do not issue the removed post-success topology query.
 
 ---
 
@@ -123,7 +224,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### test — regression coverage
 
-- **Managed capability regressions — 1,153 cases** — the Release/x64 MSTest suite covers Quick Switch targeting and fallback, per-profile Start Menu shortcut identity, saved-layout geometry, profile editing and migration, immediate default-profile badge updates after settings persistence, settings/hotkey recovery, clone and wallpaper restoration, theme-parser restrictions, and automation boundaries.
+- **Managed suite — 573 → 1,153 tests** — the Release/x64 MSTest suite covers Quick Switch targeting and fallback, per-profile Start Menu shortcut identity, saved-layout geometry, profile editing and migration, immediate default-profile badge updates after settings persistence, settings/hotkey recovery, clone and wallpaper restoration, theme-parser restrictions, and automation boundaries.
 - **Native and packaging regressions** — separate ShellExt and Setup checks exercise bounded native parsing, installer architecture and debug-symbol metadata, and staged-execution safeguards. Builder tests cover atomic saves, generated path/Unicode handling, palette validation, and saved-file auto-apply checks; package guards reject unintended frozen dependencies and unsafe archive content.
 
 <a id="2.2.2"></a>
@@ -171,7 +272,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### test — regression coverage
 
-- **Managed suite — 573 tests** — C#/MSTest coverage exercises profile apply ordering and persistence, managed profile identity/schema migration, adapter-qualified CCD/DPI authorization, live Advanced Color capability and destination semantics, wallpaper transition/rollback ownership, CLI/IPC/shell behavior, themes, script import, and supporting helpers.
+- **Managed suite — 314 → 573 tests** — C#/MSTest coverage exercises profile apply ordering and persistence, managed profile identity/schema migration, adapter-qualified CCD/DPI authorization, live Advanced Color capability and destination semantics, wallpaper transition/rollback ownership, CLI/IPC/shell behavior, themes, script import, and supporting helpers.
 - **Native ShellExt suite — 24 checks** — the standalone JsonReader regression executable covers bounded parsing, UTF-8/escape handling, root semantics, malformed-input rejection, and menu-facing profile extraction independently of the managed suite.
 
 ---
@@ -224,7 +325,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### test — stabilization coverage
 
-- **Regression suite** — focused pure unit coverage was added for profile transactionality, editor isolation, default-reference sequencing, script path validation, hotkey reload reconciliation, CCD query retries, virtual-mode topology preparation, profile schema 5, current-schema profile creation, schema-less upstream-profile compatibility, ICC parsing, settings casing/state, profile load/import boundaries, ID-first profile resolution, and secondary apply-result presentation. The current suite contains 314 tests.
+- **Regression suite — 304 → 314 tests** — focused pure unit coverage was added for profile transactionality, editor isolation, default-reference sequencing, script path validation, hotkey reload reconciliation, CCD query retries, virtual-mode topology preparation, profile schema 5, current-schema profile creation, schema-less upstream-profile compatibility, ICC parsing, settings casing/state, profile load/import boundaries, ID-first profile resolution, and secondary apply-result presentation.
 - **Test-suite audit** — reviewed the test suite and removed 30 redundant, framework-only, historical API-shape, or self-contained simulation cases that did not meaningfully constrain application behavior. Existing production-behavior coverage was retained, with newer production-seam tests covering the relevant topology contracts.
 
 ### misc — contribution policy
@@ -255,11 +356,11 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 ### feat — display engine
 
 - **EDID-based display identity** — `ManufacturerName` and `ProductCodeID` are decoded from `DISPLAYCONFIG_TARGET_DEVICE_NAME`; `ResolveLiveDisplay` prefers captured `TargetId` when EDID matches and otherwise follows the panel to its current connector. Replacement monitors can inherit captured settings when the live identity resolves to the stored display mapping, while EDID-unavailable displays fall back to `TargetId`.
-- **Dynamic refresh preservation** — Windows 11 display queries and applies use `QDC_VIRTUAL_REFRESH_RATE_AWARE` and `SDC_VIRTUAL_REFRESH_RATE_AWARE`, while Windows 10 retains the compatible non-VRR-aware path. `DisplayConfigInfo.SupportsDrr` records capability only; Windows' separate Dynamic refresh rate setting remains outside the application's control.
+- **Dynamic refresh preservation** — Windows 11 display queries and applies use `QDC_VIRTUAL_REFRESH_RATE_AWARE` and `SDC_VIRTUAL_REFRESH_RATE_AWARE`~~, while Windows 10 retains the compatible non-VRR-aware path~~. `DisplayConfigInfo.SupportsDrr` records capability only; Windows' separate Dynamic refresh rate setting remains outside the application's control. *Active display detection still requested virtual refresh rate information on Windows 10, which could leave no displays; resolved in [2.4.0](#2.4.0).*
 
 ### feat — display recovery
 
-- **Configurable apply recovery** — `abortOnApplyFailure` stops the pipeline at display failure and `rollbackAfterApplyFailure` enables recovery; all three recovery settings default to `true`. `rollbackToPreviousProfile` selects between reapplying the previous profile and restoring the pre-apply display snapshot, with snapshot used when no previous profile exists or previous-profile rollback is disabled.
+- **Configurable apply recovery** — `abortOnApplyFailure` stops the pipeline at display failure and `rollbackAfterApplyFailure` enables recovery; all three recovery settings default to `true`. `rollbackToPreviousProfile` selects between reapplying the previous profile and restoring the pre-apply display snapshot, with snapshot used when no previous profile exists or previous-profile rollback is disabled. *`abortOnApplyFailure` removed in [2.4.0](#2.4.0): a failed display stage always stops the switch.*
 - **Clone-aware rollback** — display snapshots preserve shared source IDs, allowing snapshot rollback to reconstruct cloned topology. Topology submission assigns one source ID per clone group and adapter, preserving the clone relationship during rollback.
 - **Unified rollback path** — topology and layout failures reach the same recovery gate, snapshots are captured before mutation when required, and snapshot rollbacks clear the active-profile marker. Previous-profile rollback reuses the normal profile-apply pipeline with `_rollingBack` guard, while snapshot rollback restores display state through the same topology/layout path and therefore receives the same layout recovery behavior.
 
@@ -289,15 +390,15 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### feat — settings
 
-- **Optional update notifications** — startup checks the GitHub API only when `checkForUpdates` is enabled; newer releases are shown after a seven-day release-age threshold and failures remain silent at Debug level.
-- **Debug flags** — `forceApplyFailure`, `forceTopologyRecovery`, `skipSpotlightRepaint`, and `centerIconGrid` provide controlled diagnostic paths for display, recovery, Spotlight, and icon-grid behavior.
+- **Optional update notifications** — startup checks the GitHub API only when `checkForUpdates` is enabled; newer releases are shown after a seven-day release-age threshold and failures remain silent at Debug level. *Release-age threshold reduced to three days in [2.2.2](#2.2.2).*
+- **Debug flags** — `forceApplyFailure`, `forceTopologyRecovery`, `skipSpotlightRepaint`, and `centerIconGrid` provide controlled diagnostic paths for display, recovery, Spotlight, and icon-grid behavior. *`skipSpotlightRepaint` stopped having any effect in [2.2.2](#2.2.2). [2.3.0](#2.3.0) moved `forceApplyFailure` and `forceTopologyRecovery` out of user settings and removed the other two.*
 
 ### fix — display engine
 
 - **DPI scaling validation** — unreadable scaling ranges no longer report false success, unsupported in-range values snap to the nearest supported step, and write results are logged.
 - **DPI scaling targeting** — scaling is resolved against the live display immediately before application when live display configuration is available, dropping reliance on stale device-name match.
-- **Topology recovery for `ERROR_GEN_FAILURE` (31)** — `SDC_TOPOLOGY_SUPPLIED` failures now retry with `SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_SAVE_TO_DATABASE`; `SDC_ALLOW_PATH_ORDER_CHANGES` is omitted from retry while `SDC_VIRTUAL_MODE_AWARE` is retained. This recovers display topologies that Windows has not yet committed to the display configuration database, including cases where changing display identity or EDID causes previously unseen topology to be rejected by the normal database-backed path.
-- **Presence-aware display handling** — `QDC_ALL_PATHS` membership classifies which enabled profile displays are present for stabilization without using transient `targetAvailable` as a presence gate, while `QDC_ONLY_ACTIVE_PATHS` is used by the wait itself to observe active displays. Displays absent from the all-paths snapshot are excluded from the wait without creating separate disconnected-display result state; present displays that are temporarily absent from the active query remain eligible for later polling.
+- **Topology recovery for `ERROR_GEN_FAILURE` (31)** — `SDC_TOPOLOGY_SUPPLIED` failures now retry with `SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_SAVE_TO_DATABASE`; `SDC_ALLOW_PATH_ORDER_CHANGES` is omitted from retry while `SDC_VIRTUAL_MODE_AWARE` is retained. This recovers display topologies that Windows has not yet committed to the display configuration database, including cases where changing display identity or EDID causes previously unseen topology to be rejected by the normal database-backed path. *Replaced in [2.3.1](#2.3.1) with a guarded retry that supplies the full mode array.*
+- **Presence-aware display handling** — `QDC_ALL_PATHS` membership classifies which enabled profile displays are present for stabilization without using transient `targetAvailable` as a presence gate, while `QDC_ONLY_ACTIVE_PATHS` is used by the wait itself to observe active displays. Displays absent from the all-paths snapshot are excluded from the wait without creating separate disconnected-display result state; present displays that are temporarily absent from the active query remain eligible for later polling. *Extended in [2.4.0](#2.4.0): an enabled display on an empty port stops the switch before this wait; monitors in deep sleep are still waited for.*
 - **Deep-sleep layout recovery** — `ApplyDisplayConfig` captures all-paths target presence once, excludes absent displays from the stabilization wait set, defers present displays before the normal `ApplyDisplayLayout`, and preserves the full requested configuration as the layout payload. Layout-stage `ERROR_GEN_FAILURE` (31) invokes the same defer set again and retries the full layout once, allowing transient post-topology states to settle before the second submission.
 - **`VerifyDisplayConfiguration` retired** — the post-failure verifier checked only the coarse live topology state, confirming the expected display enablement and clone-group SourceId sharing. It did not verify requested position, resolution, refresh rate, or other settings, so it could convert a failed layout `SetDisplayConfig` into apparent success. Verifier was removed so failed layout submission remains a failure and follows the normal error and recovery path.
 - **Live-path selection** — `ApplyDisplayLayout` now prefers the active path when `QDC_ALL_PATHS` returns inactive alternates, and mutation path records which entry was live before clearing `Active`. Prevents layout, resolution, rotation, and subsequent live-display lookups from targeting an inactive route.
@@ -313,7 +414,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 - **Settings initialization** — persisted control state is initialized before the window is shown, while loaded-time work reconciles live runtime state. Auto-start reconciliation immediately updates dependent tray-start and auto-start-mode controls when live system state differs from persisted state, while preserving their stored values.
 - **Auto-start state handling** — auto-start operations distinguish `Success`, `Canceled`, and `Failed`; canceled elevated Task Scheduler operations restore prior logical and UI state and show a warning, while other failures remain errors. Persistence failures restore in-memory settings and attempt external rollback, with rollback failure logged explicitly.
 - **Disabled display color-profile state** — selecting a color profile on a disabled display no longer restores full opacity; color-profile control remains visually inactive until the display is enabled.
-- **Unavailable audio devices** — saved playback or capture device that is no longer present is preserved as an unavailable selection rather than silently falling back to another device, remains saveable with its stored ID and name intact, and is shown as unavailable in the editor and Details panel.
+- **Unavailable audio devices** — saved playback or capture device that is no longer present is preserved as an unavailable selection rather than silently falling back to another device, remains saveable with its stored ID and name intact, and is shown as unavailable in the editor and Details panel. *Extended in [2.4.0](#2.4.0): a device that only got a new ID is found again by name and hardware, and one that is not connected is skipped instead of reported as an audio failure.*
 - **UI opacity semantics** — recurring inactive application-state opacity is centralized through `UiOpacity`; inactive startup-profile selector now uses shared inactive value, and disabled-display Details hierarchy uses local named opacity constant.
 
 ### fix — profile management
@@ -335,10 +436,10 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 ### fix — CLI
 
 - **Headless execution** — `--headless` resolves profiles independently and always exits with status `0` or `1` after applying, without falling through into the normal UI startup on failure.
-- **Graceful application shutdown** — `--exit` is exact-match terminal command that forwards `CMD:EXIT` to the running instance and exits without starting DPM when no instance is available. Returns status `0` when command is delivered and `2` when no running instance is found.
+- **Graceful application shutdown** — `--exit` is exact-match terminal command that forwards `CMD:EXIT` to the running instance and exits without starting the application when no instance is available. Returns status `0` when command is delivered and `2` when no running instance is found.
 - **IPC command ordering** — `PROFILE:{profile}` is constructed once after argument parsing so combined `--headless --profile` invocations cannot queue duplicates.
 - **Pipe serialization** — `.Task.Unwrap()` ensures each IPC command finishes before the next connection is accepted.
-- **CLI settings fallback** — `--theme` skips saving when `LoadSettingsAsync()` fails instead of persisting blank defaults.
+- **CLI settings fallback** — `--theme` skips saving when `LoadSettingsAsync()` fails instead of persisting blank defaults. *Imported themes are accepted again in [2.4.0](#2.4.0).*
 
 ### fix — settings
 
@@ -381,7 +482,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### test — MSTest v4
 
-- **Test suite — 304 tests** — expanded from the 173-test suite in [2.1.0](#2.1.0) with coverage for CLI parsing, clone restoration, display grouping, key conversion, natural sorting, duplicate naming, profile deserialization recovery, deferred hardware self-healing, settings recovery, update checking, wallpaper state, EDID identity, configurable rollback, live display resolution, and related profile-model behavior.
+- **Test suite — 173 → 304 tests** — expanded since [2.1.0](#2.1.0) with coverage for CLI parsing, clone restoration, display grouping, key conversion, natural sorting, duplicate naming, profile deserialization recovery, deferred hardware self-healing, settings recovery, update checking, wallpaper state, EDID identity, configurable rollback, live display resolution, and related profile-model behavior.
 - **MSTest upgrade** — `MSTest` 3.6.3 moves to 4.3.3 metapackage; existing assertion set requires no compatibility changes.
 
 ### misc — repository maintenance
@@ -415,7 +516,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### fix — profile editor
 
-- **Display setting changes discarded on save for all independent displays** — `GetDisplaySettings()` incorrectly treated every independent display as though it should read restored values from the model rather than current editor controls, so resolution, refresh rate, rotation, and DPI changes were silently discarded on save. Ambiguity came from deriving `useOwnParams` from `!IsCloneSource && CloneGroupId == ""`, which is true for independent displays as well as the post-`BreakClone()` case it was intended to identify. Fixed by replacing that derivation with an explicit `[JsonIgnore]` `UseRestoredParams` flag on `DisplaySetting`; `BreakClone()` sets it on attached members after restoring their pre-clone state, while other code paths leave it false, so independent displays read from the controls and restored clone members read from the model.
+- **Display setting changes discarded on save for all independent displays** — `GetDisplaySettings()` incorrectly treated every independent display as though it should read restored values from the model rather than current editor controls, so resolution, refresh rate, rotation, and DPI changes were silently discarded on save. Ambiguity came from deriving `useOwnParams` from `!IsCloneSource && CloneGroupId == ""`, which is true for independent displays as well as the post-`BreakClone()` case it was intended to identify. Fixed by replacing that derivation with an explicit `[JsonIgnore]` `OriginalSettings` flag on `DisplaySetting`; `BreakClone()` sets it on attached members after restoring their pre-clone state, while other code paths leave it false, so independent displays read from the controls and restored clone members read from the model. *Restored clone values limited to the first rebuild in [2.3.0](#2.3.0), so later edits are saved.*
 
 ### fix — display
 
@@ -516,7 +617,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### test — unit tests
 
-- **Test suite — 173 tests** — reduced from the 212-test suite in [2.0.2](#2.0.2) through removal of obsolete clone-validation and dead-method coverage, elimination of duplicate profile-manager tests, and cleanup of one unused `GetHashCode` test, while adding coverage for new `Script` model and color-profile/ACM defaults.
+- **Test suite — 212 → 173 tests** — reduced since [2.0.2](#2.0.2) through removal of obsolete clone-validation and dead-method coverage, elimination of duplicate profile-manager tests, and cleanup of one unused `GetHashCode` test, while adding coverage for new `Script` model and color-profile/ACM defaults.
 
 ### misc — application and tooling
 
@@ -552,6 +653,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 - **Details panel inline icon** — `18×18` icon appears right of the profile name when a custom icon is set.
 - **Profile editor icon picker** — full-width row between name/hotkey and Display settings. Label, `32×32` preview, filename, and Import action filtered to `.ico`; imported files are copied into icon sandbox via `IconHelper.ImportIconAsync`. Scrollable `41×41` toggle grid shows all icons in sandbox; clicking selects, clicking again deselects. Clear removes icon assignment without deleting the file.
 - **`IconHelper`** — new helper owning Icons sandbox: path resolution and traversal rejection, icon loading and caching, importing, and enumeration. Cache entries auto-evict when source file is modified externally.
+- **Icon import in the main window** — **Import** also accepts `.ico` files. *Removed in [2.3.0](#2.3.0).*
 - **`ProfileIconConverter`** — converter mapping bare icon filenames to `ImageSource` for list-card binding.
 - **`ProfileViewModel.Icon`** — pass-through to `Profile.Icon` required for list-card binding.
 
@@ -664,7 +766,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### refactor — tests
 
-- **Test suite — 212 tests** — expanded from the 200-test suite in [2.0.0](#2.0.0).
+- **Test suite — 200 → 212 tests** — expanded since [2.0.0](#2.0.0).
 - **Test files reorganized** — `ProfileManagerInMemoryTests.cs` becomes `ProfileManagerTests.cs`, `SourceIdNormalizationTests.cs` becomes `DisplayConfigNormalizationTests.cs`, and `ApplyProfileScriptLogicTests` moves into `ProfileTests.cs` because it tests `Profile` model behavior. `ScriptHelperTests.cs` added for script parsing and process-launch helpers.
 - **Default-value coverage attribution corrected** — `NativeWidth`, `NativeHeight`, and `SchemaVersion` default-value tests are now in `ProfileTests.cs`, removed from `DisplaySettingTests.cs`.
 
@@ -697,7 +799,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 - **Fuzzy flag matching** — flags are matched by prefix against full name.
 - **`--tray`** — start minimized to tray *(retained from [v1.0.0](#v1.0.0)).*
 - **`--refresh`/`--reload`/`-r`** — rescans profiles and themes folder and reapplies current theme, equivalent to pressing the **Refresh** button. Does not re-apply active display profile. Designed to support external tools, such as DPM Theme Builder, that modify theme files and need to signal the running instance to pick up changes.
-- **`--theme`/`-t` + "name"** — apply named theme. With no argument, resolves and refreshes the currently active theme. With no running instance, writes the theme to `Settings.json` and exits cleanly.
+- **`--theme`/`-t` + "name"** — apply named theme. With no argument, resolves and refreshes the currently active theme. With no running instance, writes the theme to `Settings.json` and exits cleanly. *Since [2.2.0](#2.2.0), only a theme that is already loaded is saved, so imported themes are refused.*
 - **`--profile`/`-p` + "name/ID"** — apply named profile. With no argument, resolves and reapplies the currently active profile.
 - **`--headless`/`-h` + "name/ID"** — apply profile and exit without launching main app. With no argument, reapplies the current active profile headlessly.
 - **IPC via named pipe (`DPM_ProfilePipe`)** — all commands are attempted against the running instance first via pipe. Falls back to local execution only if IPC fails.
@@ -708,7 +810,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 - **Theming engine rebuilt** — control styles now live in shared `Base.xaml`; individual theme files contain only brush and color definitions. Base `Color` keys (`BackgroundColor`, `SurfaceColor`, `BorderColor`, `HoverColor`, `AccentColor`) are defined per theme, reducing per-theme boilerplate while allowing granular brush-level overrides.
 - **Live theme list** — `ThemeHelper.AvailableThemes` dynamically built from both built-in themes and user themes folder. Settings dropdown populates from this list at runtime rather than from a hardcoded enum. *Reworked in [2.2.0](#2.2.0) to also repopulate after opening dropdown.*
 - **`ThemeHelper.RefreshThemes`** — rescans themes folder, re-registers all available themes, and reapplies current theme unconditionally. Covers live edits, additions, and deletions without restart.
-- **Custom theme import** — **Import** button in main window accepts `.xaml` theme files in addition to `.dpm` profile files, validates required brush keys before copying them to themes folder, then applies and persists theme immediately.
+- **Custom theme import** — **Import** button in main window accepts `.xaml` theme files in addition to `.dpm` profile files, validates required brush keys before copying them to themes folder, then applies and persists theme immediately. *Main-window button removed, and themes restricted to declarative resources, in [2.3.0](#2.3.0).*
 - **Theme persists after import** — `SetThemeAsync` is called after `ImportThemeAsync` to ensure the newly imported theme is active and saved.
 - **Refresh button** — rescans theme folder and reloads profiles while reapplying current theme.
 - **User themes folder** — `.xaml` color files loaded from `%AppData%\DisplayProfileManager\Themes\`; built-in theme names can be overridden by user files of the same name. `System` is reserved and protected.
@@ -731,7 +833,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 - **Edit/Delete relocated** — moved to Details panel header, right-aligned and hidden when no profile is selected.
 - **Export deprecated** — button remains in code but is collapsed. *Fully removed in [2.1.0](#2.1.0).*
 - **Duplicate relocated** — moved to Profiles panel header alongside **Import**/**Create**, hidden when no profile is selected.
-- **Import button** — accepts both `.dpm` profile files and `.xaml` theme files, branches on extension, and validates each type.
+- **Import button** — accepts both `.dpm` profile files and `.xaml` theme files, branches on extension, and validates each type. *Removed in [2.3.0](#2.3.0).*
 - **Description capped at 3 display lines** — truncated with `CharacterEllipsis` in Profile list. Uncapped descriptions previously allowed profile list items to expand arbitrarily.
 - **Custom scrollbar style** — thin overlay-style thumb, click-to-jump via `PART_PageUp`/`PART_PageDown` repeat buttons, with separate vertical/horizontal templates; arrow buttons removed.
 - **Horizontal scroll removed from profile list** — replaced with text wrapping by disabling horizontal scrollbar.
@@ -769,7 +871,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### test — unit tests
 
-- **Test suite — 200 tests** — expanded from the 41-test baseline in [v1.4.0](#v1.4.0) alongside display-engine rewrite, adding regression coverage for hotkey configuration, profile model, display settings, LUID parsing, SourceId normalization, clone topology, and in-memory profile-manager operations.
+- **Test suite — 41 → 200 tests** — expanded since the baseline in [v1.4.0](#v1.4.0) alongside display-engine rewrite, adding regression coverage for hotkey configuration, profile model, display settings, LUID parsing, SourceId normalization, clone topology, and in-memory profile-manager operations.
 - **Existing tests updated for rewritten display engine** — clone-group topology, clone-group validation, and `DISPLAYCONFIG_PATH_SOURCE_INFO` bit-encoding coverage were updated to reflect new API boundaries: `EnableDisplays` consolidation into `ApplyDisplayTopology`, `ValidateCloneGroups` moving from `ProfileManager` to `DisplayConfigHelper`, and removal of `SourceModeInfoIdx` and `CloneGroupId` from the P/Invoke struct.
 
 ### misc — application and tooling
@@ -941,7 +1043,7 @@ _[zac15987/DisplayProfileManager](https://github.com/zac15987/DisplayProfileMana
 - **Multi-monitor display profile management** — resolution, refresh rate, and DPI per display.
 - **System tray integration** — dynamic context menu for quick profile switching.
 - **Profile storage as individual JSON `.dpm` files** — in `%APPDATA%\DisplayProfileManager\Profiles\`.
-- **Profile management** — add, edit, duplicate, delete, and ~~export~~ profiles. *Export was removed in [2.0.0](#2.0.0).*
+- **Profile management** — add, edit, duplicate, delete, and ~~export~~ profiles. *Export was hidden in [2.0.0](#2.0.0).*
 - **Light, Dark, and System themes** — WPF `ResourceDictionary` based, with dynamic switching and Windows theme detection. *Theme framework was substantially rewritten in [2.0.0](#2.0.0).*
 - **Monitor-specific resolution and refresh-rate detection** — editor shows only supported values.
 - **Readable monitor names** — WMI provides human-readable monitor names.
@@ -952,7 +1054,7 @@ _[zac15987/DisplayProfileManager](https://github.com/zac15987/DisplayProfileMana
 - **Windows 11 Snap Layouts support** — via `WM_NCHITTEST`.
 - **Custom native-style window chrome** — across all windows.
 - **Single instance enforcement** — via a named mutex.
-- **Print Screen detection for profile switching** — included in the initial release. *Removed in [v1.1.0](#v1.1.0).*
+- **Print Screen detection** — pressing Print Screen opens the Snipping Tool. *Removed in [v1.2.0](#v1.2.0).*
 - **Per-monitor DPI awareness (V2)** — declared in manifest.
 
 > **Note:** display topology and mode application initially used legacy `ChangeDisplaySettings` API. Display-state reads moved to `QueryDisplayConfig` in [v1.2.0](#v1.2.0), and display mode application was later rebuilt around `SetDisplayConfig`. GDI remained where CCD had no equivalent: `EnumDisplaySettings` enumerates supported resolutions and refresh rates, while `EnumDisplayDevices` supplies device names and interface paths used by other subsystems. Both call types remain in use.

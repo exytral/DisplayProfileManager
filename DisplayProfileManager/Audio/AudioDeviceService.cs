@@ -14,10 +14,29 @@ namespace DisplayProfileManager.Audio
     {
         private static readonly Logger _logger = LoggerHelper.GetLogger();
 
+        private readonly Func<DeviceType, AudioDeviceList> _getDevices;
+        private readonly Func<DeviceType, string, bool> _isDefaultForEveryRole;
+        private readonly Func<DeviceType, string, bool> _setDefaultDevice;
+
+        public AudioDeviceService() : this(ReadActiveDevices, IsDefaultForEveryRole, SetDefaultDevice) { }
+
+        internal AudioDeviceService(
+            Func<DeviceType, AudioDeviceList> getDevices,
+            Func<DeviceType, string, bool> isDefaultForEveryRole,
+            Func<DeviceType, string, bool> setDefaultDevice)
+        {
+            _getDevices = getDevices;
+            _isDefaultForEveryRole = isDefaultForEveryRole;
+            _setDefaultDevice = setDefaultDevice;
+        }
+
         private static IMMDeviceEnumerator CreateEnumerator() => (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
 
-        internal static string GetDeviceFriendlyName(IMMDevice device)
+        internal static bool TryGetStringProperty(IMMDevice device, PROPERTYKEY propertyKey, string label, out string value) => TryGetProperty(device, propertyKey, label, VtLpwstr, Marshal.PtrToStringUni, out value);
+
+        private static bool TryGetProperty<T>(IMMDevice device, PROPERTYKEY propertyKey, string label, ushort type, Func<IntPtr, T> read, out T value)
         {
+            value = default;
             IPropertyStore store = null;
             PROPVARIANT pv = default;
             bool ownsValue = false;
@@ -27,32 +46,38 @@ namespace DisplayProfileManager.Audio
                 int hr = device.OpenPropertyStore(StgmRead, out store);
                 if (hr < 0 || store == null)
                 {
-                    _logger.Warn($"Skipping device friendly name read -> OpenPropertyStore failed (0x{hr:X8})");
-                    return null;
+                    _logger.Warn($"Skipping device {label} read -> OpenPropertyStore failed (0x{hr:X8})");
+                    return false;
                 }
 
-                var key = PKEY_Device_FriendlyName;
-                hr = store.GetValue(ref key, out pv);
+                hr = store.GetValue(ref propertyKey, out pv);
                 if (hr < 0)
                 {
                     // A failed call does not transfer ownership of the output value
                     pv = default;
-                    _logger.Warn($"Skipping device friendly name read -> GetValue failed (0x{hr:X8})");
-                    return null;
+                    _logger.Warn($"Skipping device {label} read -> GetValue failed (0x{hr:X8})");
+                    return false;
                 }
 
                 ownsValue = true;
-                if (pv.vt != VtLpwstr || pv.pwszVal == IntPtr.Zero)
+                if (pv.vt == VtEmpty)
                 {
-                    return null;
+                    return true;
                 }
 
-                return Marshal.PtrToStringUni(pv.pwszVal);
+                if (pv.vt != type || pv.pwszVal == IntPtr.Zero)
+                {
+                    _logger.Warn($"Skipping device {label} read -> unexpected value type {pv.vt}");
+                    return false;
+                }
+
+                value = read(pv.pwszVal);
+                return true;
             }
             catch (Exception ex)
             {
-                _logger.Warn(ex, "Failed to read device friendly name from property store");
-                return null;
+                _logger.Warn(ex, $"Failed to read device {label} from property store");
+                return false;
             }
             finally
             {
@@ -64,66 +89,75 @@ namespace DisplayProfileManager.Audio
             }
         }
 
-        private static AudioDeviceInfo DeviceToInfo(IMMDevice device, DeviceType type)
+        internal static AudioDeviceInfo DeviceToInfo(IMMDevice device, DeviceType type, out bool complete, Func<string, string> getBluetoothName = null)
         {
             Marshal.ThrowExceptionForHR(device.GetId(out var id));
             Marshal.ThrowExceptionForHR(device.GetState(out var state));
 
-            var friendlyName = GetDeviceFriendlyName(device);
-            // Bluetooth devices sometimes surface as "Unknown" — try WMI correlation
-            if (string.IsNullOrEmpty(friendlyName) || friendlyName.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
-                friendlyName = AudioDeviceNameResolver.TryGetBluetoothName(id) ?? friendlyName;
-            if (!string.IsNullOrEmpty(friendlyName) && !friendlyName.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
+            TryGetStringProperty(device, PKEY_Device_FriendlyName, "friendly name", out string friendlyName);
+            bool nameRead = !string.IsNullOrEmpty(friendlyName) && !friendlyName.Equals("Unknown", StringComparison.OrdinalIgnoreCase);
+            if (!nameRead)
+                friendlyName = (getBluetoothName ?? AudioDeviceNameResolver.TryGetBluetoothName)(id);
+            if (friendlyName != null)
                 AudioDeviceNameResolver.CacheDeviceName(id, friendlyName);
+
+            bool hardwareRead = TryGetStringProperty(device, PKEY_AudioEndpoint_ParentInstancePath, "parent instance path", out string instancePath);
+            bool containerRead = TryGetProperty(device, PKEY_Device_ContainerId, "container ID", VtClsid, Marshal.PtrToStructure<Guid>, out Guid containerId);
+            complete = nameRead && hardwareRead && containerRead;
 
             return new AudioDeviceInfo
             {
                 Id = id,
                 Name = friendlyName,
-                SystemName = friendlyName,
+                SystemName = nameRead ? friendlyName : null,
+                HardwareId = hardwareRead ? AudioDeviceMatcher.ToHardwareId(instancePath) : null,
+                ContainerId = containerRead ? AudioDeviceMatcher.ToContainerId(containerId) : null,
                 IsActive = state == DeviceStateActive,
                 Type = type
             };
         }
 
-        public List<AudioDeviceInfo> GetPlaybackDevices()
+        public AudioDeviceList GetDevices(DeviceType type) => _getDevices(type);
+
+        private static AudioDeviceList ReadActiveDevices(DeviceType type)
         {
             var devices = new List<AudioDeviceInfo>();
+            bool complete = true;
             IMMDeviceEnumerator enumerator = null;
             IMMDeviceCollection collection = null;
 
             try
             {
                 enumerator = CreateEnumerator();
+                Marshal.ThrowExceptionForHR(enumerator.EnumAudioEndpoints(GetDataFlow(type), DeviceStateActive, out collection));
+                Marshal.ThrowExceptionForHR(collection.GetCount(out var count));
 
-                if (enumerator.EnumAudioEndpoints(EDataFlow.Render, DeviceStateActive, out collection) >= 0 && collection != null)
+                for (uint i = 0; i < count; i++)
                 {
-                    Marshal.ThrowExceptionForHR(collection.GetCount(out var count));
+                    IMMDevice device = null;
 
-                    for (uint i = 0; i < count; i++)
+                    try
                     {
-                        IMMDevice device = null;
-
-                        try
-                        {
-                            if (collection.Item(i, out device) >= 0 && device != null)
-                                devices.Add(DeviceToInfo(device, DeviceType.Playback));
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.Error(ex, "Error processing playback device");
-                        }
-                        finally
-                        {
-                            if (device != null)
-                                Marshal.ReleaseComObject(device);
-                        }
+                        Marshal.ThrowExceptionForHR(collection.Item(i, out device));
+                        devices.Add(DeviceToInfo(device, type, out bool deviceComplete));
+                        complete &= deviceComplete;
+                    }
+                    catch (Exception ex)
+                    {
+                        complete = false;
+                        _logger.Error(ex, $"Error processing {GetLabel(type)} device");
+                    }
+                    finally
+                    {
+                        if (device != null)
+                            Marshal.ReleaseComObject(device);
                     }
                 }
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "GetPlaybackDevices failed");
+                complete = false;
+                _logger.Error(ex, $"Listing {GetLabel(type)} devices failed");
             }
             finally
             {
@@ -134,60 +168,61 @@ namespace DisplayProfileManager.Audio
                     Marshal.ReleaseComObject(enumerator);
             }
 
-            return devices;
+            return new AudioDeviceList(devices, complete);
         }
 
-        public List<AudioDeviceInfo> GetCaptureDevices()
+        private static EDataFlow GetDataFlow(DeviceType type) => type == DeviceType.Playback ? EDataFlow.Render : EDataFlow.Capture;
+
+        private static string GetLabel(DeviceType type) => type == DeviceType.Playback ? "playback" : "capture";
+
+        private static bool IsDefaultForEveryRole(DeviceType type, string deviceId)
         {
-            var devices = new List<AudioDeviceInfo>();
             IMMDeviceEnumerator enumerator = null;
-            IMMDeviceCollection collection = null;
 
             try
             {
                 enumerator = CreateEnumerator();
-                if (enumerator.EnumAudioEndpoints(EDataFlow.Capture, DeviceStateActive, out collection) >= 0 && collection != null)
+                return IsDefaultForEveryRole(enumerator, type, deviceId);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, $"Default {GetLabel(type)} device could not be read; setting it again");
+                return false;
+            }
+            finally
+            {
+                if (enumerator != null)
+                    Marshal.ReleaseComObject(enumerator);
+            }
+        }
+
+        internal static bool IsDefaultForEveryRole(IMMDeviceEnumerator enumerator, DeviceType type, string deviceId)
+        {
+            foreach (var role in Enum.GetValues<ERole>())
+            {
+                IMMDevice device = null;
+
+                try
                 {
-                    Marshal.ThrowExceptionForHR(collection.GetCount(out var count));
-
-                    for (uint i = 0; i < count; i++)
+                    if (enumerator.GetDefaultAudioEndpoint(GetDataFlow(type), role, out device) < 0 ||
+                        device == null ||
+                        device.GetId(out string id) < 0 ||
+                        !string.Equals(id, deviceId, StringComparison.OrdinalIgnoreCase))
                     {
-                        IMMDevice device = null;
-
-                        try
-                        {
-                            if (collection.Item(i, out device) >= 0 && device != null)
-                                devices.Add(DeviceToInfo(device, DeviceType.Capture));
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.Error(ex, "Error processing capture device");
-                        }
-                        finally
-                        {
-                            if (device != null)
-                                Marshal.ReleaseComObject(device);
-                        }
+                        return false;
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ex, "GetCaptureDevices failed");
-            }
-            finally
-            {
-                if (collection != null)
-                    Marshal.ReleaseComObject(collection);
-
-                if (enumerator != null)
-                    Marshal.ReleaseComObject(enumerator);
+                finally
+                {
+                    if (device != null)
+                        Marshal.ReleaseComObject(device);
+                }
             }
 
-            return devices;
+            return true;
         }
 
-        public AudioDeviceInfo GetDefaultPlaybackDevice()
+        public AudioDeviceInfo GetDefaultDevice(DeviceType type)
         {
             IMMDeviceEnumerator enumerator = null;
             IMMDevice device = null;
@@ -196,47 +231,16 @@ namespace DisplayProfileManager.Audio
             {
                 enumerator = CreateEnumerator();
 
-                if (enumerator.GetDefaultAudioEndpoint(EDataFlow.Render, ERole.Console, out device) < 0 || device == null)
+                if (enumerator.GetDefaultAudioEndpoint(GetDataFlow(type), ERole.Console, out device) < 0 || device == null)
                 {
                     return null;
                 }
 
-                return DeviceToInfo(device, DeviceType.Playback);
+                return DeviceToInfo(device, type, out _);
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "GetDefaultPlaybackDevice failed");
-                return null;
-            }
-            finally
-            {
-                if (device != null)
-                    Marshal.ReleaseComObject(device);
-
-                if (enumerator != null)
-                    Marshal.ReleaseComObject(enumerator);
-            }
-        }
-
-        public AudioDeviceInfo GetDefaultCaptureDevice()
-        {
-            IMMDeviceEnumerator enumerator = null;
-            IMMDevice device = null;
-
-            try
-            {
-                enumerator = CreateEnumerator();
-
-                if (enumerator.GetDefaultAudioEndpoint(EDataFlow.Capture, ERole.Console, out device) < 0 || device == null)
-                {
-                    return null;
-                }
-
-                return DeviceToInfo(device, DeviceType.Capture);
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ex, "GetDefaultCaptureDevice failed");
+                _logger.Error(ex, $"Reading the default {GetLabel(type)} device failed");
                 return null;
             }
             finally
@@ -282,14 +286,8 @@ namespace DisplayProfileManager.Audio
             }
         }
 
-        public bool SetDefaultPlaybackDevice(string deviceId)
+        private static bool SetDefaultDevice(DeviceType type, string deviceId)
         {
-            if (string.IsNullOrEmpty(deviceId))
-            {
-                _logger.Warn("SetDefaultPlaybackDevice called with null/empty ID");
-                return false;
-            }
-
             IMMDeviceEnumerator enumerator = null;
             IMMDevice device = null;
 
@@ -299,23 +297,21 @@ namespace DisplayProfileManager.Audio
 
                 if (enumerator.GetDevice(deviceId, out device) < 0 || device == null)
                 {
-                    _logger.Warn($"Playback device not found: {deviceId}");
+                    _logger.Warn($"Default {GetLabel(type)} device not found: {deviceId}");
                     return false;
                 }
 
-                var result = SetDefaultEndpoint(deviceId);
-
-                if (result)
+                if (!SetDefaultEndpoint(deviceId))
                 {
-                    string id = device.GetId(out var resolvedId) < 0 || resolvedId == null ? deviceId : resolvedId;
-                    _logger.Info($"Set default playback device: {AudioDeviceNameResolver.GetCachedName(id) ?? deviceId}");
+                    return false;
                 }
 
-                return result;
+                _logger.Info($"Set default {GetLabel(type)} device: {AudioDeviceNameResolver.GetCachedName(deviceId) ?? deviceId}");
+                return true;
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, $"SetDefaultPlaybackDevice failed: {deviceId}");
+                _logger.Error(ex, $"Setting the default {GetLabel(type)} device failed: {deviceId}");
                 return false;
             }
             finally
@@ -328,105 +324,69 @@ namespace DisplayProfileManager.Audio
             }
         }
 
-        public bool SetDefaultCaptureDevice(string deviceId)
+        public AudioApplyOutcome ApplyAudioSettings(AudioSetting audioSettings)
         {
-            if (string.IsNullOrEmpty(deviceId))
-            {
-                _logger.Warn("SetDefaultCaptureDevice called with null/empty ID");
-                return false;
-            }
-
-            IMMDeviceEnumerator enumerator = null;
-            IMMDevice device = null;
-
-            try
-            {
-                enumerator = CreateEnumerator();
-
-                if (enumerator.GetDevice(deviceId, out device) < 0 || device == null)
-                {
-                    _logger.Warn($"Capture device not found: {deviceId}");
-                    return false;
-                }
-
-                var result = SetDefaultEndpoint(deviceId);
-
-                if (result)
-                {
-                    string id = device.GetId(out var resolvedId) < 0 || resolvedId == null ? deviceId : resolvedId;
-                    _logger.Info($"Set default capture device: {AudioDeviceNameResolver.GetCachedName(id) ?? deviceId}");
-                }
-
-                return result;
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ex, $"SetDefaultCaptureDevice failed: {deviceId}");
-                return false;
-            }
-            finally
-            {
-                if (device != null)
-                    Marshal.ReleaseComObject(device);
-
-                if (enumerator != null)
-                    Marshal.ReleaseComObject(enumerator);
-            }
-        }
-
-        public bool ApplyAudioSettings(AudioSetting audioSettings)
-        {
+            var outcome = new AudioApplyOutcome();
             if (audioSettings == null)
             {
                 _logger.Debug("No audio settings to apply");
-                return true;
+                return outcome;
             }
-
-            bool allSucceeded = true;
 
             try
             {
-                if (audioSettings.ApplyPlaybackDevice)
-                {
-                    if (audioSettings.HasPlaybackDevice())
-                    {
-                        if (!SetDefaultPlaybackDevice(audioSettings.DefaultPlaybackDeviceId))
-                        {
-                            _logger.Warn($"Failed to set playback device: {audioSettings.PlaybackDeviceName}");
-                            allSucceeded = false;
-                        }
-                    }
-                    else
-                        _logger.Debug("Playback apply enabled but no device configured");
-                }
-                else
-                    _logger.Debug("Playback device apply disabled");
+                if (audioSettings.ApplyPlaybackDevice && audioSettings.GetSavedDevice(DeviceType.Playback) is { } playback)
+                    ApplyDevice(playback, outcome);
 
-                if (audioSettings.ApplyCaptureDevice)
-                {
-                    if (audioSettings.HasCaptureDevice())
-                    {
-                        if (!SetDefaultCaptureDevice(audioSettings.DefaultCaptureDeviceId))
-                        {
-                            _logger.Warn($"Failed to set capture device: {audioSettings.CaptureDeviceName}");
-                            allSucceeded = false;
-                        }
-                    }
-                    else
-                        _logger.Debug("Capture device apply enabled but no device configured");
-                }
-                else
-                    _logger.Debug("Capture device apply disabled");
+                if (audioSettings.ApplyCaptureDevice && audioSettings.GetSavedDevice(DeviceType.Capture) is { } capture)
+                    ApplyDevice(capture, outcome);
 
-                if (!allSucceeded)
+                if (!outcome.Success)
                     _logger.Warn("Some audio settings failed to apply");
 
-                return allSucceeded;
+                return outcome;
             }
             catch (Exception ex)
             {
                 _logger.Error(ex, "Error applying audio settings");
-                return false;
+                outcome.Success = false;
+                return outcome;
+            }
+        }
+
+        private void ApplyDevice(AudioDeviceInfo saved, AudioApplyOutcome outcome)
+        {
+            string label = GetLabel(saved.Type);
+            var active = _getDevices(saved.Type);
+            var (device, kind) = AudioDeviceMatcher.Resolve(saved, active);
+
+            if (device == null && !active.Complete)
+            {
+                _logger.Warn($"Failed to set {label} device -> connected devices could not be read: {saved.SystemName}");
+                outcome.Success = false;
+                return;
+            }
+
+            if (device == null)
+            {
+                _logger.Info($"Skipping {label} device -> not connected: {saved.SystemName} ({saved.Id})");
+                outcome.NotConnected.Add(string.IsNullOrEmpty(saved.SystemName) ? $"{label} device" : saved.SystemName);
+                return;
+            }
+
+            if (kind != AudioMatchKind.Id)
+                _logger.Info($"Matched {label} device '{device.SystemName}' by {kind.ToString().ToLowerInvariant()} -> saved ID {saved.Id} is now {device.Id}");
+
+            if (_isDefaultForEveryRole(saved.Type, device.Id))
+            {
+                _logger.Debug($"Skipping {label} device -> already default: {device.SystemName}");
+                return;
+            }
+
+            if (!_setDefaultDevice(saved.Type, device.Id))
+            {
+                _logger.Warn($"Failed to set {label} device: {saved.SystemName}");
+                outcome.Success = false;
             }
         }
     }

@@ -23,21 +23,23 @@ namespace DisplayProfileManager.Integration
         private static readonly Logger _logger = LoggerHelper.GetLogger();
 
         private const int MaxMessageChars = 65536;
-        private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan _readTimeout = TimeSpan.FromSeconds(2);
 
         private const string PipeNameBase = "DPM_IpcPipe";
         private const string DevPipeNameBase = "DPM_IpcPipe.Dev";
+
         public static string PipeName { get; } = BuildPipeName(Process.GetCurrentProcess().SessionId, IpcAuthorityKind.Normal);
         internal static string DevPipeName { get; } = BuildPipeName(Process.GetCurrentProcess().SessionId, IpcAuthorityKind.Dev);
+
         public static string BuildPipeName(int sessionId) => BuildPipeName(sessionId, IpcAuthorityKind.Normal);
+
         internal static string BuildPipeName(int sessionId, IpcAuthorityKind authority) => $"{(authority == IpcAuthorityKind.Dev ? DevPipeNameBase : PipeNameBase)}.{sessionId}";
 
         internal static IpcAuthorityKind[] GetProbeOrder(bool devMode, bool isExit) => devMode ? [IpcAuthorityKind.Dev] : isExit ? [IpcAuthorityKind.Normal, IpcAuthorityKind.Dev] : [IpcAuthorityKind.Normal];
 
         public static void StartListening(CancellationToken token, Func<string, Task> onMessage) => StartListening(token, onMessage, IpcAuthorityKind.Normal);
 
-        internal static void StartListening(CancellationToken token, Func<string, Task> onMessage, IpcAuthorityKind authority) =>
-            StartListening(token, onMessage, authority == IpcAuthorityKind.Dev ? DevPipeName : PipeName);
+        internal static void StartListening(CancellationToken token, Func<string, Task> onMessage, IpcAuthorityKind authority) => StartListening(token, onMessage, authority == IpcAuthorityKind.Dev ? DevPipeName : PipeName);
 
         internal static void StartListening(CancellationToken token, Func<string, Task> onMessage, string pipeName)
         {
@@ -57,14 +59,13 @@ namespace DisplayProfileManager.Integration
                             using (var reader = new StreamReader(server, Encoding.UTF8, false, 1024, leaveOpen: true))
                             {
                                 using var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-                                readDeadline.CancelAfter(ReadTimeout);
+                                readDeadline.CancelAfter(_readTimeout);
                                 var buffer = new char[4096];
                                 var message = new StringBuilder();
                                 int count;
                                 while ((count = await reader.ReadAsync(buffer.AsMemory(), readDeadline.Token)) > 0)
                                 {
-                                    if (message.Length + count > MaxMessageChars)
-                                        throw new InvalidDataException("IPC input exceeds the message size limit.");
+                                    if (message.Length + count > MaxMessageChars) throw new InvalidDataException("IPC input exceeds the message size limit");
                                     message.Append(buffer, 0, count);
                                 }
                                 if (message.Length > 0)
@@ -82,8 +83,7 @@ namespace DisplayProfileManager.Integration
                             _logger.Error(ex, "IPC pipe listener error");
                             server.Dispose();
                             server = null;
-                            if (token.IsCancellationRequested)
-                                break;
+                            if (token.IsCancellationRequested) break;
                             try
                             {
                                 server = CreateServer(pipeName);
@@ -107,8 +107,7 @@ namespace DisplayProfileManager.Integration
 
         internal static Task<bool> SendAsync(string message, int connectTimeoutMilliseconds) => SendAsync(message, IpcAuthorityKind.Normal, connectTimeoutMilliseconds);
 
-        internal static Task<bool> SendAsync(string message, IpcAuthorityKind authority, int connectTimeoutMilliseconds = 2000) =>
-            SendAsync(message, authority == IpcAuthorityKind.Dev ? DevPipeName : PipeName, connectTimeoutMilliseconds);
+        internal static Task<bool> SendAsync(string message, IpcAuthorityKind authority, int connectTimeoutMilliseconds = 2000) => SendAsync(message, authority == IpcAuthorityKind.Dev ? DevPipeName : PipeName, connectTimeoutMilliseconds);
 
         internal static async Task<bool> SendAsync(string message, string pipeName, int connectTimeoutMilliseconds = 2000)
         {
@@ -131,7 +130,6 @@ namespace DisplayProfileManager.Integration
             }
         }
 
-        private static NamedPipeServerStream CreateServer(string pipeName) =>
-            new(pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        private static NamedPipeServerStream CreateServer(string pipeName) => new(pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
     }
 }

@@ -104,7 +104,8 @@ namespace DisplayProfileManager.Tests.Profiles
                 IsAdvancedColorInfoAvailable = false,
             };
 
-            Assert.ThrowsExactly<ProfileCaptureService.AdvancedColorCaptureUnavailableException>(() => ProfileCaptureService.ProjectAdvancedColorForCapture(setting, live, requireKnownAdvancedColor: true));
+            Assert.ThrowsExactly<ProfileCaptureService.AdvancedColorCaptureUnavailableException>(
+                () => ProfileCaptureService.ProjectAdvancedColorForCapture(setting, live, requireKnownAdvancedColor: true));
 
             Assert.IsTrue(setting.IsHdrEnabled);
         }

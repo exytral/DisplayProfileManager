@@ -3,18 +3,20 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-using NLog;
 using Newtonsoft.Json;
+using NLog;
 
 using DisplayProfileManager.Audio.Models;
 using DisplayProfileManager.Common;
 using DisplayProfileManager.Displays.Models;
 using DisplayProfileManager.Hotkeys.Models;
+using DisplayProfileManager.Pointer.Models;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Profiles.Persistence;
 using DisplayProfileManager.Profiles.Policy;
 using DisplayProfileManager.Scripts.Models;
 using DisplayProfileManager.Settings;
+using DisplayProfileManager.Vrr.Models;
 using DisplayProfileManager.Wallpapers.Models;
 
 namespace DisplayProfileManager.Profiles
@@ -23,11 +25,13 @@ namespace DisplayProfileManager.Profiles
     {
         private static readonly Logger _logger = LoggerHelper.GetLogger();
 
-        public static Profile CreateNewProfile(string name = "", string description = "") =>
-            new(name, description)
+        public static Profile CreateNewProfile(string name = "", string description = "")
+        {
+            return new(name, description)
             {
                 SchemaVersion = ProfileSerializer.CurrentSchemaVersion
             };
+        }
 
         internal static Profile CreateDefaultProfile() => CreateNewProfile("Default", "Default system profile created automatically");
 
@@ -35,7 +39,8 @@ namespace DisplayProfileManager.Profiles
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
 
-            var clone = JsonConvert.DeserializeObject<Profile>(JsonConvert.SerializeObject(source)) ?? throw new InvalidOperationException("Could not create profile working copy.");
+            var clone = JsonConvert.DeserializeObject<Profile>(JsonConvert.SerializeObject(source))
+                ?? throw new InvalidOperationException("Could not create profile working copy");
 
             int displayCount = Math.Min(source.DisplaySettings?.Count ?? 0, clone.DisplaySettings?.Count ?? 0);
             for (int i = 0; i < displayCount; i++)
@@ -105,6 +110,9 @@ namespace DisplayProfileManager.Profiles
                     IsHdrEnabled = ds.IsHdrEnabled,
                     IsWcgEnabled = ds.IsWcgEnabled,
                     ColorProfile = ds.ColorProfile,
+                    VrrModelAllow = ds.VrrModelAllow,
+                    IsFreeSyncEnabled = ds.IsFreeSyncEnabled,
+                    EdidSerialNumber = ds.EdidSerialNumber,
                     NativeWidth = ds.NativeWidth,
                     NativeHeight = ds.NativeHeight,
                     AvailableResolutions = ds.AvailableResolutions ?? [],
@@ -113,26 +121,20 @@ namespace DisplayProfileManager.Profiles
                         : [],
                     AvailableDpiScaling = ds.AvailableDpiScaling ?? []
                 })],
-                AudioSettings = sourceProfile.AudioSettings != null ? new AudioSetting
+                VrrSettings = sourceProfile.VrrSettings != null ? new VrrSetting
                 {
-                    Enabled = sourceProfile.AudioSettings.Enabled,
-                    DefaultPlaybackDeviceId = sourceProfile.AudioSettings.DefaultPlaybackDeviceId,
-                    PlaybackDeviceName = sourceProfile.AudioSettings.PlaybackDeviceName,
-                    DefaultCaptureDeviceId = sourceProfile.AudioSettings.DefaultCaptureDeviceId,
-                    CaptureDeviceName = sourceProfile.AudioSettings.CaptureDeviceName,
-                    ApplyPlaybackDevice = sourceProfile.AudioSettings.ApplyPlaybackDevice,
-                    ApplyCaptureDevice = sourceProfile.AudioSettings.ApplyCaptureDevice
-                } : new AudioSetting(),
+                    Enabled = sourceProfile.VrrSettings.Enabled,
+                    Mode = sourceProfile.VrrSettings.Mode
+                } : new VrrSetting(),
                 WallpaperSettings = sourceProfile.WallpaperSettings != null ? new WallpaperSettings
                 {
                     Enabled = sourceProfile.WallpaperSettings.Enabled,
                     Mode = sourceProfile.WallpaperSettings.Mode,
                     SolidColorArgb = sourceProfile.WallpaperSettings.SolidColorArgb,
                     Position = sourceProfile.WallpaperSettings.Position,
-                    PerMonitor = new Dictionary<string, MonitorWallpaper>(
-                        sourceProfile.WallpaperSettings.PerMonitor.ToDictionary(
-                            kvp => kvp.Key,
-                            kvp => new MonitorWallpaper { Path = kvp.Value.Path, MonitorId = kvp.Value.MonitorId })),
+                    PerMonitor = new Dictionary<string, MonitorWallpaper>(sourceProfile.WallpaperSettings.PerMonitor.ToDictionary(
+                        kvp => kvp.Key,
+                        kvp => new MonitorWallpaper { Path = kvp.Value.Path, MonitorId = kvp.Value.MonitorId })),
                     SlideshowConfig = sourceProfile.WallpaperSettings.SlideshowConfig != null ? new SlideshowConfig
                     {
                         IntervalSeconds = sourceProfile.WallpaperSettings.SlideshowConfig.IntervalSeconds,
@@ -140,6 +142,21 @@ namespace DisplayProfileManager.Profiles
                         Shuffle = sourceProfile.WallpaperSettings.SlideshowConfig.Shuffle
                     } : null
                 } : null,
+                AudioSettings = sourceProfile.AudioSettings != null ? new AudioSetting
+                {
+                    Enabled = sourceProfile.AudioSettings.Enabled,
+                    DefaultPlaybackDeviceId = sourceProfile.AudioSettings.DefaultPlaybackDeviceId,
+                    PlaybackDeviceName = sourceProfile.AudioSettings.PlaybackDeviceName,
+                    DefaultCaptureDeviceId = sourceProfile.AudioSettings.DefaultCaptureDeviceId,
+                    CaptureDeviceName = sourceProfile.AudioSettings.CaptureDeviceName,
+                    PlaybackHardwareId = sourceProfile.AudioSettings.PlaybackHardwareId,
+                    CaptureHardwareId = sourceProfile.AudioSettings.CaptureHardwareId,
+                    PlaybackContainerId = sourceProfile.AudioSettings.PlaybackContainerId,
+                    CaptureContainerId = sourceProfile.AudioSettings.CaptureContainerId,
+                    ApplyPlaybackDevice = sourceProfile.AudioSettings.ApplyPlaybackDevice,
+                    ApplyCaptureDevice = sourceProfile.AudioSettings.ApplyCaptureDevice
+                } : new AudioSetting(),
+                MouseSettings = sourceProfile.MouseSettings?.Clone() ?? new MouseSetting(),
                 ScriptSettings = sourceProfile.ScriptSettings != null ? new ScriptSettings
                 {
                     Enabled = sourceProfile.ScriptSettings.Enabled,

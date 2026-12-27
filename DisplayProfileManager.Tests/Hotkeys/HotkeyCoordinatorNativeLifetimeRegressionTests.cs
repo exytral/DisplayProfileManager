@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows.Threading;
+
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using DisplayProfileManager.Hotkeys;
 using DisplayProfileManager.Hotkeys.Models;
 using DisplayProfileManager.Profiles;
 using DisplayProfileManager.Settings;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace DisplayProfileManager.Tests.Hotkeys
 {
@@ -24,20 +26,27 @@ namespace DisplayProfileManager.Tests.Hotkeys
             public int UnregisterFailuresRemaining;
             public int DisposeFailuresRemaining;
             public bool Disposed;
+
             private void Check()
             {
                 if (Thread.CurrentThread.ManagedThreadId != OwnerThread)
                     Interlocked.Increment(ref WrongThread);
             }
+
             public int RegisterHotkey(uint k, uint m, Action callback) { Check(); return 1; }
             public bool UnregisterHotkey(int id) { Check(); return true; }
             public int RegisterProfileHotkey(string id, HotkeyConfig config, Action callback) { Check(); return 1; }
             public bool UnregisterProfileHotkey(string id) { Check(); return true; }
-            public void RegisterAllProfileHotkeys(Dictionary<string, HotkeyConfig> all, Func<string,Action> factory) { Check(); }
+            public void RegisterAllProfileHotkeys(Dictionary<string, HotkeyConfig> all, Func<string, Action> factory) => Check();
+
             public void UnregisterAllProfileHotkeys()
             {
                 Check();
-                if (Disposed) { CallsAfterDispose++; throw new ObjectDisposedException("StrictRegistrar"); }
+                if (Disposed)
+                {
+                    CallsAfterDispose++;
+                    throw new ObjectDisposedException("StrictRegistrar");
+                }
                 UnregisterCount++;
                 if (UnregisterFailuresRemaining > 0)
                 {
@@ -45,10 +54,15 @@ namespace DisplayProfileManager.Tests.Hotkeys
                     throw new InvalidOperationException("synthetic native unregister failure");
                 }
             }
+
             public void Dispose()
             {
                 Check();
-                if (Disposed) { CallsAfterDispose++; throw new ObjectDisposedException("StrictRegistrar"); }
+                if (Disposed)
+                {
+                    CallsAfterDispose++;
+                    throw new ObjectDisposedException("StrictRegistrar");
+                }
                 DisposeCount++;
                 if (DisposeFailuresRemaining > 0)
                 {
@@ -59,12 +73,17 @@ namespace DisplayProfileManager.Tests.Hotkeys
             }
         }
 
-        private static HotkeyCoordinator Create(StrictRegistrar r, Dispatcher d) =>
-            new HotkeyCoordinator(r,
+        private static HotkeyCoordinator Create(StrictRegistrar r, Dispatcher d)
+        {
+            return new HotkeyCoordinator(
+                r,
                 (ProfileService)RuntimeHelpers.GetUninitializedObject(typeof(ProfileService)),
                 (ProfileApplyService)RuntimeHelpers.GetUninitializedObject(typeof(ProfileApplyService)),
                 (SettingsService)RuntimeHelpers.GetUninitializedObject(typeof(SettingsService)),
-                () => {}, null, ownerDispatcher: d);
+                () => { },
+                null,
+                ownerDispatcher: d);
+        }
 
         private static void Sta(Action action)
         {
@@ -160,6 +179,7 @@ namespace DisplayProfileManager.Tests.Hotkeys
             Exception callerError = null;
             var ready = new ManualResetEventSlim();
             var entered = new ManualResetEventSlim();
+            var queued = new ManualResetEventSlim();
             var allowShutdown = new ManualResetEventSlim();
             var owner = new Thread(() =>
             {
@@ -187,11 +207,11 @@ namespace DisplayProfileManager.Tests.Hotkeys
             try
             {
                 Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(9)));
+                dispatcher.Hooks.OperationPosted += (_, _) => queued.Set();
                 foreign = new Thread(() => callerError = Attempt(coordinator));
                 foreign.IsBackground = true;
                 foreign.Start();
-                Assert.IsTrue(SpinWait.SpinUntil(() => foreign.ThreadState.HasFlag(ThreadState.WaitSleepJoin), 3000)
-                    || SpinWait.SpinUntil(() => !foreign.IsAlive, 1500));
+                Assert.IsTrue(queued.Wait(TimeSpan.FromSeconds(9)));
             }
             finally { allowShutdown.Set(); }
             Assert.IsTrue(foreign.Join(TimeSpan.FromSeconds(9)));

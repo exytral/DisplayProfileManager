@@ -14,8 +14,7 @@ namespace
 {
     bool NormalizeCanonicalGuid(const std::wstring& input, std::wstring& normalized)
     {
-        // Match managed Guid.TryParse followed by canonical D-format filename admission.
-        // A valid persisted D representation is exactly 36 ASCII characters.
+        // Accept only the 36-character form the app writes
         if (input.size() != 36) return false;
         constexpr int hyphens[] = {8, 13, 18, 23};
         for (size_t i = 0; i < input.size(); ++i)
@@ -24,7 +23,7 @@ namespace
             for (int h : hyphens) if (i == static_cast<size_t>(h)) separator = true;
             wchar_t c = input[i];
             if (separator ? (c != L'-') : !((c >= L'0' && c <= L'9') ||
-                (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F'))) return false;
+                                            (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F'))) return false;
         }
         normalized = input;
         std::transform(normalized.begin(), normalized.end(), normalized.begin(),

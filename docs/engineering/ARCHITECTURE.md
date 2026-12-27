@@ -1,6 +1,6 @@
 # Application Architecture
 
-This document is the detailed current-state engineering authority for Display Profile Manager application structure and non-display subsystem architecture. Root `AGENTS.md` defines contributor/agent operating rules and routes work here. Deep display-domain invariants are authoritative in [DISPLAY-CONFIGURATION.md](./DISPLAY-CONFIGURATION.md).
+This document is the detailed current-state engineering authority for Display Profile Manager application structure and non-display subsystem architecture. Root `AGENTS.md` defines contributor/agent operating rules and routes work here. Deep display-domain invariants are authoritative in [DISPLAY-CONFIGURATION.md](./DISPLAY-CONFIGURATION.md). FreeSync, G-SYNC, and refresh rate recovery are explained in [VARIABLE-REFRESH-RATE.md](./VARIABLE-REFRESH-RATE.md).
 
 Do not treat historical plans, changelog entries, release records, or cleanup notes as competing current-state architecture.
 
@@ -8,17 +8,17 @@ Do not treat historical plans, changelog entries, release records, or cleanup no
 
 ### Core Patterns
 
-- **Manual composition**: `App` is the composition root. It constructs application services, capability services, platform adapters, stores, and UI controllers once and supplies collaborators explicitly; DPM does not use a DI container or process-global manager singletons for profile/settings/script authority.
+- **Manual composition**: `App` is the composition root. It constructs application services, capability services, platform adapters, stores, and UI controllers once and supplies collaborators explicitly; the application does not use a DI container or process-global manager singletons for profile/settings/script authority.
 - **Application seams**: `ApplicationCommandRouter`, `SingleInstanceCoordinator`, `ProfileEditorService`, `SettingsCoordinator`, and `HotkeyCoordinator` own cross-capability use-case policy. UI code calls these seams or capability services rather than reaching persistence/native APIs directly.
 - **Capability ownership**: persisted models, policy, persistence, and native interop stay with their owning capability. There is no generic top-level Models/Services/Repositories/Interfaces/Platform/Infrastructure bucket.
 - **Async/Await**: file I/O and profile-apply operations are asynchronous. Wallpaper COM/settling work runs off the WPF UI thread while remaining inside the owning serialized apply request.
-- **P/Invoke/COM**: Windows-specific APIs are isolated in capability-local adapters/interop such as Displays/Interop, Audio/Interop, Wallpapers/Interop, Hotkeys/Interop, Integration, and UI/Interop.
+- **P/Invoke/COM**: Windows-specific APIs are isolated in capability-local adapters/interop such as Displays/Interop, Vrr/Nvidia/Interop, Wallpapers/Interop, Audio/Interop, Pointer/Interop, Hotkeys/Interop, Integration, and UI/Interop.
 - **MVVM + code-behind**: ViewModels expose binding-friendly state where useful; focused WPF code-behind remains deliberate for interaction-heavy windows and controls.
 - **Logging**: NLog provides structured application logging.
 
 ### Composition and Application Flow
 
-- **App** (`DisplayProfileManager/App.xaml.cs`) — WPF entry point and composition root. It wires settings, profiles, display/wallpaper/audio/script services, integration adapters, theme/hotkey/tray/UI coordinators, startup behavior, and shutdown.
+- **App** (`DisplayProfileManager/App.xaml.cs`) — WPF entry point and composition root. It wires settings, profiles, display/VRR/wallpaper/audio/mouse/script services, integration adapters, theme/hotkey/tray/UI coordinators, startup behavior, and shutdown.
 - **ApplicationCommandRouter** (`DisplayProfileManager/Application/ApplicationCommandRouter.cs`) — interprets CLI/IPC commands and routes application actions.
 - **EngineeringOverrides** (`DisplayProfileManager/Application/EngineeringOverrides.cs`) — immutable process-scoped engineering fault-injection snapshot resolved once by `App` from `DPM_ENGINEERING_FORCE_APPLY_FAILURE` and `DPM_ENGINEERING_FORCE_TOPOLOGY_RECOVERY`; malformed values fail inactive with warnings, and downstream services never read these variables directly.
 - **SingleInstanceCoordinator** (`DisplayProfileManager/Application/SingleInstanceCoordinator.cs`) — owns normal/development single-instance authority and secondary-instance redirection policy.
@@ -26,7 +26,7 @@ Do not treat historical plans, changelog entries, release records, or cleanup no
 - **ProfileEditorService** (`DisplayProfileManager/Application/ProfileEditorService.cs`) — cross-capability editor-session orchestration used by the profile editor.
 - **SettingsCoordinator** (`DisplayProfileManager/Application/SettingsCoordinator.cs`) — reconciles settings mutations that require OS/integration work.
 - **ShellCommandCoordinator** (`DisplayProfileManager/Application/ShellCommandCoordinator.cs`) — coordinates shell registration settings and exit-code semantics through `IShellExtensionRegistrar`.
-- **GitHubUpdateChecker** (`DisplayProfileManager/Integration/GitHubUpdateChecker.cs`) — performs the default-enabled release metadata check with explicit opt-out and settling-window policy.
+- **GitHubUpdateChecker** (`DisplayProfileManager/Integration/GitHubUpdateChecker.cs`) — performs the default-enabled release metadata check with explicit opt-out and cooldown policy.
 - **ShellExtensionRegistrar** (`DisplayProfileManager/Integration/ShellExtensionRegistrar.cs`) — owns per-user ShellExt COM registration/removal and Explorer refresh behavior.
 - **WindowActivator** (`DisplayProfileManager/Integration/WindowActivator.cs`) — Win32 existing-window activation.
 - **AutoStartService** (`DisplayProfileManager/Integration/AutoStartService.cs`) — Registry/Task Scheduler auto-start operations.
@@ -37,10 +37,15 @@ Do not treat historical plans, changelog entries, release records, or cleanup no
 - **ProfileStore / ProfileSerializer / ProfileMigrationService** — own profile file I/O, schema serialization/recovery, and ordered semantic migration respectively.
 - **ProfileApplyService** — serialized multi-capability apply/rollback/finalization orchestration. `ProfileApplyQueue` is the FIFO apply authority.
 - **ProfileCaptureService** — captures the live desktop into profile state.
-- **ProfileHardwareReconciler** — resolves deferred hardware identity/native-resolution backfill without turning live topology identifiers into persisted identity.
+- **ProfileHardwareReconciler** — resolves deferred hardware identity/native-resolution backfill without turning live topology identifiers into persisted identity. After a successful switch it also fills in missing audio hardware and container IDs in every loaded profile whose saved endpoint ID is connected. A device found by name never changes the profile.
 - **DisplayApplyAdapter** — application-facing display apply boundary. `DisplayConfigService` owns CCD topology/layout/query mechanics; `AdvancedColorService`, `ColorProfileAdapter`, `DpiScalingAdapter`, `GdiDisplayAdapter`, and `MonitorBoundsProvider` own their focused platform responsibilities.
 - **WallpaperService** — application-facing wallpaper capture/apply boundary. `WallpaperCapture`, `WallpaperApply`, `WallpaperTransitionPlanner`, `WallpaperMonitorMapper`, `SpotlightProvider`, and `WindowsWallpaperPlatform` separate capture, transition policy, monitor identity, Spotlight provider state, and Windows interop.
-- **AudioDeviceService** — enumerates/resolves Core Audio endpoints and applies configured playback/recording defaults through capability-local COM interop.
+- **AudioDeviceService** — enumerates/resolves Core Audio endpoints and applies configured playback/recording defaults through capability-local COM interop. It skips a device that is already the default for every Windows role.
+- **AudioDeviceMatcher** — resolves a saved endpoint: by ID, then by name without the number Windows adds to repeated devices, together with the container ID (the same unit) or the hardware ID (the same model). The name alone is enough only when neither a hardware ID nor a container ID was saved. When a hardware ID was saved, a changed container ID does not rule a device out, because Windows can generate a new one for the same unit. The number Windows puts in front of a monitor's name also changes with its ID, so it is ignored only when the container ID matches; otherwise sound could go to an identical monitor. The container that Windows assigns to everything built into the computer is not saved. Ambiguous matches are never guessed. If `AudioDeviceList.Complete` is false, only the ID is trusted. The profile editor and Details panel use the same match.
+- **MouseSettingsService** — captures and applies per-user Windows primary button, double-click speed, pointer speed, pointer precision, mouse trails, and vertical and horizontal wheel scrolling through `SystemParametersInfo` with `SPIF_UPDATEINIFILE` (writing only values that differ via `MouseChangePlan`, followed by off-path per-action `WM_SETTINGCHANGE` broadcasts). Failures are non-blocking and never throw. The capability namespace is `Pointer` so it does not hide WPF's `System.Windows.Input.Mouse`.
+- **VrrService** — vendor-neutral variable refresh rate seam (`IVrrService`). It reports a `VrrCapability` (detected technology, `HasNvidia`, whether `OnFullscreenOnly` is supported, and current mode when readable) and applies global G-SYNC, per-model choices, and per-display FreeSync between topology and a fresh mapping for layout. It also captures readable model choices through `IVrrBackend` for live display capture. `ProfileApplyService` wraps VRR execution so refused writes or exceptions produce a non-blocking **Variable refresh rate** warning without stopping profile apply.
+- **AmdVrrBackend / AmdVrrModule** — per-display FreeSync backend. The managed application loads `AmdVrr.dll` beside the executable, verifies its versioned C interface, and matches complete display identities against connected Windows display evidence. Missing modules, incompatible interfaces, and unavailable drivers are non-failing. The native C++ source is in `DisplayProfileManager.AmdVrr/`. AMD has no global mode; per-display writes follow topology and both NVIDIA stages. Both backends use the shared `VrrRecoveryBackend` snapshot, return watch, write gate, and strictly higher comparable refresh-rate retention helper.
+- **NvidiaVrrBackend / GsyncPlan** — NVIDIA backend. It writes the global driver-profile G-SYNC settings through NVAPI DRS, resolved at runtime from `nvapi64.dll`/`nvapi.dll` by interface ID through an injectable `INvidiaDrsSession` seam; `GsyncPlan` owns the pure five-setting global target and save-group policy as well as model grouping and conflict detection. Per-model allow uses an EDID-named hidden DRS profile and live adaptive-sync updates; both paths share the recovery write gate. `NvApiNative.GetVrrInfo` decides whether any connected display is VRR capable and falls back to DRS availability when the driver cannot answer. On/off changes wait for NVIDIA monitor return and attempt to restore a faster display snapshot only when the recovery write gate permits it.
 - **ScriptLibrary / ScriptRunner** — separate managed script storage/import from execution.
 - **SettingsService / SettingsStore** — separate in-memory settings authority/events from `Settings.json` persistence.
 - **HotkeyCoordinator / GlobalHotkeyRegistrar** — separate application hotkey policy/lifecycle from Win32 registration.
@@ -56,15 +61,19 @@ Do not treat historical plans, changelog entries, release records, or cleanup no
 - `UI/Interop` contains UI-specific native boundaries such as `NativeColorDialog` and `WindowSnapLayout`.
 - `UI/Icons`, `UI/Themes`, `UI/Presentation`, `UI/ViewModels`, and `UI/Converters` retain presentation-specific providers, formatting, state, and bindings.
 
-### Settled 2.3 capabilities
+### Shell, switching, and presentation
 
 **Start Menu profile shortcuts** — `ProfileShortcutPlanner`, `StartMenuProfileShortcutManager`, and `StartMenuProfileShortcutStore` own managed profile shortcuts under Integration. `manageStartMenuProfileShortcuts` controls the feature. Shortcut arguments use stable profile IDs so profile renames do not break them, and Integration owns lifecycle synchronization and removal.
 
 **Quick Switch** — the profile switcher is an opaque WPF overlay with StaticFinal reveal only: pre-show parking, exact final placement/readback, then opacity release. The current implementation has no Acrylic, Windows App SDK runtime dependency, or entrance-motion path. Serialized `quickSwitchAcrylic` remains compatibility-only state with no UI/runtime effect. New or missing settings default to active-monitor targeting by Mouse position; Primary and Window focus remain selectable alternatives, and failure of the selected active source falls only to Primary with no Mouse/Window cross-fallback. Every route shares the selected-monitor DPI, raw work-area, auto-hide AppBar, Explorer-taskbar, and 12-DIP inset resolver. Global-hotkey ownership remains with the existing hotkey coordinator/registration seams.
+#### Quick Switch shortcut transaction
+
+Explicit capture, enable/disable, and clear requests run on the registrar owner dispatcher. Under the settings mutation lock, the coordinator reads the latest committed policy and shortcut, checks new lock-key assignments and profile conflicts, and tries the proposed enabled registration before saving the accepted state once. A disabled shortcut needs no registration. An existing policy-prohibited lock binding may remain saved and enabled, but a new prohibited binding is rejected without writing. During capture, registration attempts are synchronous probes that release the reservation before yielding; capture stays suspended through editor acknowledgment, and final resume reconciles the committed shortcut. If an explicit enabled request fails, retain the previous available shortcut without a settings write; if neither the requested nor the previous shortcut can register, accept a disabled shortcut (unless the previous intent is policy-suspended, in which case retain it). Only a failed persistence of an accepted change compensates live registration, using the still-committed state; compensation failure leaves no mismatched live shortcut and reports unavailability. No delayed settings rollback is scheduled. Passive startup, policy, profile, and capture reconciliation never writes settings: it registers only the latest committed intent, removes obsolete or forbidden registrations, preserves unrelated registrations on policy changes, and reports an unavailable shortcut without disabling or replacing saved intent. Capture and disposal suppress native callbacks; a capture or profile rebuild during persistence is reconciled against the final committed state.
+
 
 **Saved layout preview** — Main Details uses `SavedLayoutPreviewControl` to project stored `Profile.DisplaySettings` geometry as a read-only saved-intent layout. Generated saved-layout thumbnails are presentation-only; preview/thumbnails do not query or mutate live display state and do not predict the exact topology Windows/CCD will ultimately realize during apply.
 
-**Smooth scrolling** — `UI/Presentation/SmoothScrollBehavior` provides reusable restrained WPF wheel scrolling on intended surfaces, preserves nested routing, and uses immediate behavior when Windows client-area animation is disabled.
+**Smooth scrolling** — `UI/Presentation/SmoothScrollBehavior` provides reusable restrained WPF wheel scrolling on intended surfaces, preserves nested routing, and uses immediate behavior when Windows client-area animation is disabled. `SegmentSlideBehavior` slides the highlight of a segmented button and `SelectionMotion` fades check box marks under the same setting.
 
 ### File Structure
 
@@ -72,25 +81,30 @@ Do not treat historical plans, changelog entries, release records, or cleanup no
 DisplayProfileManager/
   App.xaml, App.xaml.cs              WPF entry point and composition root
   Application/                       Cross-capability use-case coordination
-  Profiles/                          Profile models, persistence, capture and apply
-  Displays/                          CCD topology, layout, identity, color and interop
-  Wallpapers/                        Capture, apply, transitions and Windows interop
+  Profiles/                          Profile models, persistence, capture, and apply
+  Displays/                          CCD topology, layout, identity, color, and interop
+  Wallpapers/                        Capture, apply, transitions, and Windows interop
   Audio/                             Core Audio service and interop
+  Pointer/                           Windows mouse settings and interop
+  Vrr/                               Variable refresh rate service, AMD and NVIDIA backends, shared recovery, and interop
   Scripts/                           Script library and execution
-  Settings/                          Settings models, service and store
+  Settings/                          Settings models, service, and store
   Hotkeys/                           Hotkey policy and registration
-  Integration/                       Auto-start, updates, IPC, shell and activation
+  Integration/                       Auto-start, updates, IPC, shell, and activation
   Common/                            Cross-cutting utilities
-  UI/                                WPF views, controls, tray, themes and presentation
+  UI/                                WPF views, controls, tray, themes, and presentation
   Properties/AssemblyInfo.cs
   DisplayProfileManager.csproj
 
 DisplayProfileManager.Tests/
   Application/, Audio/, Common/, Displays/, Helpers/
-  Hotkeys/, Integration/, Profiles/, Scripts/, Settings/, UI/, Wallpapers/
+  Hotkeys/, Integration/, Pointer/, Profiles/, Scripts/, Settings/, SourceLayout/, UI/, Vrr/, Wallpapers/
 
 DisplayProfileManager.ShellExt/           Native Explorer COM extension
 DisplayProfileManager.ShellExt.Tests/     Native JsonReader test executable
+DisplayProfileManager.AmdVrr/             Native x64 and x86 FreeSync module
+DisplayProfileManager.SetupBootstrap/     Native launcher that wraps the installer
+DisplayProfileManager.SetupBootstrap.Tests/  Native tests for the launcher's choices
 DPMBuilder/                               Separate Python builder tools
 ```
 ## Dependencies and Platform
@@ -100,22 +114,24 @@ DPMBuilder/                               Separate Python builder tools
 - **.NET 10 (`net10.0-windows`)** — WPF through `UseWPF`; focused native Win32 interop is used where Windows APIs have no managed WPF equivalent.
 - **Newtonsoft.Json 13.0.4** — JSON serialization for profiles and settings.
 - **NLog 6.2.2** — application logging with daily file rotation.
-- **System.Management 10.0.14** — Windows system-management APIs used by the application.
-- **MSTest 4.5.2** — test framework metapackage for the unit-test project.
+- **System.Management 10.0.16** — Windows system-management APIs used by the application.
+- **MSTest 4.5.3** — test framework metapackage for the unit-test project.
+- **Microsoft.CodeAnalysis.CSharp 5.13.0** — reads the source in the style tests and the `tools/Style` tool.
+- **StyleCop.Analyzers 1.3.180** — build-time style analyzer, which is not shipped.
 - **PackageReference** — SDK-style project dependency management.
 
 ### Load-bearing project settings
 
-- **`AppendTargetFrameworkToOutputPath=false`** plus explicit `OutputPath` values keep output in `bin\<Platform>\<Configuration>\`. ShellExt, `Setup.iss`, and release packaging depend on that layout.
-- **`[assembly: SupportedOSPlatform("windows10.0.17763.0")]` in `AssemblyInfo.cs`** supplies the platform declaration used by CA1416 because the main project sets `GenerateAssemblyInfo=false`. This assembly attribute does not by itself establish the documented product-support floor.
+- **`AppendTargetFrameworkToOutputPath=false`** plus explicit `OutputPath` values keep x64, x86, and ARM64 output in `bin\<Platform>\<Configuration>\`. ShellExt, `DisplayProfileManager.Setup.iss`, and release packaging depend on that layout.
+- **`[assembly: SupportedOSPlatform("windows")]` in `AssemblyInfo.cs`** supplies the platform declaration used by CA1416 because the main project sets `GenerateAssemblyInfo=false`. This assembly attribute does not by itself establish the documented product-support floor.
 - **MSTest metapackage** already supplies the test framework, adapter, analyzers, and test SDK. Do not add a separate older `Microsoft.NET.Test.Sdk` reference that would introduce a package downgrade.
 
 ### Platform Requirements
 
 - **Base Windows support** — follow Microsoft's current .NET 10 supported-Windows matrix. Windows 10 support is limited to LTSC/Enterprise releases; installer success on another Windows build does not establish product/runtime support.
-- **Windows 10 version 1709+** provides the legacy Advanced Color APIs used for HDR support. This is an API availability floor, not a broader base-OS support claim.
-- **Windows 11 22H2+** provides Auto Color Management for eligible SDR displays through the legacy Advanced Color provider path.
-- **Windows 11 24H2+** provides the dedicated HDR and WCG CCD setters used by `SetHdrState` and `SetWcgState`. The application models the active destination as SDR, WCG, or HDR; earlier supported systems retain the legacy generic Advanced Color/ACM provider path.
+- **Windows 10 version 1709 or later** provides the legacy Advanced Color APIs used for HDR support. This is an API availability floor, not a broader base-OS support claim.
+- **Windows 11 22H2 or later** provides Auto Color Management for eligible SDR displays through the legacy Advanced Color provider path.
+- **Windows 11 24H2 or later** provides the dedicated HDR and WCG CCD setters used by `SetHdrState` and `SetWcgState`. The application models the active destination as SDR, WCG, or HDR; earlier supported systems retain the legacy generic Advanced Color/ACM provider path.
 - **Privileges** — the application runs as a standard user (`asInvoker`). Administrator rights are required only when configuring Task Scheduler auto-start.
 - **Architectures** — AnyCPU is the default project target; x86, x64, and ARM64 builds are supported.
 
@@ -136,10 +152,12 @@ Display-specific clone semantics and deferred hardware self-healing are intentio
 | `Icon`              | `string`               | `null`   | Bare custom icon filename relative to `%AppData%\DisplayProfileManager\Icons\`, or `null` for none                                |
 | `CreatedDate`       | `DateTime`             | now      | Creation timestamp                                                                                                                |
 | `LastModifiedDate`  | `DateTime`             | now      | Last save timestamp                                                                                                               |
-| `SchemaVersion`     | `int`                  | `0`      | Profile schema version. Missing or malformed values recover to `0` and trigger migration. Current version is `6`.                 |
+| `SchemaVersion`     | `int`                  | `0`      | Profile schema version. Missing or malformed values recover to `0` and trigger migration. Current version is `7`.                 |
 | `DisplaySettings`   | `List<DisplaySetting>` | `[]`     | Per-monitor display configuration                                                                                                 |
+| `VrrSettings`       | `VrrSetting`           | default  | Global variable refresh rate mode; nested `Enabled` gates only the global VRR stage                                               |
 | `WallpaperSettings` | `WallpaperSettings`    | `null`   | Stored wallpaper state; its nested `Enabled` value controls whether the wallpaper stage applies                                   |
 | `AudioSettings`     | `AudioSetting`         | default  | Playback/recording configuration; nested `Enabled` gates the audio stage and per-endpoint flags select which defaults are changed |
+| `MouseSettings`     | `MouseSetting`         | default  | Windows mouse settings; nested `Enabled` gates the mouse stage and per-setting `Apply*` flags select which values are changed     |
 | `ScriptSettings`    | `ScriptSettings`       | default  | Nested script enablement plus the stored `List<Script>` entries                                                                   |
 | `HotkeyConfig`      | `HotkeyConfig`         | default  | Global hotkey assigned to the profile                                                                                             |
 
@@ -153,8 +171,8 @@ Each `DisplaySetting` entry, in current declaration order:
 | `ReadableDeviceName`                | CCD friendly display name, with GDI name fallback for adapters that do not provide one |
 | `ManufacturerName`, `ProductCodeID` | EDID-derived panel identity used with `TargetId` when resolving a live display         |
 | `AdapterLuid`                       | `[JsonIgnore]` live adapter LUID used by adapter-qualified native calls                |
-| `TargetId`                          | Captured lower-16-bit connector/address hint; current target is resolved before apply   |
-| `CloneGroupId`                      | Durable clone relationship; empty string represents extended/independent mode            |
+| `TargetId`                          | Captured lower-16-bit connector/address hint; current target is resolved before apply  |
+| `CloneGroupId`                      | Durable clone relationship; empty string represents extended/independent mode          |
 | `IsCloneSource`                     | Marks the source display within an active clone group                                  |
 
 **State**
@@ -180,10 +198,13 @@ Each `DisplaySetting` entry, in current declaration order:
 | `DpiScaling`                   | Desired Windows DPI scaling                                                                                                             |
 | `IsHdrSupported`               | `[JsonIgnore]` live HDR capability from the resolved CCD target                                                                         |
 | `IsWcgSupported`               | `[JsonIgnore]` live WCG capability from the resolved CCD target                                                                         |
-| `LastKnownHdrSupported`      | Persisted nullable HDR capability snapshot (`lastKnownHdrSupported`); distinct from live `IsHdrSupported` |
-| `LastKnownWcgSupported`      | Persisted nullable WCG capability snapshot (`lastKnownWcgSupported`); distinct from live `IsWcgSupported` |
+| `LastKnownHdrSupported`        | Persisted nullable HDR capability snapshot (`lastKnownHdrSupported`); distinct from live `IsHdrSupported`                               |
+| `LastKnownWcgSupported`        | Persisted nullable WCG capability snapshot (`lastKnownWcgSupported`); distinct from live `IsWcgSupported`                               |
 | `IsHdrEnabled`, `IsWcgEnabled` | Desired Advanced Color state; together they resolve to one SDR/WCG/HDR destination, with HDR taking precedence if both bits are present |
 | `ColorProfile`                 | ICC/ICM filename from the system color store, or `null` for `Not Applied`                                                               |
+| `VrrModelAllow`                | Optional per-model G-SYNC intent (`vrrModelAllow`): `Allow` or `Disallow`; absent or malformed values recover to `DontChange`           |
+| `IsFreeSyncEnabled`            | Optional per-display FreeSync intent (`isFreeSyncEnabled`): Boolean or absent; absent or malformed values mean Skip                     |
+| `EdidSerialNumber`             | Optional EDID serial used to distinguish otherwise identical display models                                                             |
 
 **Clone** — see [Clone settings](./DISPLAY-CONFIGURATION.md#clone-settings) for the `[JsonIgnore]` `Original*` fields; those fields sit here in declaration order between Configuration and Native.
 
@@ -201,18 +222,25 @@ Each `DisplaySetting` entry, in current declaration order:
 | `AvailableRefreshRates` | Supported refresh rates grouped by resolution     |
 | `AvailableDpiScaling`   | Supported DPI scaling values                      |
 
-`AudioSetting` properties: `Enabled`, `DefaultPlaybackDeviceId`, `DefaultCaptureDeviceId`, `PlaybackDeviceName`, `CaptureDeviceName`, `ApplyPlaybackDevice`, `ApplyCaptureDevice`. The nested `Enabled` flag gates the audio stage. `ApplyPlaybackDevice` and `ApplyCaptureDevice` select which configured endpoint is changed independently of whether that endpoint is currently available. `ScriptSettings` similarly stores the section-level `Enabled` value together with its `Scripts` collection.
+`AudioSetting` properties: `Enabled`, `DefaultPlaybackDeviceId`, `DefaultCaptureDeviceId`, `PlaybackDeviceName`, `CaptureDeviceName`, `PlaybackHardwareId`, `CaptureHardwareId`, `PlaybackContainerId`, `CaptureContainerId`, `ApplyPlaybackDevice`, `ApplyCaptureDevice`. The nested `Enabled` flag gates the audio stage. `ApplyPlaybackDevice` and `ApplyCaptureDevice` select which configured endpoint is changed independently of whether that endpoint is currently available. The optional hardware and container IDs are stored when the profile is saved in the editor, or after a successful switch when the hardware ID is missing and the saved endpoint ID is connected. `ScriptSettings` similarly stores the section-level `Enabled` value together with its `Scripts` collection.
+
+`MouseSetting` properties: `Enabled`, `ApplySwapButtons`, `SwapButtons`, `ApplyDoubleClickTime`, `DoubleClickTime` (200-900 ms), `ApplyPointerSpeed`, `PointerSpeed` (1-20), `ApplyPointerPrecision`, `EnhancePointerPrecision`, `ApplyMouseTrails`, `MouseTrails` (0 = off, 2-16), `ApplyVerticalScroll`, `VerticalScrollLines` (1-100), `ApplyHorizontalScroll`, `HorizontalScrollChars` (1-100). They follow the tabs of the Windows **Mouse Properties** window: **Buttons**, **Pointer Options**, and **Wheel**. The saved JSON, reads, and writes follow this order; the editor and the Details panel have their own. It is an optional member: absent, null, or malformed values recover to disabled defaults.
+
+`VrrSetting` properties: `Enabled`, `Mode` (`Off`, `On`, `OnFullscreenOnly`, serialized as a string). It is an optional member: profiles without it deserialize to a disabled default, and a malformed value recovers through `RecoverVrrSettings`. Each display row independently stores its optional `VrrModelAllow` choice as a string; `RecoverDisplayVrrModelAllow` removes malformed or duplicate choices without dropping the display.
 
 ### Data Storage
 
-| Path                                             | Contents                              |
-| ------------------------------------------------ | ------------------------------------- |
-| `%AppData%\DisplayProfileManager\Icons\*.ico`    | User icons                            |
-| `%AppData%\DisplayProfileManager\Logs\*.log`     | NLog daily rotation, 30-day retention |
-| `%AppData%\DisplayProfileManager\Profiles\*.dpm` | User profiles in JSON                 |
-| `%AppData%\DisplayProfileManager\Scripts\`       | User scripts                          |
-| `%AppData%\DisplayProfileManager\Themes\*.xaml`  | User themes                           |
-| `%AppData%\DisplayProfileManager\Settings.json`  | Application settings                  |
+| Path                                                                | Contents                                              |
+| ------------------------------------------------------------------- | ----------------------------------------------------- |
+| `%AppData%\DisplayProfileManager\Icons\*.ico`                       | User icons                                            |
+| `%AppData%\DisplayProfileManager\Logs\DisplayProfileManager-*.log`  | NLog daily rotation, 30-day retention                 |
+| `%AppData%\DisplayProfileManager\Logs\Evidence\DisplayEvents-*.log` | Display-event evidence, when enabled; 7-day retention |
+| `%AppData%\DisplayProfileManager\Logs\nlog-internal.log`            | Messages from NLog itself                             |
+| `%AppData%\DisplayProfileManager\Profiles\*.dpm`                    | User profiles in JSON                                 |
+| `%AppData%\DisplayProfileManager\Scripts\`                          | User scripts                                          |
+| `%AppData%\DisplayProfileManager\Shortcuts\<name>\`                 | Shortcuts made with DPM Shortcut Builder              |
+| `%AppData%\DisplayProfileManager\Themes\*.xaml`                     | User themes                                           |
+| `%AppData%\DisplayProfileManager\Settings.json`                     | Application settings                                  |
 
 ### Profile Naming
 
@@ -228,7 +256,11 @@ The tray notification title has a smaller hard limit than the tray tooltip. Prof
 
 ### Schema Migration
 
-`ProfileService.LoadProfilesAsync` deserializes through `ProfileSerializer` and sends profiles below `ProfileSerializer.CurrentSchemaVersion` (`6`) through `ProfileMigrationService.MigrateProfileAsync`. `SchemaVersion` defaults to `0` in `Profile.cs`, so profiles without the field are migrated automatically on load, and `LastModifiedDate` is preserved during the migration save.
+`ProfileService.LoadProfilesAsync` deserializes through `ProfileSerializer` and sends profiles below `ProfileSerializer.CurrentSchemaVersion` (`7`) through `ProfileMigrationService.MigrateProfileAsync`. `SchemaVersion` defaults to `0` in `Profile.cs`, so profiles without the field are migrated automatically on load, and `LastModifiedDate` is preserved during the migration save.
+
+**Version 6 → 7**
+
+- Preserve mouse settings, per-display FreeSync choices, global and per-model G-SYNC choices, and display serials. Missing controls default to leaving the existing settings unchanged. The version step uses only persisted data. Profile loading can still query displays for capability updates.
 
 **Version 5 → 6**
 
@@ -291,7 +323,7 @@ Migration blocks are described newest-first here but execute in ascending order.
 - `NativeWidth` / `NativeHeight` → `0`; migration and the apply-time deferred hardware self-healing pass backfill them when the display is available.
 - `ManufacturerName` / `ProductCodeID` → `""`; migration and the apply-time deferred hardware self-healing pass backfill them for display identity matching.
 - `ColorProfile` → `null`; `null` means `Not Applied` and is never auto-filled by migration or self-healing.
-- `ProfileSerializer.DeserializeProfile` tolerates malformed optional members by removing the offending token before `ToObject<Profile>` so the rest of the profile still loads; malformed individual script entries are dropped without discarding valid siblings. Legacy root subsystem-enable/script members are normalized into the current nested shape before materialization; `displaySettings` and `id` remain strict.
+- `ProfileSerializer.DeserializeProfile` tolerates malformed optional members by removing the offending token before `ToObject<Profile>` so the rest of the profile still loads; malformed individual script entries are dropped without discarding valid siblings. `displaySettings` and `id` remain strict.
 - `[JsonIgnore]` clone-state fields are not persisted and exist only during live clone editing.
 
 
@@ -308,7 +340,7 @@ All flags accept any number of leading dashes, a leading slash, or no prefix —
 | `--theme` "name"            | Apply named theme. No name = refresh current theme.                                                                                                                                                                                   |
 | `--refresh`/`--reload`/`-r` | Rescan profiles and themes folder, reapply current theme. Does not re-apply the active display profile.                                                                                                                               |
 | `--tray`                    | Start minimized to tray. Exact match only.                                                                                                                                                                                            |
-| `--exit`                    | Sends an exit command to the running instance. Exits with status 0 when the command is delivered and 2 when no running instance is available. Exact match only.                                                                       |
+| `--exit`                    | Sends an exit command to the running instance. Exits with status 0 when it is delivered, 1 when the normal instance does not respond in time, and 2 when none is running. Exact match only.                                           |
 | `--shell`                   | Register `ShellExt.dll` as a per-user COM shell extension and enable the setting. Exits with status `0` when newly registered, `2` when already registered, and `1` on failure. Exact match only.                                     |
 | `--unshell`                 | Unregister the per-user COM shell extension and disable the setting. Refreshes Explorer when an existing registration was removed. Exits with status `0` when removed, `2` when not registered, and `1` on failure. Exact match only. |
 | `--dev`                     | Run as an independent development instance, bypassing existing-instance command forwarding and single-instance enforcement. Exact match only.                                                                                         |
@@ -319,7 +351,7 @@ All flags accept any number of leading dashes, a leading slash, or no prefix —
 
 **Command ordering:** the table above lists flags in typical usage order, not resolution precedence. `--shell` and `--unshell` are handled first and terminate further command processing. `--exit` is handled next when neither shell action is present and terminates further command processing. `--refresh`, `--theme`, `--profile`, and `--headless` can be combined; `--refresh` and `--theme` are queued in command-line order, while `--profile` and `--headless` are resolved after them regardless of their position. Only one profile target is retained, with the last supplied `--profile` or `--headless` target replacing any earlier one. `--dev` and `--tray` are startup modifiers and can be combined with the other flags.
 
-**IPC and instance authority:** Normal non-development startup decides single-instance authority through the session mutex before local profile/theme execution. A non-authoritative invocation forwards queued commands through `DPM_IpcPipe.{sessionId}` and never executes them locally merely because the pipe is not ready. Command-bearing secondaries wait up to the bounded IPC readiness timeout; if the authoritative process owns the mutex but its pipe never becomes ready, the secondary exits with status `1`. The authoritative process starts the pipe listener only after settings, profiles, themes, hotkeys, and profile-event wiring are initialized, so successful connection is the command-readiness boundary. `NamedPipeIpcTransport` owns transport; `ApplicationCommandRouter` owns command interpretation. `--theme` with no name and `--refresh` require an already running authoritative instance, while a named theme or profile can execute locally only in the invocation that owns authority. `--exit` with no running instance exits with status `2`.
+**IPC and instance authority:** Normal non-development startup decides single-instance authority through the session mutex before local profile/theme execution. A non-authoritative invocation forwards queued commands through `DPM_IpcPipe.{sessionId}` (`DPM_IpcPipe.Dev.{sessionId}` with `--dev`) and never executes them locally merely because the pipe is not ready. Command-bearing secondaries wait up to the bounded IPC readiness timeout; if the authoritative process owns the mutex but its pipe never becomes ready, the secondary exits with status `1`. The authoritative process starts the pipe listener only after settings, profiles, themes, hotkeys, and profile-event wiring are initialized, so successful connection is the command-readiness boundary. `NamedPipeIpcTransport` owns transport; `ApplicationCommandRouter` owns command interpretation. `--theme` with no name and `--refresh` require an already running authoritative instance and are skipped without one, and a profile given with them is still applied, while a named theme or profile can execute locally only in the invocation that owns authority. `--exit` with no running instance exits with status `2`.
 
 **DPM Shortcut Builder** (`DPMShortcutBuilder.pyw`) — standalone Python tool included with the release. Creates game/app launch shortcuts that switch a display profile before launch and restore a selected profile on exit. Pre-start applications can run after profile switching but before the target launches, with a configurable delay up to 10 seconds. Generated shortcut files are stored under `%AppData%\DisplayProfileManager\Shortcuts\<name>\`; each shortcut gets its own folder containing the generated `.ps1`, `.lnk`, and `.vbs`. Launcher integration guides cover Steam, Epic Games, GOG Galaxy, Heroic, Playnite, and Generic/Desktop shortcuts.
 
@@ -329,7 +361,7 @@ All flags accept any number of leading dashes, a leading slash, or no prefix —
 
 Themes use two layers:
 
-1. **`Base.xaml`** — shared control styles, including TextBox, ComboBox, ScrollBar, ComboBoxItem, CheckBox, and RadioButton.
+1. **`Base.xaml`** — shared control styles, including TextBox, ComboBox, ScrollBar, ComboBoxItem, CheckBox, RadioButton, and the segmented button (`SegmentedButtonStyle` around `SegmentStyle` radio buttons).
 2. **Color/brush files** (`Light.xaml`, `Dark.xaml`, `Black.xaml`, and user themes) — define theme-specific colors and brushes. Base color keys such as `BackgroundColor`, `SurfaceColor`, `BorderColor`, `HoverColor`, and `AccentColor` are defined here and used to derive shared brushes.
 
 **Built-in themes:** Light, Dark, Black. `System` is reserved and follows the Windows theme.
@@ -340,16 +372,16 @@ Themes use two layers:
 
 - `AvailableThemes` exposes the live set of built-in and user themes.
 - `RefreshThemes()` rescans the folder, re-registers user themes, and fires `ThemeChanged`.
-- `ImportThemeAsync()` validates required brush keys before copying the file into the themes folder, then applies and persists the theme. Files dropped directly into the folder bypass import validation.
+- `ImportThemeAsync()` validates required brush keys before copying the file into the themes folder, then applies and persists the theme. Files dropped directly into the folder get the same check when themes load, and a file with missing keys is skipped with a warning.
 - `InitializeTheme()` falls back to System when the saved theme is unavailable and persists that fallback.
 
-**DPM Theme Builder** (`DPMThemeBuilder.pyw`) — standalone Python tool that generates `.xaml` themes from the [tinted-theming/schemes](https://github.com/tinted-theming/schemes) database. A Windows directory-change watcher monitors the application's themes folder and signals the application via `--theme <name>` when an `.xaml` theme changes; saves outside that folder trigger `--refresh`.
+**DPM Theme Builder** (`DPMThemeBuilder.pyw`) — standalone Python tool that generates `.xaml` themes from the [tinted-theming/schemes](https://github.com/tinted-theming/schemes) database. A Windows directory-change watcher monitors the application's themes folder and signals the application via `--theme <name>` when the builder saves a theme there and the file still matches what it wrote. Files from other programs are reported but not applied. Saves outside that folder trigger `--refresh`.
 
 ### Theme Ownership
 
 Themes are `ResourceDictionary` files merged over `Base.xaml`.
 
-Windows accent handling is not theme-owned: packaged themes derive their accent from `SystemColors.AccentColorKey`, while custom themes retain their configured accent. Accent changes are detected through `WM_DWMCOLORIZATIONCOLORCHANGED`, and packaged theme dictionaries are rebuilt so cached brushes do not retain an old accent.
+Windows accent handling is not theme-owned: packaged themes derive their accent from `SystemColors.AccentColorKey`, while custom themes retain their configured accent. Accent changes are detected through `SystemEvents.UserPreferenceChanged` (`SystemThemeProvider`) and `WM_DWMCOLORIZATIONCOLORCHANGED` in the main window (`WindowSnapLayout`), and packaged theme dictionaries are rebuilt so cached brushes do not retain an old accent.
 
 ### Interaction and Opacity
 
@@ -375,106 +407,44 @@ Update checking is enabled by default through `checkForUpdates` in `Settings.jso
 When enabled:
 
 - **Startup** checks the latest GitHub release tag and compares it with the running informational version.
-- A release is advertised only after its three-day settling window.
+- Checks advertise a release only after its three-day cooldown.
 - A missing or invalid `published_at` value is treated as old enough to advertise.
 - Newer releases are shown in the status bar and About panel.
 - A newer release also triggers a tray notification containing a release-page link; update notifications retain that link when activated.
 - Enabling update checking while the application is already running performs an immediate fresh check rather than waiting for the next startup.
-- An explicit re-check does not reuse the previous startup result, so the newer-release notification can appear again.
-- There is no standalone user-facing manual "Check for Updates" command.
+- Re-enabling the startup check does not reuse the previous startup result, so the newer-release notification can appear again.
+
+About provides **Check now**, which checks regardless of the startup setting, reports the result inline, and does not show a tray balloon. Inside the three-day window it reports the release with the days left (`CooldownDaysLeft`) and a release link, without marking it as the available update.
+
 - The application never downloads, writes, installs, or executes an update; it only checks release metadata.
-- Update requests use a 10-second HTTP timeout. Network, rate-limit, DNS, and other operational failures are caught and logged at Debug without being surfaced to the user.
+- Update requests use a 10-second HTTP timeout. Network, rate-limit, DNS, and other operational failures are caught and logged at Debug; automatic checks fail silently, while About reports a plain error.
 
-## UI Behavior Reference
+## UI Engineering
 
-### Main Window — Profile List
+### Mouse Settings Editor
 
-- **Click card body** — selects the profile and populates the Details panel. It does not apply the profile.
-- **Click Apply** — applies the hovered profile immediately without requiring it to be selected first.
-- **Double-click unselected card** — selects and applies the profile.
-- **Double-click selected card** — opens the profile editor.
-- **Apply preserves selection** — in-window and external apply handlers capture the selected profile ID before `RefreshProfilesList()` and restore it afterward because replacing `ItemsSource` fires `SelectionChanged` synchronously.
-- **Refresh** — clears the current selection, reloads profiles, refreshes themes, and reapplies the current theme. It does not reselect a profile.
-- **Delete** — clears the current selection after the profile is removed.
-- External applies report source and elapsed duration in the status bar; in-window applies use their own timed message while `_isApplying` prevents competing updates. Successful applies also produce a tray notification with the apply source and elapsed duration when notifications are enabled.
-- Profile cards show an inline hotkey label when a hotkey is assigned.
-- Profile names are truncated as needed and descriptions wrap to three lines.
+- A new profile starts from the current Windows values with every setting unchecked.
+- A typed number moves its slider once it is in range. Other text waits for Enter or focus loss, and saving commits a box that still has focus.
+- Only ASCII digits are accepted, because `char.IsDigit` also allows digits that integer parsing rejects. The boxes have no `MaxLength`, so a long number becomes the maximum instead of losing its last digits.
+- Sliders raise `ValueChanged` while `InitializeComponent` sets their range, before the other controls exist, and do not raise it when the loaded value is unchanged. Handlers wait for `IsInitialized`, and loading writes each box directly.
+- A trail length that the Control Panel does not offer gets its own segment.
 
-### Main Window — Action Buttons
+### Selection After Apply
 
-- **Toolbar order** — Duplicate → Import → Create. Duplicate opens the selected profile in the editor with its copied settings; Import handles supported profile, theme, and icon files; Create opens a new profile editor immediately.
-- **Details actions** — Edit and Delete are visible in the Details panel only when a profile is selected.
+In-window and external apply handlers capture the selected profile ID before `RefreshProfilesList()` and restore it afterward because replacing `ItemsSource` fires `SelectionChanged` synchronously.
 
-### Main Window — Details Panel
-
-When a profile is selected, the panel shows:
-
-- profile name and description, with a custom icon when assigned.
-- per-monitor resolution, refresh rate, rotation, HDR/WCG, color profile, and DPI.
-- disabled-monitor and disabled-clone-group badges.
-- the primary display marker and clone-group indicators with member names.
-- **Display → Wallpaper → Audio → Scripts** sections, with enabled/disabled state reflected in their secondary text.
-- saved playback/capture endpoints, marked `(Unavailable)` when the configured endpoint is no longer enumerated. Profiles without a configured endpoint ID do not trigger endpoint enumeration.
-- `Scripts (Disabled)` when `ScriptSettings.Enabled` is off; otherwise, stored script file names are shown, with `(Not Found)` appended when a script file is missing.
-- hotkey combination and enabled/disabled state.
-- read-only saved-layout preview projected from the profile's stored display geometry as saved intent, not as a guarantee of the Windows-realized topology.
-- created and last-modified timestamps.
-
-### Main Window — Bottom Bar
-
-- Left: status feedback such as `Applied 'Profile Name'` and `Opened data folder`.
-- Right: **Open Folder** and **Settings**.
-
-### Profile Editor
-
-- The editor opens sized and positioned to match the main window at open time.
-- **Profile and hotkey fields** occupy the left column, with the profile name and hotkey on separate rows. The profile name has the Default checkbox beside its label. The hotkey row has its enable checkbox beside the label and a right-aligned Clear button. Hotkey controls remain inactive until a key combination is assigned; assigning a key automatically enables the hotkey, which can then be disabled explicitly. Global hotkeys are disabled while the profile editor is open.
-- **Description** occupies the full right column alongside the Profile and hotkey fields and spans both rows.
-- **Icon picker** appears below the profile and hotkey area. It imports `.ico` files into the icon sandbox and immediately selects the imported icon in the editor; the profile assignment is committed only when the profile is saved. Clearing an assignment does not delete the underlying file.
-- **Displays** — shows per-monitor resolution, refresh rate, rotation, HDR/WCG, DPI, and color profile controls. **Load** replaces the stored display settings with the current live configuration; new profiles are initialized from the current live desktop when being created, while existing profiles retain their stored display settings until explicitly loaded. **Identify** temporarily overlays each physical monitor with its number. The Clone action selects a display to mirror, with the initiating display becoming the clone source and the selected display becoming the mirror; grouped displays share resolution and refresh controls. Break Clone splits a group back into independent displays while restoring the saved attached-member state.
-- **Wallpaper** - includes the section enable toggle and **Load** action, followed by the wallpaper preview and mode-specific controls. Solid Color provides a color picker; Picture provides color and fitment. Slideshow provides color, fitment, interval, shuffle/order, and source-folder controls. Spotlight provides only a preview.
-- **Audio** — includes the section enable toggle and playback and recording device dropdown menus. The dropdown menus enumerate current devices when opened and preserve saved endpoints that are no longer available.
-- **Scripts** — includes a section-level Enable toggle and per-script rows containing the script checkbox, file name, arguments, and delete button. The section can be enabled only when at least one non-deleted script is individually enabled, and both the section toggle and the individual script's `IsEnabled` flag must be enabled for that script to execute. Missing script files are shown with `(Not Found)`. **Clear All Scripts** marks all non-deleted scripts for removal while allowing individual rows to be restored.
-
-### Settings Window
-
-- **Themes** — the theme dropdown uses `ThemeService.AvailableThemes` and changes the active theme when selected. Theme availability is refreshed when the Settings window opens, when the theme system changes, and when the dropdown is opened. Import and delete actions are available on the theme row.
-- **Start with Windows** — controls whether Display Profile Manager starts with Windows and contains the Start in system tray option.
-- **Auto-start method** — selects Registry or Task Scheduler auto-start.
-- **App Startup** — contains the startup update-check option and startup-profile options.
-- **Closing the Application** — controls whether closing the application minimizes it to the system tray or exits the application, with an option to remember the choice.
-- **Notifications** — controls profile-apply notifications.
-- **Integration** — controls the desktop context-menu integration and managed Start Menu profile shortcuts.
-- **Quick Switch** — controls the Quick Switch hotkey and monitor policy: active-monitor Mouse position by default, with Primary and Window focus as alternatives.
-- **Display Recovery** — controls display-configuration failure recovery.
-- **Global Hotkeys** — shows configured profile hotkeys.
-- **About** — shows version information, settings path, dependencies, and contributors.
-
-#### Auto-Start Implementation
+### Auto-Start Implementation
 
 - Registry mode requires no administrator privileges.
 - Task Scheduler mode requires administrator approval during setup.
 - When launching Task Scheduler setup through UAC, use `UseShellExecute = true` with `Verb = "runas"`. `Verb = "runas"` is ignored when `UseShellExecute = false`.
 - Auto-start operations distinguish `Success`, `Canceled`, and `Failed` outcomes; canceled elevated operations restore prior state and show a warning, while other failures remain errors.
 
-### System Tray
-
-- **Left-click or double left-click** opens the main window.
-- **Right-click** opens the tray menu.
-- All profiles appear in the menu; the active profile has a checkmark.
-- Selecting a profile applies it directly.
-- The tray icon follows the active profile's custom icon when available and falls back to the default application icon when loading fails.
-- Successful applies produce a notification with the apply source and elapsed duration when notifications are enabled; failed applies use the error notification icon.
-- **Open** opens the main window.
-- **Settings** opens the main window and then Settings.
-- **Exit** exits the application.
-- Update notifications retain their release-page link when activated.
-
 ### Buttons and Borders
 
-`SecondaryButtonStyle` defines `BorderBrush` and `BorderThickness`, while accent, danger, and success buttons do not. Saturated buttons carry their own visual edge; subtle buttons reuse the shared `BorderColor` used by cards and containers.
+`SecondaryButtonStyle` defines `BorderBrush` and `BorderThickness`, while accent and danger buttons have no border. Saturated buttons carry their own visual edge; subtle buttons need `SecondaryButtonBorderBrush` to stand out from the background.
 
-`ButtonForegroundBrush` is computed from the Windows accent color. `ThemeService.ApplyAccentForeground` uses Rec. 709 luminance to choose black or white text so accent buttons remain readable across the full accent-color range.
+In packaged themes, `ButtonForegroundBrush` is computed from the Windows accent color. `ThemeService.ApplyButtonForegroundOwnership` uses Rec. 709 luminance to choose black or white text so accent buttons remain readable across the full accent-color range.
 
 ### Scrolling
 
@@ -525,11 +495,11 @@ The grid fills the available width exactly at the default editor size.
 
 `DisplayProfileManager.ShellExt` is a separate native C++ DLL loaded by Explorer as an in-process COM shell extension. It does not depend on the managed application process and does not require the application to be running.
 
-**Build and output:** `ShellExt.dll` is written to `bin\<Platform>\<Configuration>\` rather than an SDK target-framework subdirectory. The native project retains the explicit output-path configuration consumed by `Setup.iss` and release packaging.
+**Build and output:** `ShellExt.dll` is written to `bin\<Platform>\<Configuration>\` rather than an SDK target-framework subdirectory. The native project retains the explicit output-path configuration consumed by `DisplayProfileManager.Setup.iss` and release packaging.
 
 **Registration:** the DLL is not self-registering. `ShellExtensionRegistrar` registers the COM class per-user under HKCU and records the DLL path. `--shell` registers and enables the setting; `--unshell` removes the registration and refreshes Explorer when an existing registration is removed. Explorer can therefore load the extension while the application is not running.
 
-**Explorer boundary:** `DllGetClassObject` exposes the `DpmContextMenu` class factory and `DllCanUnloadNow` reports DLL lifetime state. `IShellExtInit::Initialize` accepts only the desktop namespace, so the submenu does not appear in ordinary Explorer folder views. Command execution launches the application with `--headless` rather than applying profiles inside the DLL.
+**Explorer boundary:** `DllGetClassObject` exposes the `DpmContextMenu` class factory and `DllCanUnloadNow` reports DLL lifetime state. `IShellExtInit::Initialize` accepts only the desktop namespace, so the submenu does not appear in ordinary Explorer folder views. Command execution launches the application with `--headless` rather than applying profiles inside the DLL. `QuoteWindowsArgument` quotes arguments the way `CommandLineToArgvW` reads them.
 
 **Data boundary:** `JsonReader` validates a strict bounded native JSON subset and extracts only `currentProfileId` from `Settings.json` plus `id`, `name`, and `icon` from profile files. Malformed, duplicate-key, invalid-UTF-8, over-limit, or unreadable profile files are rejected independently so one bad file does not prevent other profiles from appearing.
 
@@ -542,7 +512,7 @@ Managed MSTest coverage is organized by capability rather than by a second archi
 
 ### Current Structure
 
-Managed MSTest source is organized directly into capability folders: `Application/`, `Audio/`, `Common/`, `Displays/`, `Helpers/`, `Hotkeys/`, `Integration/`, `Profiles/`, `Scripts/`, `Settings/`, `UI/`, and `Wallpapers/` under `DisplayProfileManager.Tests/`. The native `DisplayProfileManager.ShellExt.Tests/` executable validates its separate JsonReader boundary. Keep tests near capability ownership; inspect the current project and test files for the live inventory rather than relying on a frozen numeric total.
+Managed MSTest source is organized directly into capability folders: `Application/`, `Audio/`, `Common/`, `Displays/`, `Helpers/`, `Hotkeys/`, `Integration/`, `Pointer/`, `Profiles/`, `Scripts/`, `Settings/`, `SourceLayout/` (the source style tests), `UI/`, `Vrr/`, and `Wallpapers/` under `DisplayProfileManager.Tests/`. The native `DisplayProfileManager.ShellExt.Tests/` executable validates its separate JsonReader boundary. Keep tests near capability ownership; inspect the current project and test files for the live inventory rather than relying on a frozen numeric total.
 ### Builder Pattern
 
 Use `DisplayConfigInfoBuilder` and `DisplaySettingBuilder` for ordinary display fixture construction so test bodies stay focused and model changes remain localized. Direct construction is appropriate when constructor/default behavior itself is under test.

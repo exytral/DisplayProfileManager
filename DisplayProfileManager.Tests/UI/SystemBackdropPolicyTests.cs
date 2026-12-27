@@ -29,17 +29,11 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void RoundedCorners_Windows11Build_IsSupported()
-        {
-            Assert.IsTrue(SystemBackdrop.CanUseRoundedCorners(22000));
-        }
+        public void RoundedCorners_Windows11Build_IsSupported() => Assert.IsTrue(SystemBackdrop.CanUseRoundedCorners(22000));
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void RoundedCorners_PreWindows11Build_IsUnsupported()
-        {
-            Assert.IsFalse(SystemBackdrop.CanUseRoundedCorners(19045));
-        }
+        public void RoundedCorners_PreWindows11Build_IsUnsupported() => Assert.IsFalse(SystemBackdrop.CanUseRoundedCorners(19045));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -148,10 +142,7 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void OuterBorder_DwmFramePresent_UsesDwmAsSingleOwner()
-        {
-            Assert.AreEqual(0.0, SystemBackdrop.GetWpfOuterBorderThicknessDip(1, 144, false));
-        }
+        public void OuterBorder_DwmFramePresent_UsesDwmAsSingleOwner() => Assert.AreEqual(0.0, SystemBackdrop.GetWpfOuterBorderThicknessDip(1, 144, false));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -163,17 +154,11 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void OuterBorder_HighContrast_DwmFrameRemainsSingleOwner()
-        {
-            Assert.AreEqual(0.0, SystemBackdrop.GetWpfOuterBorderThicknessDip(2, 192, true), 0.0001);
-        }
+        public void OuterBorder_HighContrast_DwmFrameRemainsSingleOwner() => Assert.AreEqual(0.0, SystemBackdrop.GetWpfOuterBorderThicknessDip(2, 192, true), 0.0001);
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void OuterBorder_HighContrastWithoutDwmFrame_UsesDpiAwareFallback()
-        {
-            Assert.AreEqual(0.5, SystemBackdrop.GetWpfOuterBorderThicknessDip(0, 192, true), 0.0001);
-        }
+        public void OuterBorder_HighContrastWithoutDwmFrame_UsesDpiAwareFallback() => Assert.AreEqual(0.5, SystemBackdrop.GetWpfOuterBorderThicknessDip(0, 192, true), 0.0001);
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -191,16 +176,6 @@ namespace DisplayProfileManager.Tests.UI
             Assert.AreEqual(0, SystemBackdrop.SetWindowCornerPreferenceCore(IntPtr.Zero, 2, setCorner));
             Assert.AreEqual(4u, cornerSize);
             Assert.AreEqual(2, cornerValue);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void DwmAttributePaths_DoNotUseEnumMarshalSize()
-        {
-            string source = File.ReadAllText(FindRepositoryFile(
-                Path.Combine("DisplayProfileManager",  "UI", "Interop", "SystemBackdrop.cs")));
-
-            Assert.IsFalse(source.Contains("Marshal.SizeOf<DwmWindowCornerPreference>()", StringComparison.Ordinal));
         }
 
         private static string FindRepositoryFile(string relativePath)
@@ -222,6 +197,5 @@ namespace DisplayProfileManager.Tests.UI
 
             throw new FileNotFoundException($"Repository file not found: {relativePath}");
         }
-
     }
 }

@@ -13,7 +13,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
         [TestCategory("Unit")]
         public void BackgroundColorFailure_IsHardFailure()
         {
-            var outcome = WallpaperApply.ApplyBackgroundColor( () => throw new InvalidOperationException("background color failed"));
+            var outcome = WallpaperApply.ApplyBackgroundColor(() => throw new InvalidOperationException("background color failed"));
 
             Assert.AreEqual(WallpaperApplyOutcome.Failed, outcome);
         }
@@ -22,7 +22,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
         [TestCategory("Unit")]
         public void PositionFailure_IsPartialAndCannotReportFullSuccess()
         {
-            var outcome = WallpaperApply.ApplyPosition( () => throw new InvalidOperationException("position failed"));
+            var outcome = WallpaperApply.ApplyPosition(() => throw new InvalidOperationException("position failed"));
 
             Assert.AreEqual(WallpaperApplyOutcome.Partial, outcome);
         }
@@ -31,7 +31,7 @@ namespace DisplayProfileManager.Tests.Wallpapers
         [TestCategory("Unit")]
         public void SlideshowOptionsFailure_IsPartialAndCannotReportFullSuccess()
         {
-            var outcome = WallpaperApply.ApplySlideshowOptions( () => throw new InvalidOperationException("options failed"));
+            var outcome = WallpaperApply.ApplySlideshowOptions(() => throw new InvalidOperationException("options failed"));
 
             Assert.AreEqual(WallpaperApplyOutcome.Partial, outcome);
         }

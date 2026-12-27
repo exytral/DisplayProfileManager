@@ -29,7 +29,7 @@ import winreg
 # Embedded icons (base64 PNG — generated from bundled .ico files)
 # ---------------------------------------------------------------------------
 
-# DPM application icon — used inside the preview canvas title bar
+# Application icon — used inside the preview canvas title bar
 
 DPM_ICON_16_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAACsElEQVR4nJVTTWhU"
@@ -202,7 +202,7 @@ def parse_yaml(text: str) -> dict:
     if not isinstance(data, dict):
         raise ValueError("YAML did not parse to a mapping.")
 
-    # Normalise legacy format
+    # Normalize legacy format
     if "palette" not in data and any(
         re.match(r"^base[0-9A-Fa-f]{2}$", k) for k in data
     ):
@@ -448,7 +448,7 @@ def build_xaml(scheme: dict, seamless: bool) -> str:
 # ---------------------------------------------------------------------------
 
 def _preview_geometry(width: int, height: int) -> dict:
-    """Return direct-canvas geometry for the representative DPM preview."""
+    """Return direct-canvas geometry for the representative application preview."""
     title_h = 32
     margin = 16
     status_h = 48
@@ -529,7 +529,7 @@ def _project_saved_layout(footprints, viewport_width: float,
 
 
 def draw_preview(canvas: tk.Canvas, co: dict, dpm_img):
-    """Draw a representative approximation of the current DPM MainWindow."""
+    """Draw a representative approximation of the current application MainWindow."""
     canvas.delete("all")
     width = canvas.winfo_width()
     height = canvas.winfo_height()
@@ -1526,11 +1526,11 @@ class App(tk.Tk):
             self._status.set(f"Detected \u2192 {os.path.basename(path)} (not applied: not saved by Theme Builder)")
 
     def _apply_to_dpm(self, saved_path: str):
-        """Signals DPM to apply the theme or refresh the list."""
+        """Signals the application to apply the theme or refresh the list."""
 
         dpm_exe = self._find_dpm_exe()
         if not dpm_exe:
-            self._status.set(f"Detected \u2192 {os.path.basename(saved_path)} (DPM not found)")
+            self._status.set(f"Detected \u2192 {os.path.basename(saved_path)} (Display Profile Manager not found)")
             return
 
         theme_name = os.path.splitext(os.path.basename(saved_path))[0]

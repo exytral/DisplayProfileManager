@@ -9,7 +9,7 @@ namespace DisplayProfileManager.Displays
     {
         List<DisplayConfigInfo> GetActiveDisplays();
         List<DisplayConfigInfo> GetDisplayAddresses();
-        bool ApplyTopology(List<DisplayConfigInfo> displays);
+        Task<bool> ApplyTopologyAsync(List<DisplayConfigInfo> displays);
         Task<DisplayConfigService.DisplayConfigApplyResult> ApplyDisplayConfigDetailed(List<DisplayConfigInfo> displays);
         bool ApplyDpi(DisplaySetting setting, DisplayConfigInfo liveDisplay);
         bool ApplyAdvancedColor(List<DisplayConfigInfo> displays);

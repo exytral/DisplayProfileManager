@@ -7,6 +7,7 @@ Contributions to Display Profile Manager should be focused, reviewable, and supp
 - Keep each contribution scoped to one coherent feature set, bug-fix set, or related change set. Avoid unrelated formatting, cleanup, or refactoring.
 - Read `AGENTS.md` for the current project architecture, build guidance, and working conventions.
 - Follow `styles/SOURCE.md` for source changes and `styles/GENERAL.md` for documentation.
+- Run `powershell -File dev-style.ps1` before you commit. It applies the mechanical source, XAML, and spelling rules to every file; fix what it still lists by hand.
 - When changing release history or release-facing documentation, also follow `styles/CHANGELOG.md` and `styles/RELEASE-NOTES.md`.
 - Preserve established behavior unless the change intentionally corrects or replaces it and the new behavior is clearly explained.
 
@@ -32,6 +33,8 @@ Current-state documentation should describe the behavior that the current source
 
 ## Pull requests
 
+Follow `styles/PULL-REQUESTS.md`. `styles/examples/` has a filled example for a feature release, a fix release, and a single change.
+
 Treat the pull-request description as a compact review record:
 
 - explain what changed and why;
@@ -44,7 +47,7 @@ For bugs or compatibility fixes, separate **observation** from **diagnosis**: st
 
 When a maintainer materially reworks an external contribution before integration, the integrating pull request or release discussion should distinguish what evidence or design was retained, what implementation changed, and why. Routine mechanical edits do not need a separate adaptation note.
 
-For larger pull requests, use a changelog-like breakdown by subsystem or responsibility so reviewers can understand the change without reconstructing it from the commit history. The repository pull-request template is recommended because it keeps review evidence easy to scan, but equivalent structure and section names are fine; conventional-title formatting is not required.
+For larger pull requests, use a changelog-like breakdown by subsystem or responsibility so reviewers can understand the change without reconstructing it from the commit history. Use the sections of `.github/pull_request_template.md` in order. Conventional-title formatting is not required.
 
 Use `styles/GENERAL.md` for project terminology and documentation style. Keep pull-request prose focused on the submitted change, validation results, and meaningful coverage limits.
 
@@ -54,7 +57,7 @@ AI-assisted contributions are accepted. Disclose material AI assistance in the p
 
 The disclosure should briefly identify:
 
-- the tool or model family when known;
+- the company that makes the AI and its model family, when known;
 - the substantive role AI played in the contribution;
 - what the contributor personally reviewed or validated before submission.
 
@@ -65,3 +68,7 @@ The contributor remains responsible for the submitted changes, their accuracy, l
 ## Third-party material
 
 Do not add code, assets, generated output, or other material whose license is incompatible with the repository. Preserve required attribution and license notices for redistributed dependencies or adapted work.
+
+## Interface changes
+
+Follow [the GUI guide](styles/GUI.md) for new controls and [source style](styles/SOURCE.md) for implementation. Test device behavior with fakes. Run the checks in `.github/workflows/pr-validation.yml` before opening a pull request.

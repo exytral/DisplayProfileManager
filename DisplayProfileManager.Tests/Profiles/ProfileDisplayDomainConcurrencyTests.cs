@@ -14,6 +14,7 @@ using DisplayProfileManager.Profiles.Policy;
 using DisplayProfileManager.Settings;
 using DisplayProfileManager.Settings.Persistence;
 using DisplayProfileManager.Tests.Helpers;
+using DisplayProfileManager.Vrr.Models;
 
 namespace DisplayProfileManager.Tests.Profiles
 {
@@ -66,9 +67,7 @@ namespace DisplayProfileManager.Tests.Profiles
                 Assert.IsTrue(await service.UpdateProfileAsync(staleDraft, baseline));
 
                 var saved = service.GetProfile(original.Id);
-                CollectionAssert.AreEquivalent(
-                    new[] { "1001", "1003" },
-                    saved.DisplaySettings.Select(setting => setting.ProductCodeID).ToArray());
+                CollectionAssert.AreEquivalent(new[] { "1001", "1003" }, saved.DisplaySettings.Select(setting => setting.ProductCodeID).ToArray());
                 Assert.AreEqual("Unrelated edit", saved.Description);
             });
         }
@@ -130,6 +129,49 @@ namespace DisplayProfileManager.Tests.Profiles
                 if (Directory.Exists(appDataFolder))
                     Directory.Delete(appDataFolder, true);
             }
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public async Task UpdateProfileAsync_CanonicalModelChoiceWhileEditorOnlyRenames_PreservesChoice()
+        {
+            await WithService(async service =>
+            {
+                var original = ProfileWith(Setting(11, "MAN", "1001"));
+                Assert.IsTrue(await service.AddProfileAsync(original));
+                var baseline = CloneSettings(original);
+                var staleDraft = ProfileDraftFactory.CreateWorkingCopy(original);
+                var current = ProfileDraftFactory.CreateWorkingCopy(original);
+                current.DisplaySettings[0].VrrModelAllow = VrrModelAllow.Allow;
+                Assert.IsTrue(await service.UpdateProfileAsync(current));
+
+                staleDraft.Name = "Renamed";
+                Assert.IsTrue(await service.UpdateProfileAsync(staleDraft, baseline));
+
+                var saved = service.GetProfile(original.Id);
+                Assert.AreEqual("Renamed", saved.Name);
+                Assert.AreEqual(VrrModelAllow.Allow, saved.DisplaySettings[0].VrrModelAllow);
+            });
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public async Task UpdateProfileAsync_ConflictingModelChoices_RejectsStaleEditor()
+        {
+            await WithService(async service =>
+            {
+                var original = ProfileWith(Setting(11, "MAN", "1001"));
+                Assert.IsTrue(await service.AddProfileAsync(original));
+                var baseline = CloneSettings(original);
+                var draft = ProfileDraftFactory.CreateWorkingCopy(original);
+                draft.DisplaySettings[0].VrrModelAllow = VrrModelAllow.Allow;
+                var current = ProfileDraftFactory.CreateWorkingCopy(original);
+                current.DisplaySettings[0].VrrModelAllow = VrrModelAllow.Disallow;
+                Assert.IsTrue(await service.UpdateProfileAsync(current));
+
+                Assert.IsFalse(await service.UpdateProfileAsync(draft, baseline));
+                Assert.AreEqual(VrrModelAllow.Disallow, service.GetProfile(original.Id).DisplaySettings[0].VrrModelAllow);
+            });
         }
 
         [TestMethod]
@@ -291,9 +333,7 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             string appDataFolder = Path.Combine(Path.GetTempPath(), "DpmDisplayConcurrency-" + Guid.NewGuid().ToString("N"));
             var service = CreateService(appDataFolder);
-            var original = ProfileWith(
-                RelationshipSetting(11, "A", "1001"),
-                RelationshipSetting(22, "B", "1002"));
+            var original = ProfileWith(RelationshipSetting(11, "A", "1001"), RelationshipSetting(22, "B", "1002"));
             original.SchemaVersion = ProfileSerializer.CurrentSchemaVersion;
 
             try
@@ -318,9 +358,7 @@ namespace DisplayProfileManager.Tests.Profiles
                 var saved = service.GetProfile(original.Id);
                 var serializedAfter = ProfileSerializer.DeserializeProfile(await File.ReadAllTextAsync(path, TestContext.CancellationToken));
                 Assert.AreEqual("Unrelated stale edit", saved.Description);
-                CollectionAssert.AreEqual(
-                    new[] { "B/1002/11", "C/1003/22" },
-                    saved.DisplaySettings.Select(RelationshipKey).ToArray());
+                CollectionAssert.AreEqual(new[] { "B/1002/11", "C/1003/22" }, saved.DisplaySettings.Select(RelationshipKey).ToArray());
                 CollectionAssert.AreEqual(
                     serializedBefore.DisplaySettings.Select(RelationshipKey).ToArray(),
                     serializedAfter.DisplaySettings.Select(RelationshipKey).ToArray());
@@ -357,8 +395,7 @@ namespace DisplayProfileManager.Tests.Profiles
             return ProfileDraftFactory.CreateWorkingCopy(profile).DisplaySettings[0];
         }
 
-        private static List<DisplaySetting> CloneSettings(Profile profile) =>
-            ProfileDraftFactory.CreateWorkingCopy(profile).DisplaySettings;
+        private static List<DisplaySetting> CloneSettings(Profile profile) => ProfileDraftFactory.CreateWorkingCopy(profile).DisplaySettings;
 
         private static Profile ProfileWith(params DisplaySetting[] settings)
         {
@@ -370,28 +407,11 @@ namespace DisplayProfileManager.Tests.Profiles
             return profile;
         }
 
-        private static DisplaySetting RelationshipSetting(uint targetId, string manufacturer, string product)
-        {
-            return new DisplaySettingBuilder()
-                .WithTargetId(targetId)
-                .WithEdid(manufacturer, product)
-                .WithResolution(1920, 1080)
-                .WithPosition(0, 0)
-                .Build();
-        }
+        private static DisplaySetting RelationshipSetting(uint targetId, string manufacturer, string product) => new DisplaySettingBuilder().WithTargetId(targetId).WithEdid(manufacturer, product).WithResolution(1920, 1080).WithPosition(0, 0).Build();
 
-        private static string RelationshipKey(DisplaySetting setting) =>
-            $"{setting.ManufacturerName}/{setting.ProductCodeID}/{setting.TargetId & 0xFFFFu}";
+        private static string RelationshipKey(DisplaySetting setting) => $"{setting.ManufacturerName}/{setting.ProductCodeID}/{setting.TargetId & 0xFFFFu}";
 
-        private static DisplaySetting Setting(uint targetId, string manufacturer, string product)
-        {
-            return new DisplaySettingBuilder()
-                .WithTargetId(targetId)
-                .WithEdid(manufacturer, product)
-                .WithResolution(1920, 1080)
-                .WithPosition((int)targetId, 0)
-                .Build();
-        }
+        private static DisplaySetting Setting(uint targetId, string manufacturer, string product) => new DisplaySettingBuilder().WithTargetId(targetId).WithEdid(manufacturer, product).WithResolution(1920, 1080).WithPosition((int)targetId, 0).Build();
 
         private static async Task WithService(Func<ProfileService, Task> action)
         {

@@ -4,14 +4,14 @@ The wiki documents current Display Profile Manager behavior for users. It is int
 
 ## Purpose and scope
 
-- Describe current, supported behavior and practical usage.
+- Describe current supported behavior and practical usage.
 - Prefer information that helps a user understand what Display Profile Manager does and how to use it.
 - Keep implementation details only when they explain an observable behavior, limitation, compatibility boundary, or troubleshooting step.
 - Do not use the wiki as the historical record for release changes; use `CHANGELOG.md` for technical history and `RELEASE-NOTES.md` for release communication.
 
 ## Prose
 
-- Prefer direct, concise sentences and concrete verbs.
+- Prefer short, direct sentences with concrete verbs.
 - Use established Display Profile Manager terminology and user-facing labels consistently.
 - Explain prerequisites, limitations, and consequences where they matter to successful use.
 - Avoid marketing language, filler, and claims that cannot be supported by the current implementation.

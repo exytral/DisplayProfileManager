@@ -5,28 +5,28 @@ using DisplayProfileManager.Wallpapers.Models;
 
 namespace DisplayProfileManager.Wallpapers.Policy
 {
-        internal enum WallpaperTransitionStep
-        {
-            DeactivateSpotlight,
-            SetBackgroundColor,
-            SupersedeSlideshowOwnership,
-            SetPosition,
-            DisableDesktopBackground,
-            SetPictureWallpapers,
-            SetSlideshowSource,
-            SetSlideshowOptions,
-            EstablishDestinationMode,
-            NotifySettings,
-            VerifyDestinationMode,
-            ActivateSpotlight,
-        }
+    internal enum WallpaperTransitionStep
+    {
+        DeactivateSpotlight,
+        SetBackgroundColor,
+        SupersedeSlideshowOwnership,
+        SetPosition,
+        DisableDesktopBackground,
+        SetPictureWallpapers,
+        SetSlideshowSource,
+        SetSlideshowOptions,
+        EstablishDestinationMode,
+        NotifySettings,
+        VerifyDestinationMode,
+        ActivateSpotlight,
+    }
 
-        internal sealed class WallpaperTransitionPlan(WallpaperMode sourceMode, WallpaperMode destinationMode, IReadOnlyList<WallpaperTransitionStep> steps)
-        {
-            public WallpaperMode SourceMode { get; } = sourceMode;
-            public WallpaperMode DestinationMode { get; } = destinationMode;
-            public IReadOnlyList<WallpaperTransitionStep> Steps { get; } = steps;
-        }
+    internal sealed class WallpaperTransitionPlan(WallpaperMode sourceMode, WallpaperMode destinationMode, IReadOnlyList<WallpaperTransitionStep> steps)
+    {
+        public WallpaperMode SourceMode { get; } = sourceMode;
+        public WallpaperMode DestinationMode { get; } = destinationMode;
+        public IReadOnlyList<WallpaperTransitionStep> Steps { get; } = steps;
+    }
 
     internal static class WallpaperTransitionPlanner
     {

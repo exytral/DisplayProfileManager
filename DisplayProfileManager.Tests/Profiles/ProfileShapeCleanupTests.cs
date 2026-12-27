@@ -42,9 +42,9 @@ namespace DisplayProfileManager.Tests.Profiles
             var first = new DisplaySetting { CloneGroupId = "clone-a" };
             var second = new DisplaySetting { CloneGroupId = "clone-a" };
             var independent = new DisplaySetting();
-            var firstMapped = new DisplayConfigInfo { AdapterId = adapter, TargetId = 1 };
-            var secondMapped = new DisplayConfigInfo { AdapterId = adapter, TargetId = 2 };
-            var independentMapped = new DisplayConfigInfo { AdapterId = adapter, TargetId = 3 };
+            var firstMapped = new DisplayConfigInfo { AdapterId = adapter, TargetId = 11 };
+            var secondMapped = new DisplayConfigInfo { AdapterId = adapter, TargetId = 22 };
+            var independentMapped = new DisplayConfigInfo { AdapterId = adapter, TargetId = 33 };
 
             DisplayApplyPolicy.AssignDesiredSourceGroups(
             [
@@ -66,12 +66,12 @@ namespace DisplayProfileManager.Tests.Profiles
             var firstMapped = new DisplayConfigInfo
             {
                 AdapterId = new AdapterLuid { LowPart = 1 },
-                TargetId = 1
+                TargetId = 11
             };
             var secondMapped = new DisplayConfigInfo
             {
                 AdapterId = new AdapterLuid { LowPart = 2 },
-                TargetId = 1
+                TargetId = 11
             };
 
             DisplayApplyPolicy.AssignDesiredSourceGroups(

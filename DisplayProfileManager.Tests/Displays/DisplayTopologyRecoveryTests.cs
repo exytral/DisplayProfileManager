@@ -20,36 +20,53 @@ namespace DisplayProfileManager.Tests.Displays
             {
                 sourceInfo = new() { adapterId = DisplayConfigNative.ToNative(Adapter(adapter)), id = 0, modeInfoIdx = virtualMode ? 0x00000005u : 0u },
                 targetInfo = new() { adapterId = DisplayConfigNative.ToNative(Adapter(adapter)), id = target, modeInfoIdx = virtualMode ? 0x0001FFFFu : 1u },
-                flags = (uint)DisplayConfigNative.DisplayConfigPathInfoFlags.Active | (virtualMode ? (uint)DisplayConfigNative.DisplayConfigPathInfoFlags.SupportVirtualMode : 0)
+                flags = (uint)DisplayConfigNative.DisplayConfigPathInfoFlags.Active |
+                        (virtualMode ? (uint)DisplayConfigNative.DisplayConfigPathInfoFlags.SupportVirtualMode : 0)
             };
         }
 
-        private static DisplayConfigNative.DisplayConfigModeInfo[] Modes(uint target = 1, uint adapter = 1) =>
-        [
-            new() { infoType = DisplayConfigNative.DisplayConfigModeInfoType.Source, adapterId = DisplayConfigNative.ToNative(Adapter(adapter)), id = 0 },
-            new() { infoType = DisplayConfigNative.DisplayConfigModeInfoType.Target, adapterId = DisplayConfigNative.ToNative(Adapter(adapter)), id = target }
-        ];
-
-        private static DisplayConfigInfo Display(uint target, uint adapter = 1) => new()
+        private static DisplayConfigNative.DisplayConfigModeInfo[] Modes(uint target = 1, uint adapter = 1)
         {
-            AdapterId = Adapter(adapter), TargetId = target, SourceId = 0, IsEnabled = true
-        };
+            return [
+                new() { infoType = DisplayConfigNative.DisplayConfigModeInfoType.Source, adapterId = DisplayConfigNative.ToNative(Adapter(adapter)), id = 0 },
+                new()
+                {
+                    infoType = DisplayConfigNative.DisplayConfigModeInfoType.Target,
+                    adapterId = DisplayConfigNative.ToNative(Adapter(adapter)),
+                    id = target
+                }
+            ];
+        }
 
-        private static bool RunTopologyWithNativeFakes(int topologyResult, bool hypotheticalReadbackMatches, out int setCalls, out int queryCalls, out DisplayConfigNative.SetDisplayConfigFlags recoveryFlags, int recoveryResult = 0)
+        private static DisplayConfigInfo Display(uint target, uint adapter = 1)
+        {
+            return new()
+            {
+                AdapterId = Adapter(adapter), TargetId = target, SourceId = 0, IsEnabled = true
+            };
+        }
+
+        private static bool RunTopologyWithNativeFakes(
+            int topologyResult,
+            out int setCalls,
+            out int queryCalls,
+            out DisplayConfigNative.SetDisplayConfigFlags recoveryFlags,
+            int recoveryResult = 0)
         {
             int sets = 0;
             int queries = 0;
             DisplayConfigNative.SetDisplayConfigFlags observedFlags = 0;
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
-                out DisplayConfigNative.DisplayConfigPathInfo[] paths, out uint modeCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint modeCount,
                 out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
                 var path = Path(1);
-                const int readbackQuery = 3;
-                if (queries <= 2 || (queries == readbackQuery && !hypotheticalReadbackMatches))
-                    path.flags &= ~(uint)DisplayConfigNative.DisplayConfigPathInfoFlags.Active;
+                path.flags &= ~(uint)DisplayConfigNative.DisplayConfigPathInfoFlags.Active;
                 paths = [path];
                 modes = Modes();
                 pathCount = 1;
@@ -57,8 +74,11 @@ namespace DisplayProfileManager.Tests.Displays
                 return 0;
             }
 
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -120,15 +140,15 @@ namespace DisplayProfileManager.Tests.Displays
             int queries = 0;
             int sets = 0;
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
                 out DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                out uint modeCount, out DisplayConfigNative.DisplayConfigModeInfo[] modes)
+                out uint modeCount,
+                out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
-                Assert.AreEqual(
-                    DisplayConfigNative.QueryDisplayConfigFlags.AllPaths |
-                    DisplayConfigNative.QueryDisplayConfigFlags.VirtualModeAware,
-                    flags);
+                Assert.AreEqual(DisplayConfigNative.QueryDisplayConfigFlags.AllPaths | DisplayConfigNative.QueryDisplayConfigFlags.VirtualModeAware, flags);
                 paths = [Path(1, virtualMode: true)];
                 modes = Modes();
                 pathCount = 1;
@@ -136,8 +156,11 @@ namespace DisplayProfileManager.Tests.Displays
                 return 0;
             }
 
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -154,14 +177,21 @@ namespace DisplayProfileManager.Tests.Displays
         [DataRow(true, true, true, 1)]
         [DataRow(false, false, false, 2)]
         [DataRow(true, false, true, 1)]
-        public void ApplyTopology_RequestedPathCapability_SelectsSubmissionMode(bool requestedVirtual, bool includeLegacyPath, bool expectedVirtual, int expectedQueries)
+        public void ApplyTopology_RequestedPathCapability_SelectsSubmissionMode(
+            bool requestedVirtual,
+            bool includeLegacyPath,
+            bool expectedVirtual,
+            int expectedQueries)
         {
             int queries = 0;
             int sets = 0;
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
                 out DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                out uint modeCount, out DisplayConfigNative.DisplayConfigModeInfo[] modes)
+                out uint modeCount,
+                out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
                 var requested = Path(1, virtualMode: requestedVirtual);
@@ -180,12 +210,17 @@ namespace DisplayProfileManager.Tests.Displays
                 pathCount = (uint)paths.Length;
                 modeCount = (uint)modes.Length;
                 if (queries == 2 && !requestedVirtual)
+                {
                     Assert.IsFalse(flags.HasFlag(DisplayConfigNative.QueryDisplayConfigFlags.VirtualModeAware));
+                }
                 return 0;
             }
 
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -208,9 +243,12 @@ namespace DisplayProfileManager.Tests.Displays
             int sets = 0;
             var input = new List<DisplayConfigInfo> { Display(1), Display(2, 2) };
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
                 out DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                out uint modeCount, out DisplayConfigNative.DisplayConfigModeInfo[] modes)
+                out uint modeCount,
+                out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
                 var virtualPath = Path(1, virtualMode: true);
@@ -225,18 +263,33 @@ namespace DisplayProfileManager.Tests.Displays
                 modes =
                 [
                     Modes()[0], Modes()[1],
-                    new DisplayConfigNative.DisplayConfigModeInfo { infoType = DisplayConfigNative.DisplayConfigModeInfoType.Source, adapterId = DisplayConfigNative.ToNative(Adapter(2)), id = 0 },
-                    new DisplayConfigNative.DisplayConfigModeInfo { infoType = DisplayConfigNative.DisplayConfigModeInfoType.Target, adapterId = DisplayConfigNative.ToNative(Adapter(2)), id = 2 }
+                    new DisplayConfigNative.DisplayConfigModeInfo
+                    {
+                        infoType = DisplayConfigNative.DisplayConfigModeInfoType.Source,
+                        adapterId = DisplayConfigNative.ToNative(Adapter(2)),
+                        id = 0
+                    },
+                    new DisplayConfigNative.DisplayConfigModeInfo
+                    {
+                        infoType = DisplayConfigNative.DisplayConfigModeInfoType.Target,
+                        adapterId = DisplayConfigNative.ToNative(Adapter(2)),
+                        id = 2
+                    }
                 ];
                 pathCount = 2;
                 modeCount = 4;
                 if (queries >= 2)
+                {
                     Assert.IsFalse(flags.HasFlag(DisplayConfigNative.QueryDisplayConfigFlags.VirtualModeAware));
+                }
                 return 0;
             }
 
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -270,9 +323,12 @@ namespace DisplayProfileManager.Tests.Displays
             int queries = 0;
             int sets = 0;
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
                 out DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                out uint modeCount, out DisplayConfigNative.DisplayConfigModeInfo[] modes)
+                out uint modeCount,
+                out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
                 var path = Path(1);
@@ -285,8 +341,11 @@ namespace DisplayProfileManager.Tests.Displays
                 return 0;
             }
 
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -303,13 +362,17 @@ namespace DisplayProfileManager.Tests.Displays
         [DataRow("missing")]
         [DataRow("adapter")]
         [DataRow("route")]
+        [DataRow("duplicate")]
         public void ApplyTopology_LegacyRequeryRouteDrift_FailsBeforeSet(string mutation)
         {
             int queries = 0;
             int sets = 0;
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags,
-                out uint pathCount, out DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                out uint modeCount, out DisplayConfigNative.DisplayConfigModeInfo[] modes)
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint modeCount,
+                out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
                 var path = Path(1);
@@ -330,16 +393,17 @@ namespace DisplayProfileManager.Tests.Displays
                             break;
                     }
                 }
-                paths = mutation == "duplicate" && queries == 2
-                    ? [path, path]
-                    : [path];
+                paths = mutation == "duplicate" && queries == 2 ? [path, path] : [path];
                 modes = Modes();
                 pathCount = (uint)paths.Length;
                 modeCount = (uint)modes.Length;
                 return 0;
             }
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -355,8 +419,11 @@ namespace DisplayProfileManager.Tests.Displays
         public void ApplyTopology_InconsistentSourceTargetAdapter_FailsBeforeSet()
         {
             int sets = 0;
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
-                out DisplayConfigNative.DisplayConfigPathInfo[] paths, out uint modeCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint modeCount,
                 out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 var path = Path(1);
@@ -368,8 +435,11 @@ namespace DisplayProfileManager.Tests.Displays
                 modeCount = (uint)modes.Length;
                 return 0;
             }
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -385,8 +455,11 @@ namespace DisplayProfileManager.Tests.Displays
         public void ApplyTopology_DistinctInactiveTargetRoutes_FailsBeforeSet()
         {
             int sets = 0;
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
-                out DisplayConfigNative.DisplayConfigPathInfo[] paths, out uint modeCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint modeCount,
                 out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 var first = Path(1);
@@ -400,8 +473,11 @@ namespace DisplayProfileManager.Tests.Displays
                 modeCount = (uint)modes.Length;
                 return 0;
             }
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -417,8 +493,11 @@ namespace DisplayProfileManager.Tests.Displays
         public void ApplyTopology_DuplicateRequestedTarget_FailsBeforeSet()
         {
             int sets = 0;
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
-                out DisplayConfigNative.DisplayConfigPathInfo[] paths, out uint modeCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint modeCount,
                 out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 var path = Path(1);
@@ -429,8 +508,11 @@ namespace DisplayProfileManager.Tests.Displays
                 modeCount = (uint)modes.Length;
                 return 0;
             }
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -447,8 +529,11 @@ namespace DisplayProfileManager.Tests.Displays
         {
             int queries = 0;
             int sets = 0;
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
-                out DisplayConfigNative.DisplayConfigPathInfo[] paths, out uint modeCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint modeCount,
                 out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
@@ -463,8 +548,11 @@ namespace DisplayProfileManager.Tests.Displays
                 modeCount = (uint)modes.Length;
                 return 0;
             }
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -482,8 +570,11 @@ namespace DisplayProfileManager.Tests.Displays
         {
             int queries = 0;
             int sets = 0;
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
-                out DisplayConfigNative.DisplayConfigPathInfo[] paths, out uint modeCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint modeCount,
                 out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
@@ -512,8 +603,11 @@ namespace DisplayProfileManager.Tests.Displays
                 modeCount = (uint)modes.Length;
                 return 0;
             }
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -531,7 +625,7 @@ namespace DisplayProfileManager.Tests.Displays
         [TestCategory("Unit")]
         public void ApplyTopology_Error31_UsesSamePreparedPathsAndNativeSuccess()
         {
-            bool ok = RunTopologyWithNativeFakes(31, true, out int calls, out int queries, out var flags);
+            bool ok = RunTopologyWithNativeFakes(31, out int calls, out int queries, out var flags);
 
             Assert.IsTrue(ok);
             Assert.AreEqual(2, calls);
@@ -551,9 +645,12 @@ namespace DisplayProfileManager.Tests.Displays
             bool inspectedRecovery = false;
             DisplayConfigNative.DisplayConfigPathInfo[] firstSubmissionPaths = null;
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags,
-                out uint pathCount, out DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                out uint modeCount, out DisplayConfigNative.DisplayConfigModeInfo[] modes)
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint modeCount,
+                out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queryCalls++;
                 var path = Path(1, virtualMode: true);
@@ -564,8 +661,12 @@ namespace DisplayProfileManager.Tests.Displays
                 paths = [path];
                 var typedModes = new List<DisplayConfigNative.DisplayConfigModeInfo>(Modes())
                 {
-                    new() { infoType = DisplayConfigNative.DisplayConfigModeInfoType.DesktopImage,
-                        adapterId = DisplayConfigNative.ToNative(Adapter(1)), id = 1 }
+                    new()
+                    {
+                        infoType = DisplayConfigNative.DisplayConfigModeInfoType.DesktopImage,
+                        adapterId = DisplayConfigNative.ToNative(Adapter(1)),
+                        id = 1
+                    }
                 };
                 modes = typedModes.ToArray();
                 pathCount = (uint)paths.Length;
@@ -573,8 +674,11 @@ namespace DisplayProfileManager.Tests.Displays
                 return 0;
             }
 
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 setCalls++;
@@ -613,9 +717,9 @@ namespace DisplayProfileManager.Tests.Displays
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ApplyTopology_FirstSetSuccess_IgnoresHypotheticalReadbackMismatch()
+        public void ApplyTopology_FirstSetSuccess_SubmitsOnceWithoutReadback()
         {
-            bool ok = RunTopologyWithNativeFakes(0, false, out int calls, out int queries, out _);
+            bool ok = RunTopologyWithNativeFakes(0, out int calls, out int queries, out _);
 
             Assert.IsTrue(ok);
             Assert.AreEqual(1, calls);
@@ -630,9 +734,12 @@ namespace DisplayProfileManager.Tests.Displays
             int sets = 0;
             var requested = new List<DisplayConfigInfo> { Display(1), Display(2) };
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
                 out DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                out uint modeCount, out DisplayConfigNative.DisplayConfigModeInfo[] modes)
+                out uint modeCount,
+                out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
                 var first = Path(1, virtualMode: true);
@@ -649,8 +756,11 @@ namespace DisplayProfileManager.Tests.Displays
                 return 0;
             }
 
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -671,9 +781,12 @@ namespace DisplayProfileManager.Tests.Displays
             int sets = 0;
             var requested = new List<DisplayConfigInfo> { Display(1), Display(2, 2) };
 
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
                 out DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                out uint modeCount, out DisplayConfigNative.DisplayConfigModeInfo[] modes)
+                out uint modeCount,
+                out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
                 var first = Path(1, virtualMode: true);
@@ -690,8 +803,11 @@ namespace DisplayProfileManager.Tests.Displays
                 return 0;
             }
 
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
@@ -706,66 +822,9 @@ namespace DisplayProfileManager.Tests.Displays
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void ApplyTopology_FirstSetSuccess_DoesNotQueryHypotheticalInvalidReadback()
-        {
-            int queries = 0;
-            int sets = 0;
-
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
-                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                out uint modeCount, out DisplayConfigNative.DisplayConfigModeInfo[] modes)
-            {
-                queries++;
-                var path = Path(1);
-                if (queries == 1)
-                    path.flags &= ~(uint)DisplayConfigNative.DisplayConfigPathInfoFlags.Active;
-                paths = [path];
-                modes = Modes();
-                pathCount = queries == 3 ? 2u : 1u;
-                modeCount = (uint)modes.Length;
-                return 0;
-            }
-
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths,
-                uint modeCount, DisplayConfigNative.DisplayConfigModeInfo[] modes,
-                DisplayConfigNative.SetDisplayConfigFlags flags)
-            {
-                sets++;
-                return 0;
-            }
-
-            Assert.IsTrue(DisplayConfigService.ApplyDisplayTopologyCore(new() { Display(1) }, false, Query, Set));
-            Assert.AreEqual(2, queries);
-            Assert.AreEqual(1, sets);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ApplyTopology_Error87_FailsWithoutRecoveryMutation()
-        {
-            bool ok = RunTopologyWithNativeFakes(87, true, out int calls, out int queries, out _);
-
-            Assert.IsFalse(ok);
-            Assert.AreEqual(1, calls);
-            Assert.AreEqual(2, queries);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void ApplyTopology_Error31_NativeSuccessIgnoresHypotheticalMismatch()
-        {
-            bool ok = RunTopologyWithNativeFakes(31, false, out int calls, out int queries, out _);
-
-            Assert.IsTrue(ok);
-            Assert.AreEqual(2, calls);
-            Assert.AreEqual(2, queries);
-        }
-
-        [TestMethod]
-        [TestCategory("Unit")]
         public void ApplyTopology_Error31_RecoverySetterError_FailsWithoutReadback()
         {
-            bool ok = RunTopologyWithNativeFakes(31, true, out int calls, out int queries, out _, recoveryResult: 87);
+            bool ok = RunTopologyWithNativeFakes(31, out int calls, out int queries, out _, recoveryResult: 87);
 
             Assert.IsFalse(ok);
             Assert.AreEqual(2, calls);
@@ -775,10 +834,11 @@ namespace DisplayProfileManager.Tests.Displays
         [TestMethod]
         [TestCategory("Unit")]
         [DataRow(5)]
+        [DataRow(87)]
         [DataRow(122)]
         public void ApplyTopology_OtherNativeError_FailsWithoutRecovery(int nativeResult)
         {
-            bool ok = RunTopologyWithNativeFakes(nativeResult, true, out int calls, out int queries, out _);
+            bool ok = RunTopologyWithNativeFakes(nativeResult, out int calls, out int queries, out _);
 
             Assert.IsFalse(ok);
             Assert.AreEqual(1, calls);
@@ -793,8 +853,11 @@ namespace DisplayProfileManager.Tests.Displays
         {
             int queries = 0;
             int sets = 0;
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pathCount,
-                out DisplayConfigNative.DisplayConfigPathInfo[] paths, out uint modeCount,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pathCount,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint modeCount,
                 out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 queries++;
@@ -806,8 +869,12 @@ namespace DisplayProfileManager.Tests.Displays
                 modeCount = (uint)modes.Length;
                 return 0;
             }
-            int Set(uint pathCount, DisplayConfigNative.DisplayConfigPathInfo[] paths, uint modeCount,
-                DisplayConfigNative.DisplayConfigModeInfo[] modes, DisplayConfigNative.SetDisplayConfigFlags flags)
+            int Set(
+                uint pathCount,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint modeCount,
+                DisplayConfigNative.DisplayConfigModeInfo[] modes,
+                DisplayConfigNative.SetDisplayConfigFlags flags)
             {
                 sets++;
                 if (sets == 2)
@@ -823,33 +890,22 @@ namespace DisplayProfileManager.Tests.Displays
             Assert.AreEqual(2, sets);
             Assert.AreEqual(2, queries);
         }
-        [TestMethod]
-        [TestCategory("Unit")]
-        public void RecoveryReadback_ExactActiveTarget_Succeeds()
-        {
-            Assert.IsTrue(DisplayConfigService.RecoveryMatchesRequested([Path(1)], new() { Display(1) }));
-        }
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void RecoveryReadback_MissingTarget_FailsClosed()
-        {
-            Assert.IsFalse(DisplayConfigService.RecoveryMatchesRequested([Path(1)], new() { Display(2) }));
-        }
+        public void RecoveryReadback_ExactActiveTarget_Succeeds() => Assert.IsTrue(DisplayConfigService.RecoveryMatchesRequested([Path(1)], new() { Display(1) }));
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void RecoveryReadback_UnexpectedActiveTarget_FailsClosed()
-        {
-            Assert.IsFalse(DisplayConfigService.RecoveryMatchesRequested([Path(1), Path(2)], new() { Display(1) }));
-        }
+        public void RecoveryReadback_MissingTarget_FailsClosed() => Assert.IsFalse(DisplayConfigService.RecoveryMatchesRequested([Path(1)], new() { Display(2) }));
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void RecoveryReadback_DuplicateActiveTarget_FailsClosed()
-        {
-            Assert.IsFalse(DisplayConfigService.RecoveryMatchesRequested([Path(1), Path(1)], new() { Display(1) }));
-        }
+        public void RecoveryReadback_UnexpectedActiveTarget_FailsClosed() => Assert.IsFalse(DisplayConfigService.RecoveryMatchesRequested([Path(1), Path(2)], new() { Display(1) }));
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public void RecoveryReadback_DuplicateActiveTarget_FailsClosed() => Assert.IsFalse(DisplayConfigService.RecoveryMatchesRequested([Path(1), Path(1)], new() { Display(1) }));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -873,6 +929,7 @@ namespace DisplayProfileManager.Tests.Displays
         }
 
         [TestMethod]
+        [TestCategory("Unit")]
         public void ReleaseQuality_QueryFlagsAndSetFlags_AreStrictlyOrdered()
         {
             int queries = 0, sets = 0;
@@ -880,8 +937,11 @@ namespace DisplayProfileManager.Tests.Displays
                 DisplayConfigNative.QueryDisplayConfigFlags.AllPaths | DisplayConfigNative.QueryDisplayConfigFlags.VirtualModeAware,
                 DisplayConfigNative.QueryDisplayConfigFlags.AllPaths
             };
-            int Query(DisplayConfigNative.QueryDisplayConfigFlags flags, out uint pc,
-                out DisplayConfigNative.DisplayConfigPathInfo[] paths, out uint mc,
+            int Query(
+                DisplayConfigNative.QueryDisplayConfigFlags flags,
+                out uint pc,
+                out DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                out uint mc,
                 out DisplayConfigNative.DisplayConfigModeInfo[] modes)
             {
                 Assert.IsTrue(queries < expectedQueries.Length);
@@ -892,7 +952,10 @@ namespace DisplayProfileManager.Tests.Displays
                 modes = Modes(); pc = 1; mc = 2;
                 return 0;
             }
-            int Set(uint pc, DisplayConfigNative.DisplayConfigPathInfo[] paths, uint mc,
+            int Set(
+                uint pc,
+                DisplayConfigNative.DisplayConfigPathInfo[] paths,
+                uint mc,
                 DisplayConfigNative.DisplayConfigModeInfo[] modes,
                 DisplayConfigNative.SetDisplayConfigFlags flags)
             {
@@ -905,7 +968,8 @@ namespace DisplayProfileManager.Tests.Displays
                     Assert.AreEqual(
                         DisplayConfigNative.SetDisplayConfigFlags.TopologySupplied |
                         DisplayConfigNative.SetDisplayConfigFlags.Apply |
-                        DisplayConfigNative.SetDisplayConfigFlags.AllowPathOrderChanges, flags);
+                        DisplayConfigNative.SetDisplayConfigFlags.AllowPathOrderChanges,
+                        flags);
                     return 31;
                 }
                 Assert.AreEqual(0u, mc);
@@ -913,7 +977,8 @@ namespace DisplayProfileManager.Tests.Displays
                 Assert.AreEqual(
                     DisplayConfigNative.SetDisplayConfigFlags.UseSuppliedDisplayConfig |
                     DisplayConfigNative.SetDisplayConfigFlags.Apply |
-                    DisplayConfigNative.SetDisplayConfigFlags.SaveToDatabase, flags);
+                    DisplayConfigNative.SetDisplayConfigFlags.SaveToDatabase,
+                    flags);
                 return 0;
             }
             Assert.IsTrue(DisplayConfigService.ApplyDisplayTopologyCore(new() { Display(1) }, false, Query, Set));

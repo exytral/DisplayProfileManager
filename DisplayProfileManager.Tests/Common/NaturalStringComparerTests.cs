@@ -10,8 +10,7 @@ namespace DisplayProfileManager.Tests.Common
     [TestClass]
     public class NaturalStringComparerTests
     {
-        private static List<string> Sort(params string[] input) =>
-            [.. input.OrderBy(x => x, NaturalStringComparer.Instance)];
+        private static List<string> Sort(params string[] input) => [.. input.OrderBy(x => x, NaturalStringComparer.Instance)];
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -25,10 +24,7 @@ namespace DisplayProfileManager.Tests.Common
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void PlainNamesStillSortAlphabetically()
-        {
-            CollectionAssert.AreEqual(new[] { "Alpha", "Beta", "Gamma" }, Sort("Gamma", "Alpha", "Beta"));
-        }
+        public void PlainNamesStillSortAlphabetically() => CollectionAssert.AreEqual(new[] { "Alpha", "Beta", "Gamma" }, Sort("Gamma", "Alpha", "Beta"));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -36,15 +32,12 @@ namespace DisplayProfileManager.Tests.Common
         {
             var sorted = Sort("Profile - Copy (2)", "Profile - Copy", "Profile - Copy (1)");
 
-            Assert.AreEqual("Profile - Copy", sorted[0]);
+            CollectionAssert.AreEqual(new[] { "Profile - Copy", "Profile - Copy (1)", "Profile - Copy (2)" }, sorted);
         }
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void EmbeddedNumbersCompareNumericallyNotTextually()
-        {
-            CollectionAssert.AreEqual(new[] { "Display 2", "Display 10" }, Sort("Display 10", "Display 2"));
-        }
+        public void EmbeddedNumbersCompareNumericallyNotTextually() => CollectionAssert.AreEqual(new[] { "Display 2", "Display 10" }, Sort("Display 10", "Display 2"));
 
         [TestMethod]
         [TestCategory("Unit")]
@@ -63,8 +56,7 @@ namespace DisplayProfileManager.Tests.Common
         {
             var sorted = Sort("beta", "Alpha", "BETA", "alpha");
 
-            Assert.IsTrue(sorted[0].Equals("alpha", System.StringComparison.OrdinalIgnoreCase));
-            Assert.IsTrue(sorted[1].Equals("alpha", System.StringComparison.OrdinalIgnoreCase));
+            CollectionAssert.AreEqual(new[] { "alpha", "alpha", "beta", "beta" }, sorted.ConvertAll(n => n.ToLowerInvariant()));
         }
     }
 }

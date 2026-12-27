@@ -8,6 +8,7 @@ using DisplayProfileManager.Displays.Models;
 using DisplayProfileManager.Displays.Policy;
 using DisplayProfileManager.Hotkeys.Models;
 using DisplayProfileManager.Profiles.Models;
+using DisplayProfileManager.Profiles.Persistence;
 using DisplayProfileManager.Scripts.Models;
 using DisplayProfileManager.Wallpapers.Models;
 
@@ -236,9 +237,9 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void Profile_ToString_ReturnsName()
         {
-            var profile = new Profile("Test Profile");
+            var profile = new Profile("Profile");
 
-            Assert.AreEqual("Test Profile", profile.ToString());
+            Assert.AreEqual("Profile", profile.ToString());
         }
     }
 
@@ -261,7 +262,7 @@ namespace DisplayProfileManager.Tests.Profiles
         {
             var neither = new DisplaySetting();
             var manufacturerOnly = new DisplaySetting { ManufacturerName = "MAN" };
-            var both = new DisplaySetting { ManufacturerName = "MAN", ProductCodeID = "A1B2" };
+            var both = new DisplaySetting { ManufacturerName = "MAN", ProductCodeID = "1001" };
 
             Assert.IsFalse(neither.HasEdidIdentity);
             Assert.IsFalse(manufacturerOnly.HasEdidIdentity, "A half-populated identity must not count, or it would match every panel of that make.");
@@ -272,13 +273,17 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void MatchesEdid_IsFalseWhenEitherSideHasNoIdentity()
         {
-            var identified = new DisplaySetting { ManufacturerName = "MAN", ProductCodeID = "A1B2" };
+            var identified = new DisplaySetting { ManufacturerName = "MAN", ProductCodeID = "1001" };
             var unidentified = new DisplaySetting();
             var liveWithout = new DisplayConfigInfo();
-            var liveWith = new DisplayConfigInfo { ManufacturerName = "MAN", ProductCodeID = "A1B2" };
+            var liveWith = new DisplayConfigInfo { ManufacturerName = "MAN", ProductCodeID = "1001" };
 
-            Assert.IsFalse(DisplayAddressResolver.MatchesEdid(identified, liveWithout), "A display reporting no EDID must not be treated as a mismatch, only as unknown.");
-            Assert.IsFalse(DisplayAddressResolver.MatchesEdid(unidentified, liveWith), "A profile captured before identity existed must not be treated as a mismatch.");
+            Assert.IsFalse(
+                DisplayAddressResolver.MatchesEdid(identified, liveWithout),
+                "A display reporting no EDID must not be treated as a mismatch, only as unknown.");
+            Assert.IsFalse(
+                DisplayAddressResolver.MatchesEdid(unidentified, liveWith),
+                "A profile captured before identity existed must not be treated as a mismatch.");
             Assert.IsFalse(DisplayAddressResolver.MatchesEdid(identified, null));
         }
 
@@ -286,15 +291,18 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void MatchesEdid_ComparesBothFieldsCaseInsensitively()
         {
-            var setting = new DisplaySetting { ManufacturerName = "MAN", ProductCodeID = "A1B2" };
+            var setting = new DisplaySetting { ManufacturerName = "MAN", ProductCodeID = "1001" };
 
-            var same = new DisplayConfigInfo { ManufacturerName = "man", ProductCodeID = "A1B2" };
-            var otherModel = new DisplayConfigInfo { ManufacturerName = "MAN", ProductCodeID = "c3d4" };
-            var otherMake = new DisplayConfigInfo { ManufacturerName = "DEV", ProductCodeID = "A1B2" };
+            var same = new DisplayConfigInfo { ManufacturerName = "man", ProductCodeID = "1001" };
+            var otherModel = new DisplayConfigInfo { ManufacturerName = "MAN", ProductCodeID = "1002" };
+            var otherMake = new DisplayConfigInfo { ManufacturerName = "DEV", ProductCodeID = "1001" };
 
             Assert.IsTrue(DisplayAddressResolver.MatchesEdid(setting, same));
             Assert.IsFalse(DisplayAddressResolver.MatchesEdid(setting, otherModel));
             Assert.IsFalse(DisplayAddressResolver.MatchesEdid(setting, otherMake));
+
+            var lettered = new DisplaySetting { ManufacturerName = "MAN", ProductCodeID = "100A" };
+            Assert.IsTrue(DisplayAddressResolver.MatchesEdid(lettered, new DisplayConfigInfo { ManufacturerName = "MAN", ProductCodeID = "100a" }));
         }
 
         [TestMethod]
@@ -510,11 +518,13 @@ namespace DisplayProfileManager.Tests.Profiles
         [TestCategory("Unit")]
         public void ScriptSettingsDisabled_ScriptListIsPreserved()
         {
-            var profile = new Profile("Test");
+            var profile = new Profile("Profile");
             profile.ScriptSettings.Scripts.Add(new Script("script.ps1"));
             profile.ScriptSettings.Enabled = false;
 
-            Assert.AreEqual(1, profile.ScriptSettings.Scripts.Count, "Scripts must remain stored when the script subsystem is disabled.");
+            var loaded = ProfileSerializer.DeserializeProfile(ProfileSerializer.SerializeProfile(profile));
+
+            Assert.AreEqual(1, loaded.ScriptSettings.Scripts.Count, "Scripts must remain stored when the script subsystem is disabled.");
         }
     }
 }
