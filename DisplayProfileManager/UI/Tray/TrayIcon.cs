@@ -33,7 +33,6 @@ namespace DisplayProfileManager.UI.Tray
         private readonly TrayMenuController _menuController;
         private readonly HwndSource _hwndSource;
         private readonly uint _taskbarCreatedMessage;
-        private readonly Guid _iconGuid = new("5F0F5E65-47B6-4C28-9A4B-9F2A52E4D2E2");
 
         private Icon _defaultIcon;
         private Icon _currentIcon;
@@ -256,7 +255,6 @@ namespace DisplayProfileManager.UI.Tray
         private const uint NifIcon = 0x00000002;
         private const uint NifTip = 0x00000004;
         private const uint NifInfo = 0x00000010;
-        private const uint NifGuid = 0x00000020;
 
         private const uint NimAdd = 0x00000000;
         private const uint NimModify = 0x00000001;
@@ -402,14 +400,14 @@ namespace DisplayProfileManager.UI.Tray
         {
             if (_disposed || !_visible || _iconAdded || _currentIcon == null) return;
 
-            var data = CreateNotifyIconData(NifMessage | NifIcon | NifTip | NifGuid);
+            var data = CreateNotifyIconData(NifMessage | NifIcon | NifTip);
             data.hIcon = _currentIcon.Handle;
             data.szTip = BuildTooltip(_menuController.GetCurrentProfile()?.Name);
             data.uVersion = NotifyIconVersion4;
 
             if (!Shell_NotifyIcon(NimAdd, ref data))
             {
-                _logger.Warn("Failed to add tray icon");
+                _logger.Warn($"Failed to add tray icon (error {Marshal.GetLastWin32Error()})");
                 return;
             }
 
@@ -733,9 +731,8 @@ namespace DisplayProfileManager.UI.Tray
                 cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATA>(),
                 hWnd = _hwndSource.Handle,
                 uID = 1,
-                uFlags = flags | NifGuid,
-                uCallbackMessage = WmAppTray,
-                guidItem = _iconGuid
+                uFlags = flags,
+                uCallbackMessage = WmAppTray
             };
         }
 

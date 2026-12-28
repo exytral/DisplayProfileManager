@@ -51,11 +51,6 @@ namespace DisplayProfileManager.Application
 
         public async Task<AutoStartOperationResult> SetStartInSystemTrayAsync(bool enabled)
         {
-            if (enabled && !_settings.Settings.StartWithWindows)
-            {
-                return AutoStartOperationResult.Failed;
-            }
-
             if (!_settings.Settings.StartWithWindows)
             {
                 return await _settings.SetStartInSystemTrayStateOnlyAsync(enabled) ? AutoStartOperationResult.Success : AutoStartOperationResult.Failed;

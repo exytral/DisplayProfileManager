@@ -6,6 +6,33 @@ For user-facing release notes, see the [GitHub Releases](https://github.com/exyt
 
 ---
 
+<a id="2.4.1"></a>
+## [2.4.1] - 2026-12-28
+
+_[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManager/releases/tag/2.4.1)_
+
+### fix — tray icon
+
+- **Missing icon** — the tray icon could fail to appear for a copy of the application in another folder, a problem since the icon received a fixed GUID in [2.2.0](#2.2.0). Windows ties the GUID of an unsigned application to one file path and can refuse `NIM_ADD` from any other, which left the application running without a tray icon. `TrayIcon` now identifies the icon by its window and `uID`, and Windows keeps the icon's settings by file path. An icon that was pinned to the taskbar has to be pinned again once. A refused icon now logs its Win32 error.
+
+### fix — settings and profile editor
+
+- **Choices behind a switch that is off** — in **Settings**, the startup, rollback, and Quick Switch choices are dimmed with `UiOpacity.Inactive` and stay editable while their switch is off. Startup, rollback, and monitor choices were locked before, and Quick Switch choices were not dimmed.
+- **Administrator approval for Quick Launch** — while **Start with Windows** is off, choosing **Quick Launch** or the system tray option only saves the choice. The approval question comes when startup is turned on, or when either choice changes while it is on. `SettingsCoordinator.SetStartInSystemTrayAsync` no longer fails while startup is off.
+- **Enable hotkey without a key** — the check box in the profile editor is now disabled until a key is assigned. It ignored the mouse before but could still be checked from the keyboard.
+- **Enable scripts** — the check box in the profile editor stays editable when a profile has scripts but none are turned on, matching the other section switches.
+- **Segmented buttons without gaps** — the selected segment now fills the control up to its border and the segments beside it (`SegmentedButtonStyle`, `SegmentStyle`). It left a gap on every side since [2.4.0](#2.4.0). A divider only shows between two segments that are not selected, and the focus outline appears only during keyboard navigation, not after a click. The highlight now starts slowly, because it covered up to a third of the way before the first frame was drawn.
+
+### test — regression coverage
+
+- **Managed suite — 2,069 → 2,077 tests** — covers how each choice behind a switch is dimmed, and startup choices saved without calling Windows while startup is off.
+
+### misc — source style
+
+- **Changelog style check** — `tools/Style` now checks `CHANGELOG.md` against `styles/CHANGELOG.md`. It fixes the layout, release links, and starting test counts, and reports version headings, sections, entries, and version links that break the rules. Before, only the general Markdown and text rules applied there.
+
+---
+
 <a id="2.4.0"></a>
 ## [2.4.0] - 2026-12-27
 
@@ -168,6 +195,8 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 <a id="2.3.0"></a>
 ## [2.3.0] - 2026-10-18
 
+_[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManager/releases/tag/2.3.0)_
+
 ### feat — profile switching and interface
 
 - **Quick Switch overlay** — adds a compact profile overlay with a configurable global hotkey. The overlay targets the monitor under the mouse by default, with Primary and Window focus alternatives; placement respects each monitor's work area and taskbar and falls back to Primary when the selected source cannot be resolved.
@@ -226,8 +255,12 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 - **Managed suite — 573 → 1,153 tests** — the Release/x64 MSTest suite covers Quick Switch targeting and fallback, per-profile Start Menu shortcut identity, saved-layout geometry, profile editing and migration, immediate default-profile badge updates after settings persistence, settings/hotkey recovery, clone and wallpaper restoration, theme-parser restrictions, and automation boundaries.
 - **Native and packaging regressions** — separate ShellExt and Setup checks exercise bounded native parsing, installer architecture and debug-symbol metadata, and staged-execution safeguards. Builder tests cover atomic saves, generated path/Unicode handling, palette validation, and saved-file auto-apply checks; package guards reject unintended frozen dependencies and unsafe archive content.
 
+---
+
 <a id="2.2.2"></a>
 ## [2.2.2] - 2026-09-18
+
+_[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManager/releases/tag/2.2.2)_
 
 ### fix — wallpaper and personalization
 
@@ -275,6 +308,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 - **Native ShellExt suite — 24 checks** — the standalone JsonReader regression executable covers bounded parsing, UTF-8/escape handling, root semantics, malformed-input rejection, and menu-facing profile extraction independently of the managed suite.
 
 ---
+
 <a id="2.2.1"></a>
 ## [2.2.1] - 2026-09-11
 
@@ -405,7 +439,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 ### fix — UI
 
 - **Tray interaction and profile ordering** — left-click on the tray icon now opens the main window. The tray menu is presented directly rather than through a separate profile flyout, and Tray/ShellExt profile menus use the same natural name ordering as the main profile list.
-- **Tray lifecycle recovery** — Explorer taskbar recreation invalidates stale notification-area registration state and re-registers the visible GUID-addressed tray icon, allowing the icon to recover without restarting Display Profile Manager.
+- **Tray lifecycle recovery** — Explorer taskbar recreation invalidates stale notification-area registration state and re-registers the visible GUID-addressed tray icon, allowing the icon to recover without restarting Display Profile Manager. *The GUID was removed in [2.4.1](#2.4.1) because Windows could refuse it for a copy in another folder.*
 - **Theme and editor refresh** — hotkey/contributor/version-link resources rebuild after theme changes; unavailable slideshow intervals are logged; disabled scripts and unavailable audio are shown distinctly; apply logs count enabled scripts only.
 - **Profile list and apply state** — external applies and profile edits preserve selection and external applies report their source and elapsed duration in status text and notifications.
 - **Tray menu icon rendering** — inactive profile icons are rendered at the native small-menu size with preserved transparency, avoiding oversized icons and opaque backgrounds in the native popup menu. Tray icon updates now resolve from the active profile when another profile is edited or added.

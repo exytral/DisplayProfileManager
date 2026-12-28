@@ -1,9 +1,9 @@
-# Marks a published prerelease as the latest release and shortens the notes of the release before it
+# Makes a published prerelease the latest release, and turns the ones before it into older full releases with short notes
 param(
     [Parameter(Mandatory)] [string] $Repository,
     [Parameter(Mandatory)] [string] $Version,
     [switch] $ShortenOnly,
-    # Set by the timer: promote only this release page, and only after three days
+    # Set by the timer: promote only this release page, only after three days, and not before a newer release that holds it back
     [string] $ReleaseId
 )
 
@@ -35,80 +35,123 @@ function Get-Identity($Release) {
     @($Release.tag_name, $Release.name, $Release.body) + $files -join "`n"
 }
 
-function Set-Confirmed($Value) {
-    # Lets the workflow lock the release even if shortening the older notes fails later
-    if ($env:GITHUB_OUTPUT) { Add-Content $env:GITHUB_OUTPUT "confirmed=$Value" }
+function Set-LockList($Items) {
+    # Lets the workflow lock a confirmed release even if shortening the older notes fails later
+    $list = $Items ? (ConvertTo-Json @($Items | ForEach-Object { @{ version = "$($_.version)"; id = "$($_.id)" } }) -Compress) : ''
+    if ($env:GITHUB_OUTPUT) { Add-Content $env:GITHUB_OUTPUT "lock=$list" }
+}
+
+function Get-Series($Version) { "$($Version.Major).$($Version.Minor)" }
+
+# A release can hold back the timers of the ones before it, so they are locked together with it
+function Get-Unlocked {
+    $releases | Where-Object {
+        -not $_.prerelease -and -not $_.immutable -and $_.version -le $wanted -and
+        ((Get-Series $_.version) -eq $series -or $_.id -in $finished)
+    }
+}
+
+# The release workflow writes a manual choice into the notes; without one, only a fix release holds back the ones before it
+function Test-HoldsEarlier($Release) {
+    $choice = [regex]::Match([string]$Release.body, '<!-- earlier-prereleases: (hold|independent) -->')
+    $choice.Success ? $choice.Groups[1].Value -eq 'hold' : (Get-Series $Release.version) -eq $series
 }
 
 function Confirm-Latest($Id, $Identity) {
-    Set-Confirmed 'false'
+    Set-LockList $null
     $release = Get-Releases | Where-Object id -EQ $Id
     $latestId = gh api "repos/$Repository/releases/latest" --jq '.id'
     if ($release.prerelease -or "$latestId" -ne "$Id") { throw "$wanted is not the latest full release after the update." }
     if ((Get-Identity $release) -cne $Identity) { throw "The notes or files of $wanted changed during the update." }
 
-    Set-Confirmed 'true'
+    Set-LockList $release
 }
 
 if ($Version -notmatch '^v?\d+\.\d+\.\d+$') { throw "'$Version' is not a version such as 1.2.3." }
 
 $wanted = [version]$Version.TrimStart('v')
+$series = Get-Series $wanted
+$finished = @()
 $releases = @(Get-Releases)
 
+$current = @($releases | Where-Object version -EQ $wanted)
+$newer = @($releases | Where-Object version -GT $wanted)
+$newerFull = @($newer | Where-Object { -not $_.prerelease })
+
 if ($ReleaseId) {
-    $timed = $releases | Where-Object { "$($_.id)" -eq $ReleaseId -and $_.version -eq $wanted }
-    $newer = $releases | Where-Object { -not $_.prerelease -and $_.version -gt $wanted }
-    if (-not $timed -or -not $timed.prerelease -or $newer) {
-        Write-Host "The timer for $wanted has nothing to do: its release was deleted, already promoted, or replaced by a newer one."
+    $current = @($current | Where-Object { "$($_.id)" -eq $ReleaseId })
+    if (-not $current) {
+        Write-Host "The timer for $wanted has nothing to do: its release was deleted."
         exit 0
     }
 
-    $age = [DateTime]::UtcNow - ([DateTime]$timed.published_at).ToUniversalTime()
+    if (-not $current[0].prerelease) {
+        Set-LockList (Get-Unlocked)
+        Write-Host "The timer for $wanted has nothing to promote: it is already a full release."
+        exit 0
+    }
+
+    $holder = $newer | Where-Object { $_.prerelease -and (Test-HoldsEarlier $_) } | Select-Object -First 1
+    if ($holder -and -not $newerFull) {
+        Write-Host "$wanted stays a prerelease until $($holder.version) is promoted."
+        exit 0
+    }
+
+    $age = [DateTime]::UtcNow - ([DateTime]$current[0].published_at).ToUniversalTime()
     if ($age.TotalHours -lt 72) { throw "$wanted was published less than 72 hours ago. Check the wait timer of the promote-after-72-hours environment." }
 }
 
-$current = $releases | Where-Object version -EQ $wanted
-if (@($current).Count -ne 1) { throw "Expected one published release for $wanted, found $(@($current).Count)." }
+if ($current.Count -ne 1) { throw "Expected one published release for $wanted, found $($current.Count)." }
+
+$current = $current[0]
+if ($newerFull) {
+    if (-not $current.prerelease) { throw "$wanted is older than the full release $($newerFull[0].version)." }
+
+    # A newer release was promoted first, so this one only becomes an older full release
+    $current = $newerFull | Sort-Object version -Descending | Select-Object -First 1
+    $wanted = $current.version
+    $ShortenOnly = $true
+}
 
 if (-not $ShortenOnly) {
-    $newer = $releases | Where-Object { -not $_.prerelease -and $_.version -gt $wanted }
-    if ($newer) { throw "$wanted is older than the full release $(@($newer)[0].version)." }
-
     $before = Get-Identity $current
     Set-Release $current.id @{ prerelease = $false; make_latest = 'true' }
 
     Confirm-Latest $current.id $before
+    $current.prerelease = $false
     Write-Host "$wanted is now the latest release."
 }
 
-$previous = $releases |
-    Where-Object { -not $_.prerelease -and $_.version -lt $wanted } |
-    Sort-Object version -Descending |
-    Select-Object -First 1
-if (-not $previous) {
-    Write-Host 'There is no earlier full release.'
-    exit 0
-}
+$older = @($releases | Where-Object version -LT $wanted | Sort-Object version -Descending)
+$previous = $older | Where-Object { -not $_.prerelease } | Select-Object -First 1
+$changed = @($older | Where-Object { $_.prerelease -or $_.id -eq $previous.id })
+if (-not $changed) { Write-Host 'There is no earlier full release.' }
 
-$body = [string]$previous.body
-$heading = [regex]::Match($body, '(?m)^##\s+' + [regex]::Escape($previous.version) + '(?![\d.])[ \t]*(?:[—:-][ \t]*)?(?<title>[^\r\n]*)')
-if (-not $heading.Success) { throw "The notes of $($previous.version) have no heading for that version." }
+foreach ($release in $changed) {
+    $body = [string]$release.body
+    $heading = [regex]::Match($body, '(?m)^##\s+' + [regex]::Escape($release.version) + '(?![\d.])[ \t]*(?:[—:-][ \t]*)?(?<title>[^\r\n]*)')
+    if (-not $heading.Success) { throw "The notes of $($release.version) have no heading for that version." }
 
-if ([regex]::Match($body, '(?m)^##\s').Index -eq $heading.Index) {
-    Write-Host "The notes of $($previous.version) are already short."
-    exit 0
-}
+    if (-not $release.prerelease -and [regex]::Match($body, '(?m)^##\s').Index -eq $heading.Index) {
+        Write-Host "The notes of $($release.version) are already short."
+        continue
+    }
 
-$title = $heading.Groups['title'].Value.Trim()
-$previous.name = $title ? "$($previous.version): $title" : "$($previous.version)"
-$previous.body = $body.Substring($heading.Index).Trim()
-Set-Release $previous.id @{ name = $previous.name; body = $previous.body }
+    $title = $heading.Groups['title'].Value.Trim()
+    $release.name = $title ? "$($release.version): $title" : "$($release.version)"
+    $release.body = $body.Substring($heading.Index).Trim()
+    if ($release.prerelease) { $finished += $release.id }
+    $release.prerelease = $false
+    Set-Release $release.id @{ name = $release.name; body = $release.body; prerelease = $false; make_latest = 'false' }
 
-$reread = Get-Releases | Where-Object id -EQ $previous.id
-if ($reread.prerelease -or (Get-Identity $reread) -cne (Get-Identity $previous)) {
-    throw "$($previous.version) does not match its shortened notes after the update."
+    $reread = Get-Releases | Where-Object id -EQ $release.id
+    if ($reread.prerelease -or (Get-Identity $reread) -cne (Get-Identity $release)) {
+        throw "$($release.version) does not match its shortened notes after the update."
+    }
+
+    Set-LockList (Get-Unlocked)
+    Write-Host "$($release.version) is an older full release with short notes."
 }
 
 if (-not $ShortenOnly) { Confirm-Latest $current.id $before }
-
-Write-Host "Shortened the notes of $($previous.version)."
+Set-LockList (Get-Unlocked)

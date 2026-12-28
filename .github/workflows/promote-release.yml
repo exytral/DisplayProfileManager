@@ -18,7 +18,7 @@ jobs:
   promote:
     runs-on: ubuntu-latest
     outputs:
-      confirmed: ${{ steps.finish.outputs.confirmed }}
+      lock: ${{ steps.finish.outputs.lock }}
     concurrency:
       group: release-${{ github.repository }}
       cancel-in-progress: false
@@ -40,8 +40,13 @@ jobs:
   # Also runs when only shortening the older notes failed, because the release is confirmed unchanged by then
   lock:
     needs: promote
-    if: ${{ success() || (failure() && needs.promote.outputs.confirmed == 'true') }}
+    if: ${{ (success() || failure()) && needs.promote.outputs.lock != '' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        release: ${{ fromJSON(needs.promote.outputs.lock) }}
     uses: ./.github/workflows/lock-release.yml
     with:
-      version: ${{ inputs.version }}
-      release-id: ${{ inputs.release-id }}
+      version: ${{ matrix.release.version }}
+      release-id: ${{ matrix.release.id }}

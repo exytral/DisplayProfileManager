@@ -18,12 +18,12 @@ The built-in theme options are **Light**, **Dark**, **Black**, and **System**. S
 
 ## Start with Windows
 
-Enable **"Start with Windows"** to launch Display Profile Manager automatically when you sign in. When enabled, **"Start in system tray when Windows starts"** becomes available.
+Enable **"Start with Windows"** to launch Display Profile Manager automatically when you sign in. **"Start in system tray when Windows starts"** and the auto-start method can be chosen while it is off, and take effect when it is turned on.
 
 **Auto-Start Method** offers two modes:
 
 - **Standard (No admin required)** — uses the per-user Registry startup entry.
-- **Quick Launch (One-time admin for setup)** — uses Task Scheduler and requires administrator approval during setup.
+- **Quick Launch (One-time admin for setup)** — uses Task Scheduler and requires administrator approval during setup, which starts when **"Start with Windows"** is turned on, or right away if it is already on.
 
 When an elevated Task Scheduler operation is canceled, Settings restores the previous auto-start state and shows a warning. Other failures show an error and restore the previous state.
 

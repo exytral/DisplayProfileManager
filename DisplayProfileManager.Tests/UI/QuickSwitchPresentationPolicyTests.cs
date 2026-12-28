@@ -7,6 +7,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using DisplayProfileManager.Tests.Helpers;
 using DisplayProfileManager.Profiles.Models;
+using DisplayProfileManager.UI;
 using DisplayProfileManager.UI.Icons;
 using DisplayProfileManager.UI.Windows;
 
@@ -271,6 +272,25 @@ namespace DisplayProfileManager.Tests.UI
 
         [TestMethod]
         [TestCategory("Unit")]
+        [DataRow(true, true, true, 1.0, 1.0, 1.0)]
+        [DataRow(true, false, true, 1.0, UiOpacity.Inactive, 1.0)]
+        [DataRow(false, true, true, UiOpacity.Inactive, UiOpacity.Inactive, UiOpacity.Inactive)]
+        [DataRow(false, false, true, UiOpacity.Inactive, UiOpacity.Inactive, UiOpacity.Inactive)]
+        [DataRow(true, true, false, 1.0, 1.0, UiOpacity.Blocked)]
+        [DataRow(false, false, false, UiOpacity.Inactive, UiOpacity.Inactive, UiOpacity.Blocked)]
+        public void ResolveQuickSwitchOpacity_EachSwitch_DimsOnceAndBlocksOnlyAnEmptyHotkey(
+            bool enabled,
+            bool useActiveMonitor,
+            bool hasHotkey,
+            double section,
+            double source,
+            double clear)
+        {
+            Assert.AreEqual((section, source, clear), SettingsWindow.ResolveQuickSwitchOpacity(enabled, useActiveMonitor, hasHotkey));
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
         public void QuickSwitchMonitorTargeting_SettingsUiAndHandlers_PreserveRetainedSource()
         {
             string xaml = File.ReadAllText(FindRepositoryFile(Path.Combine("DisplayProfileManager", "UI", "Windows", "SettingsWindow.xaml")));
@@ -284,7 +304,6 @@ namespace DisplayProfileManager.Tests.UI
 
             StringAssert.Contains(code, "settings.QuickSwitchActiveMonitorSource == QuickSwitchActiveMonitorSource.MousePosition");
             StringAssert.Contains(code, "settings.QuickSwitchActiveMonitorSource == QuickSwitchActiveMonitorSource.WindowFocus");
-            StringAssert.Contains(code, "QuickSwitchActiveMonitorSourcePanel.IsEnabled = settings.QuickSwitchUseActiveMonitor");
             StringAssert.Contains(code, "SetQuickSwitchUseActiveMonitorAsync(");
             StringAssert.Contains(code, "SetQuickSwitchActiveMonitorSourceAsync(source)");
             Assert.IsFalse(code.Contains("_settingsService.Settings.QuickSwitchUseActiveMonitor =", StringComparison.Ordinal));

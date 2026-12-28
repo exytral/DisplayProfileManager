@@ -78,7 +78,7 @@ namespace DisplayProfileManager.Tests.UI
         }
 
         [TestMethod]
-        public void SegmentStyle_DisabledAndFocusedStatesStayDistinct()
+        public void SegmentStyle_DisabledSelectionLosesItsAccentColor()
         {
             RunSta(() =>
             {
@@ -99,13 +99,6 @@ namespace DisplayProfileManager.Tests.UI
                 selector.IsEnabled = false;
                 Assert.AreSame(selector.FindResource("ComboBoxHoverBackgroundBrush"), SegmentBackground(selected));
                 Assert.AreSame(selector.FindResource("TertiaryTextBrush"), selected.Foreground);
-
-                var focus = selected.Template.Triggers
-                    .OfType<MultiTrigger>()
-                    .Single(trigger => trigger.Conditions.Any(condition => condition.Property == UIElement.IsKeyboardFocusedProperty));
-                Assert.IsTrue(focus.Setters
-                    .OfType<Setter>()
-                    .Any(setter => setter.Property == Border.BorderBrushProperty && setter.TargetName == "SegmentBorder"));
             });
         }
 

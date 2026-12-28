@@ -37,15 +37,14 @@ Release-note depth should reflect what defines the release rather than a fixed b
 
 ### Current Release
 
-The current release contains three source blocks, in this order:
+The current release contains two source blocks, in this order:
 
 1. The cumulative overview at the top of the file.
 2. The version-specific section for the current tag.
-3. The `Current Release Assets` block at the bottom of the file.
 
-The release workflow combines those three blocks when publishing the current GitHub release.
+The release workflow combines those two blocks with the closing link to `CHANGELOG.md` when publishing the current GitHub release.
 
-When a new version is released, add its version-specific section above the previous release and update the cumulative overview at the top. Do not move the asset block; it remains pinned at the bottom.
+When a new version is released, add its version-specific section above the previous release and update the cumulative overview at the top.
 
 ### Historical Releases
 
@@ -182,47 +181,26 @@ The cumulative overview belongs at the top of `RELEASE-NOTES.md` and is included
 
 Historical releases do not need repeated cumulative-overview text.
 
-The current release's download table and requirements are kept in one `Current Release Assets` block at the bottom of `RELEASE-NOTES.md` so adding a new release does not require moving historical content.
-
-Historical release sections normally omit repeated download tables and other release-page packaging boilerplate.
+Release notes do not contain a download table or requirements. GitHub lists the files of a release below its notes, and `README.md` holds the requirements. A release with a missing or faulty file states that in its own section.
 
 Do not repeat a `For a full technical breakdown, see CHANGELOG.md` footer after every historical release. The relationship between the two documents can be stated once outside the individual release entries.
 
-## Current Release Assets
-
-Use a stable bottom-of-file heading:
-
-```markdown
-# Current Release Assets
-```
-
-The block may contain:
-
-- the current release download table
-- current release requirements
-- other packaging text that the GitHub release workflow should publish with the current release
-
-Asset filenames may use `{{VERSION}}`. The release workflow replaces that placeholder with the tag version.
-
-Do not hardcode the current release version into asset filenames or requirements when `{{VERSION}}` can be used.
-
 ## Downgrading Previous Releases
 
-`RELEASE-NOTES.md` is the source of truth for the current release's published prose. The single `release.yml` workflow both publishes the current release and downgrades the previous one in the same run.
+`RELEASE-NOTES.md` is the source of truth for the current release's published prose. `release.yml` publishes the current release. The previous one is downgraded in the same run, or for a prerelease when it is promoted.
 
 The workflow publishes the current release by combining:
 
-1. the cumulative overview,
-2. the matching version-specific section, and
-3. the `Current Release Assets` block.
+1. the cumulative overview, and
+2. the matching version-specific section.
 
-After publishing, the workflow finds the immediately previous published semver release and, if it is still in current-release form, downgrades it to historical form by removing only its cumulative-overview prefix. It does not rebuild that release's body from `RELEASE-NOTES.md`: the previous release's own already-published version-specific section and its own already-published assets are preserved exactly as published, since the current `RELEASE-NOTES.md` asset block may already describe a newer release by the time the downgrade runs.
+The downgrade removes only the cumulative overview from the previous full release and keeps the rest of its notes and its files exactly as published. Every older prerelease is downgraded the same way and becomes a full release.
 
-The downgrade is intentionally historical-only and touches only the immediately previous release, never older releases. It is idempotent: a release already in historical form, with only its version-specific section and no cumulative prefix, is left unchanged on a rerun.
+Other older releases are never touched, and a full release that is already in historical form is left unchanged on a rerun.
 
 ## Language
 
-Use concise, factual, user-facing language.
+Use concise, factual, user-facing language without personal pronouns.
 
 Avoid marketing exaggeration and self-congratulatory adjectives.
 

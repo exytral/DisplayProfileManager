@@ -14,6 +14,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using DisplayProfileManager.Hotkeys.Models;
 using DisplayProfileManager.Profiles.Models;
 using DisplayProfileManager.Settings.Models;
+using DisplayProfileManager.UI;
 using DisplayProfileManager.UI.Controls;
 using DisplayProfileManager.UI.Windows;
 
@@ -63,6 +64,7 @@ namespace DisplayProfileManager.Tests.UI
 
             Assert.IsFalse(state.EnableChecked);
             Assert.IsFalse(state.EnableInteractive);
+            Assert.AreEqual(UiOpacity.Blocked, state.EnableOpacity);
             Assert.IsFalse(state.ClearEnabled);
         }
 
@@ -74,6 +76,7 @@ namespace DisplayProfileManager.Tests.UI
 
             Assert.IsTrue(state.EnableChecked);
             Assert.IsTrue(state.EnableInteractive);
+            Assert.AreEqual(1.0, state.EnableOpacity);
             Assert.IsTrue(state.ClearEnabled);
         }
 

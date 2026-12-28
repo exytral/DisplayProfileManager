@@ -38,6 +38,7 @@ namespace DisplayProfileManager.UI.Presentation
         private static void Selector_Unchecked(object sender, RoutedEventArgs e)
         {
             var selector = (Border)sender;
+            HideNextDivider(e.OriginalSource, false);
             selector.SetValue(PreviousBoundsProperty, GetBounds(selector, FindSelection(e.OriginalSource)));
             selector.Dispatcher.BeginInvoke(() => selector.ClearValue(PreviousBoundsProperty));
         }
@@ -45,6 +46,7 @@ namespace DisplayProfileManager.UI.Presentation
         private static void Selector_Checked(object sender, RoutedEventArgs e)
         {
             var selector = (Border)sender;
+            HideNextDivider(e.OriginalSource, true);
             var from = (Rect)selector.GetValue(PreviousBoundsProperty);
             selector.ClearValue(PreviousBoundsProperty);
 
@@ -60,6 +62,22 @@ namespace DisplayProfileManager.UI.Presentation
             selection.RenderTransform = new TransformGroup { Children = { scale, translate } };
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, SelectionMotion.Create(from.Width / to.Width, 1.0));
             translate.BeginAnimation(TranslateTransform.XProperty, SelectionMotion.Create(from.X - to.X, 0.0));
+        }
+
+        private static void HideNextDivider(object source, bool hide)
+        {
+            if (source is not RadioButton { Parent: Panel panel } segment) return;
+
+            int index = panel.Children.IndexOf(segment) + 1;
+            if (index == panel.Children.Count || panel.Children[index] is not RadioButton next) return;
+
+            next.ApplyTemplate();
+            if (next.Template?.FindName("Separator", next) is not UIElement divider) return;
+
+            if (hide)
+                divider.Visibility = Visibility.Hidden;
+            else
+                divider.ClearValue(UIElement.VisibilityProperty);
         }
 
         private static FrameworkElement FindSelection(object source) => source is RadioButton segment ? segment.Template?.FindName("Selection", segment) as FrameworkElement : null;

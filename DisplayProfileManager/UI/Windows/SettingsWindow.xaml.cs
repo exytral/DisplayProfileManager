@@ -38,6 +38,7 @@ namespace DisplayProfileManager.UI.Windows
         private UpdateCheckResult _latestAvailableUpdate;
         private bool _hasManualUpdateResult;
         private bool _isClosed;
+        private Task _startupChoiceSave = Task.CompletedTask;
         private bool _isLoadingSettings;
         private readonly DeferredCloseGate _quickSwitchSave = new();
 
@@ -80,9 +81,7 @@ namespace DisplayProfileManager.UI.Windows
             try
             {
                 CheckForUpdatesCheckBox.IsChecked = settings.CheckForUpdates;
-                RollbackAfterApplyFailureCheckBox.IsChecked = settings.RollbackAfterApplyFailure;
-                RollbackToPreviousProfileRadio.IsChecked = settings.RollbackToPreviousProfile;
-                RollbackToSnapshotRadio.IsChecked = !settings.RollbackToPreviousProfile;
+                UpdateDisplayRecoveryControls(settings);
                 StartInSystemTrayCheckBox.IsChecked = settings.StartInSystemTray;
                 DesktopContextMenuCheckBox.IsChecked = settings.DesktopContextMenuEnabled;
                 ManageStartMenuProfileShortcutsCheckBox.IsChecked = settings.ManageStartMenuProfileShortcuts;
@@ -97,10 +96,7 @@ namespace DisplayProfileManager.UI.Windows
                 if (settings.AutoStartMode == AutoStartMode.Registry) RegistryModeRadio.IsChecked = true;
                 else TaskSchedulerModeRadio.IsChecked = true;
 
-                StartInSystemTrayCheckBox.IsEnabled = settings.StartWithWindows;
-                StartInSystemTrayCheckBox.Opacity = settings.StartWithWindows ? 1.0 : UiOpacity.Inactive;
-                AutoStartModePanel.IsEnabled = settings.StartWithWindows;
-                AutoStartModePanel.Opacity = settings.StartWithWindows ? 1.0 : UiOpacity.Inactive;
+                UpdateStartupOpacity(settings.StartWithWindows);
 
                 PopulateStartupProfiles();
                 SelectComboBoxItemByTag(StartupProfileComboBox, settings.StartupProfileId);
@@ -111,8 +107,6 @@ namespace DisplayProfileManager.UI.Windows
                 LoadLibraries();
                 LoadContributors();
                 UpdateComboBoxOpacity();
-
-                UpdateDisplayRecoveryUiState();
             }
             finally
             {
@@ -153,12 +147,9 @@ namespace DisplayProfileManager.UI.Windows
                 if (liveAutoStart != settings.StartWithWindows)
                 {
                     _logger.Info($"Auto-start setting was {settings.StartWithWindows} but system reports {liveAutoStart} -> trusting system");
-                    _ = _settingsService.SetStartWithWindowsStateOnlyAsync(liveAutoStart);
+                    await _settingsService.SetStartWithWindowsStateOnlyAsync(liveAutoStart);
                 }
-                StartInSystemTrayCheckBox.IsEnabled = liveAutoStart;
-                StartInSystemTrayCheckBox.Opacity = liveAutoStart ? 1.0 : UiOpacity.Inactive;
-                AutoStartModePanel.IsEnabled = liveAutoStart;
-                AutoStartModePanel.Opacity = liveAutoStart ? 1.0 : UiOpacity.Inactive;
+                UpdateStartupOpacity(liveAutoStart);
 
                 await RefreshStartupProfilesAsync(settings.StartupProfileId);
                 UpdateDeleteThemeButtonState();
@@ -220,6 +211,7 @@ namespace DisplayProfileManager.UI.Windows
         {
             void Refresh()
             {
+                UpdateDisplayRecoveryControls(_settingsService.Settings);
                 UpdateQuickSwitchControls(_settingsService.Settings);
                 RefreshHotkeyList();
             }
@@ -243,12 +235,8 @@ namespace DisplayProfileManager.UI.Windows
                 QuickSwitchUseActiveMonitorCheckBox.IsChecked = settings.QuickSwitchUseActiveMonitor;
                 QuickSwitchMousePositionRadio.IsChecked = settings.QuickSwitchActiveMonitorSource == QuickSwitchActiveMonitorSource.MousePosition;
                 QuickSwitchWindowFocusRadio.IsChecked = settings.QuickSwitchActiveMonitorSource == QuickSwitchActiveMonitorSource.WindowFocus;
-                QuickSwitchActiveMonitorSourcePanel.IsEnabled = settings.QuickSwitchUseActiveMonitor;
-                QuickSwitchActiveMonitorSourcePanel.Opacity = settings.QuickSwitchUseActiveMonitor ? 1.0 : UiOpacity.Inactive;
                 QuickSwitchHotkeyEditor.DataContext = settings;
                 QuickSwitchHotkeyEditor.HotkeyConfig = settings.QuickSwitchHotkey?.Clone() ?? new HotkeyConfig();
-                QuickSwitchHotkeyEditor.IsEnabled = true;
-                QuickSwitchHotkeyEditor.Opacity = 1.0;
                 QuickSwitchHotkeyEditor.ConflictingProfile = null;
                 if (IsHotkeyUnavailable(settings.QuickSwitchHotkey, settings.AllowLockKeysAsHotkeys))
                 {
@@ -259,13 +247,26 @@ namespace DisplayProfileManager.UI.Windows
                 {
                     QuickSwitchConflictWarning.Visibility = Visibility.Collapsed;
                 }
-                QuickSwitchClearButton.IsEnabled = settings.QuickSwitchHotkey?.Key != Key.None;
-                QuickSwitchClearButton.Opacity = QuickSwitchClearButton.IsEnabled ? 1.0 : UiOpacity.Inactive;
+
+                bool hasHotkey = settings.QuickSwitchHotkey?.Key != Key.None;
+                var (section, source, clear) = ResolveQuickSwitchOpacity(settings.QuickSwitchEnabled, settings.QuickSwitchUseActiveMonitor, hasHotkey);
+                QuickSwitchHotkeyLabel.Opacity = section;
+                QuickSwitchHotkeyEditor.Opacity = section;
+                QuickSwitchUseActiveMonitorCheckBox.Opacity = section;
+                QuickSwitchActiveMonitorSourcePanel.Opacity = source;
+                QuickSwitchClearButton.IsEnabled = hasHotkey;
+                QuickSwitchClearButton.Opacity = clear;
             }
             finally
             {
                 _isLoadingSettings = wasLoading;
             }
+        }
+
+        internal static (double Section, double Source, double Clear) ResolveQuickSwitchOpacity(bool enabled, bool useActiveMonitor, bool hasHotkey)
+        {
+            double section = enabled ? 1.0 : UiOpacity.Inactive;
+            return (section, useActiveMonitor ? section : UiOpacity.Inactive, hasHotkey ? section : UiOpacity.Blocked);
         }
 
         private async void AllowLockKeysAsHotkeysCheckBox_Changed(object sender, RoutedEventArgs e)
@@ -544,6 +545,28 @@ namespace DisplayProfileManager.UI.Windows
                 await _settingsService.UpdateSettingAsync("Language", selectedItem.Tag.ToString());
         }
 
+        private void UpdateStartupOpacity(bool startWithWindows)
+        {
+            double opacity = startWithWindows ? 1.0 : UiOpacity.Inactive;
+            StartInSystemTrayCheckBox.Opacity = opacity;
+            AutoStartModeLabel.Opacity = opacity;
+            AutoStartModePanel.Opacity = opacity;
+        }
+
+        private static bool ConfirmStartupSetup(AutoStartMode mode)
+        {
+            if (mode != AutoStartMode.TaskScheduler || SettingsCoordinator.IsRunningAsAdmin())
+            {
+                return true;
+            }
+
+            return MessageBox.Show(
+                "Windows will prompt for elevation to create the scheduled task.\n\nContinue?",
+                "Quick Launch setup",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        }
+
         private async void StartWithWindowsCheckBox_Changed(object sender, RoutedEventArgs e)
         {
             if (_isLoadingSettings) return;
@@ -551,6 +574,15 @@ namespace DisplayProfileManager.UI.Windows
             try
             {
                 var isChecked = StartWithWindowsCheckBox.IsChecked ?? false;
+                await Task.WhenAny(_startupChoiceSave);
+                if (isChecked && !ConfirmStartupSetup(_settingsService.Settings.AutoStartMode))
+                {
+                    _isLoadingSettings = true;
+                    StartWithWindowsCheckBox.IsChecked = false;
+                    _isLoadingSettings = false;
+                    return;
+                }
+
                 var result = await _settingsCoordinator.SetStartWithWindowsAsync(isChecked);
                 bool effectiveState = _settingsService.Settings.StartWithWindows;
                 if (result != AutoStartOperationResult.Success)
@@ -585,10 +617,7 @@ namespace DisplayProfileManager.UI.Windows
                     }
                 }
 
-                StartInSystemTrayCheckBox.IsEnabled = effectiveState;
-                StartInSystemTrayCheckBox.Opacity = effectiveState ? 1.0 : UiOpacity.Inactive;
-                AutoStartModePanel.IsEnabled = effectiveState;
-                AutoStartModePanel.Opacity = effectiveState ? 1.0 : UiOpacity.Inactive;
+                UpdateStartupOpacity(effectiveState);
             }
             catch (Exception ex)
             {
@@ -614,7 +643,17 @@ namespace DisplayProfileManager.UI.Windows
             try
             {
                 var isChecked = StartInSystemTrayCheckBox.IsChecked ?? false;
-                var result = await _settingsCoordinator.SetStartInSystemTrayAsync(isChecked);
+                if (_settingsService.Settings.StartWithWindows && !ConfirmStartupSetup(_settingsService.Settings.AutoStartMode))
+                {
+                    _isLoadingSettings = true;
+                    StartInSystemTrayCheckBox.IsChecked = _settingsService.Settings.StartInSystemTray;
+                    _isLoadingSettings = false;
+                    return;
+                }
+
+                var save = _settingsCoordinator.SetStartInSystemTrayAsync(isChecked);
+                _startupChoiceSave = save;
+                var result = await save;
 
                 if (result != AutoStartOperationResult.Success)
                 {
@@ -673,28 +712,18 @@ namespace DisplayProfileManager.UI.Windows
             {
                 AutoStartMode selectedMode = RegistryModeRadio.IsChecked == true ? AutoStartMode.Registry : AutoStartMode.TaskScheduler;
 
-                if (selectedMode == AutoStartMode.TaskScheduler)
+                if (_settingsService.Settings.StartWithWindows && !ConfirmStartupSetup(selectedMode))
                 {
-                    if (!SettingsCoordinator.IsRunningAsAdmin())
-                    {
-                        var result = MessageBox.Show(
-                            "Windows will prompt for elevation to create the scheduled task.\n\nContinue?",
-                            "Quick Launch setup",
-                            MessageBoxButton.YesNo,
-                            MessageBoxImage.Warning);
-
-                        if (result == MessageBoxResult.No)
-                        {
-                            _isLoadingSettings = true;
-                            RegistryModeRadio.IsChecked = previousMode == AutoStartMode.Registry;
-                            TaskSchedulerModeRadio.IsChecked = previousMode == AutoStartMode.TaskScheduler;
-                            _isLoadingSettings = false;
-                            return;
-                        }
-                    }
+                    _isLoadingSettings = true;
+                    RegistryModeRadio.IsChecked = previousMode == AutoStartMode.Registry;
+                    TaskSchedulerModeRadio.IsChecked = previousMode == AutoStartMode.TaskScheduler;
+                    _isLoadingSettings = false;
+                    return;
                 }
 
-                var operationResult = await _settingsCoordinator.SetAutoStartModeAsync(selectedMode);
+                var save = _settingsCoordinator.SetAutoStartModeAsync(selectedMode);
+                _startupChoiceSave = save;
+                var operationResult = await save;
                 if (operationResult != AutoStartOperationResult.Success)
                 {
                     if (operationResult == AutoStartOperationResult.Canceled)
@@ -837,7 +866,7 @@ namespace DisplayProfileManager.UI.Windows
             if (_isLoadingSettings) return;
 
             await _settingsService.SetRollbackAfterApplyFailureAsync(RollbackAfterApplyFailureCheckBox.IsChecked ?? false);
-            UpdateDisplayRecoveryUiState();
+            UpdateDisplayRecoveryControls(_settingsService.Settings);
         }
 
         private async void RollbackTargetRadio_Changed(object sender, RoutedEventArgs e)
@@ -845,17 +874,26 @@ namespace DisplayProfileManager.UI.Windows
             if (_isLoadingSettings) return;
 
             await _settingsService.SetRollbackToPreviousProfileAsync(RollbackToPreviousProfileRadio.IsChecked == true);
+            UpdateDisplayRecoveryControls(_settingsService.Settings);
         }
 
-        private void UpdateDisplayRecoveryUiState()
+        private void UpdateDisplayRecoveryControls(AppSettings settings)
         {
-            bool rollingBack = RollbackAfterApplyFailureCheckBox.IsChecked == true;
+            if (settings == null) return;
 
-            RollbackToPreviousProfileRadio.IsEnabled = rollingBack;
-            RollbackToPreviousProfileRadio.Opacity = rollingBack ? 1.0 : UiOpacity.Inactive;
-
-            RollbackToSnapshotRadio.IsEnabled = rollingBack;
-            RollbackToSnapshotRadio.Opacity = rollingBack ? 1.0 : UiOpacity.Inactive;
+            bool wasLoading = _isLoadingSettings;
+            _isLoadingSettings = true;
+            try
+            {
+                RollbackAfterApplyFailureCheckBox.IsChecked = settings.RollbackAfterApplyFailure;
+                RollbackToPreviousProfileRadio.IsChecked = settings.RollbackToPreviousProfile;
+                RollbackToSnapshotRadio.IsChecked = !settings.RollbackToPreviousProfile;
+                RollbackTargetPanel.Opacity = settings.RollbackAfterApplyFailure ? 1.0 : UiOpacity.Inactive;
+            }
+            finally
+            {
+                _isLoadingSettings = wasLoading;
+            }
         }
 
         private static bool ShellExtensionDllExists(out string path)

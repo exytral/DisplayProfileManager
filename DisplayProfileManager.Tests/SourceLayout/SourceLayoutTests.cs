@@ -345,6 +345,110 @@ namespace DisplayProfileManager.Tests.SourceLayout
 
         [TestMethod]
         [TestCategory("Style")]
+        [DataRow("* **B** — b.\n", "- **B** — b.\n")]
+        [DataRow("- **B** — b.\n\n+ **C** — c.\n", "- **B** — b.\n- **C** — c.\n")]
+        [DataRow("- **B** — b.\n***\n## [1.0.0] - 2026-01-01\n", "- **B** — b.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n")]
+        [DataRow("- **B** — b.\n## [1.0.0] - 2026-01-01\n", "- **B** — b.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n")]
+        [DataRow("---\n<a id=\"1.0\"></a>\n\n## [1.0.0] - 2026-01-01\n", "---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n")]
+        [DataRow("### fix — a\n- **B** — b.  \n\n\n### fix — c", "### fix — a\n\n- **B** — b.\n\n### fix — c\n")]
+        [DataRow("### fix — a\r\n* **B** — b.\r\n", "### fix — a\r\n\r\n- **B** — b.\r\n")]
+        [DataRow("One.\nTwo.\n\nThree.\n", "One.\nTwo.\n\nThree.\n")]
+        [DataRow("```yaml\n* a\n# b  \n***\n\n\n- c\n```\n* **B** — b.\n", "```yaml\n* a\n# b  \n***\n\n\n- c\n```\n\n- **B** — b.\n")]
+        [DataRow("- **B** — b\n  more.\n\n- **C** — c\nmore.\n", "- **B** — b\n  more.\n- **C** — c\nmore.\n")]
+        [DataRow("One.\n<a id=\"x\"></a>\nTwo.\n", "One.\n<a id=\"x\"></a>\nTwo.\n")]
+        [DataRow("<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.0)_\n\n- **Managed suite — 5 → 7 tests** — a.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.0)_\n\n- **Managed suite — 3 → 5 tests** — a.\n", "<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.1)_\n\n- **Managed suite — 5 → 7 tests** — a.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.0)_\n\n- **Managed suite — 3 → 5 tests** — a.\n")]
+        [DataRow("<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n- **Managed suite — 5 → 7 tests** — a.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.0)_\n\n- **Managed suite — 3 → 5 tests** — a.\n", "<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.1)_\n\n- **Managed suite — 5 → 7 tests** — a.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.0)_\n\n- **Managed suite — 3 → 5 tests** — a.\n")]
+        [DataRow("<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.1)_\n\n- **Managed suite — 5 → 7 tests** — a.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n- **Managed suite — 3 → 5 tests** — a.\n", "<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.1)_\n\n- **Managed suite — 5 → 7 tests** — a.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.0)_\n\n- **Managed suite — 3 → 5 tests** — a.\n")]
+        [DataRow("<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.1)_\n\n- **Managed suite — 4 → 7 tests** — a.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.0)_\n\n- **Managed suite — 3 → 5 tests** — a.\n", "<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.1)_\n\n- **Managed suite — 5 → 7 tests** — a.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.0)_\n\n- **Managed suite — 3 → 5 tests** — a.\n")]
+        [DataRow("<a id=\"2.0.0\"></a>\n## [2.0.0] - 2026-01-01\n\n_[n/n](https://github.com/n/n/releases/tag/2.0.0)_\n\n### fix — a\n\n- **B** — b.\n\n### fix — c\n\n- **B** — b.\n\n### fix — d\n\n- **B** — b.\n\n---\n\n<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n### fix — a\n\n- **B** — b.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n_[o/o](https://github.com/o/o/releases/tag/1.0.0)_\n", "<a id=\"2.0.0\"></a>\n## [2.0.0] - 2026-01-01\n\n_[n/n](https://github.com/n/n/releases/tag/2.0.0)_\n\n### fix — a\n\n- **B** — b.\n\n### fix — c\n\n- **B** — b.\n\n### fix — d\n\n- **B** — b.\n\n---\n\n<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n_[o/o](https://github.com/o/o/releases/tag/1.0.1)_\n\n### fix — a\n\n- **B** — b.\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n_[o/o](https://github.com/o/o/releases/tag/1.0.0)_\n")]
+        [DataRow("<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.1)_\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n[o/r](https://github.com/o/r/releases/tag/1.0.0)\n\n### fix — a\n\n- **B** — b.\n", "<a id=\"1.0.1\"></a>\n## [1.0.1] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.1)_\n\n---\n\n<a id=\"1.0.0\"></a>\n## [1.0.0] - 2026-01-01\n\n[o/r](https://github.com/o/r/releases/tag/1.0.0)\n\n### fix — a\n\n- **B** — b.\n")]
+        [DataRow("<a id=\"1.0.1\"></a>\n## [1.0.2] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.1)_\n", "<a id=\"1.0.1\"></a>\n## [1.0.2] - 2026-01-01\n\n_[o/r](https://github.com/o/r/releases/tag/1.0.1)_\n")]
+        public void Fix_LaysOutTheChangelog(string source, string expected)
+        {
+            string result = ChangelogStyle.Fix(source);
+            Assert.AreEqual(expected, result);
+            Assert.AreEqual(result, ChangelogStyle.Fix(result));
+        }
+
+        [TestMethod]
+        [TestCategory("Style")]
+        [DataRow("", "", "")]
+        [DataRow("[1.0.1] - 2026-02-01", "[1.1] - 2026-02-01", "version:6")]
+        [DataRow("[1.0.1] - 2026-02-01", "[1.0.1] - 2026-02-31", "version:6")]
+        [DataRow("[1.0.1] - 2026-02-01", "[1.0.1] - 2025-02-01", "version:23")]
+        [DataRow("[1.0.1] - 2026-02-01", "[0.9.0] - 2026-02-01", "version:6 version:23")]
+        [DataRow("### fix — a", "### chore — a", "entry:12")]
+        [DataRow("### fix — a", "### fix: a", "entry:12")]
+        [DataRow("### fix — a", "### fix — a\n\n### fix — b", "entry:12")]
+        [DataRow("### test — regression coverage", "### test — more", "entry:16")]
+        [DataRow("**B** — b.", "**B** — b", "entry:14")]
+        [DataRow("**B** — b.", "**B:** b.", "entry:14")]
+        [DataRow("**B** — b.", "**B.** — b.", "entry:14")]
+        [DataRow("**B** — b.", "**B** — b — c — d.", "entry:14")]
+        [DataRow("**B** — b.", "**B** — reads \"b — c\".", "")]
+        [DataRow("**B** — b.", "**B** — ~~b.", "entry:14")]
+        [DataRow("**B** — b.", "**B** — b, see [1.0.0](#1.0.0).", "")]
+        [DataRow("**B** — b.", "**B** — b, see [1.0.2](#1.0.2).", "link:14")]
+        [DataRow("**B** — b.", "**B** — b, see [older](#1.0.0).", "link:14")]
+        [DataRow("**B** — b.", "**B** — b, see [1.0.1](#1.0.1).", "link:14")]
+        [DataRow("**B** — b.", "**B** — b.\n\n---\n\nText.", "version:16")]
+        [DataRow("- Adapting", "### fix — c\n\n- Adapting", "entry:12")]
+        [DataRow("**B** — b.", "**B** — b\n  and c.", "entry:15")]
+        [DataRow("**B** — b.", "**B** — b.\n  - Detail.", "entry:15")]
+        [DataRow("**B** — b.", "**B** — b.\n\n```yaml\n# note\n- a\n```", "")]
+        [DataRow("**B** — b.", "**Managed suite — 7 → 9 tests** — covers b.", "entry:14")]
+        [DataRow(") by [a](https://github.com/a)", ")", "entry:10")]
+        [DataRow("covers a — still published.", "covers a. *Replaced in [1.0.1](#1.0.1).*", "")]
+        [DataRow("**B** — b.", "**B** — b. *Replaced in [1.0.0](#1.0.0).*", "link:14")]
+        [DataRow("1.0.1\"></a>\n## [1.0.1] - 2026-02-01\n\n_[P](https://github.com/o/r/releases/tag/1.0.1)_", "1.1.0\"></a>\n## [1.1.0] - 2025-02-01\n\n_[P](https://github.com/o/r/releases/tag/1.1.0)_", "")]
+        [DataRow("[1.0.0] - 2026-01-01", "[1.0.1] - 2026-03-01", "version:23 version:23")]
+        [DataRow("## [1.0.1]", "## [1.0.2]", "version:6")]
+        [DataRow("_[P](https://github.com/o/r/releases/tag/1.0.0)_", "[P](https://github.com/o/r/releases/tag/1.0.0)", "version:23")]
+        public void Check_ReportsChangelogStructure(string before, string after, string expected)
+        {
+            const string valid = """
+                                 # Changelog
+
+                                 ---
+
+                                 <a id="1.0.1"></a>
+                                 ## [1.0.1] - 2026-02-01
+
+                                 _[P](https://github.com/o/r/releases/tag/1.0.1)_
+
+                                 - Adapting [fixes](https://github.com/o/r) by [a](https://github.com/a) — c.
+
+                                 ### fix — a
+
+                                 - **B** — b.
+
+                                 ### test — regression coverage
+
+                                 - **Managed suite — 5 → 7 tests** — covers b.
+
+                                 ---
+
+                                 <a id="1.0.0"></a>
+                                 ## [1.0.0] - 2026-01-01
+
+                                 _[P](https://github.com/o/r/releases/tag/1.0.0)_
+
+                                 ### test — older name
+
+                                 - **Managed suite — 3 → 5 tests** — covers a — still published.
+
+                                 """;
+            string source = valid.ReplaceLineEndings("\n");
+            string changed = before.Length == 0 ? source : source.Replace(before, after, StringComparison.Ordinal);
+            StyleFinding[] findings = [.. ChangelogStyle.Check("CHANGELOG.md", changed).Where(f => f.Rule != "changelog-layout")];
+            Assert.AreEqual(
+                expected,
+                string.Join(' ', findings.Select(f => $"{f.Rule["changelog-".Length..]}:{f.Line}")),
+                string.Join('\n', findings.Select(f => f.Message)));
+        }
+
+        [TestMethod]
+        [TestCategory("Style")]
         public void AddItem_PlacesFilesInTheFolderForTheirDirectory()
         {
             const string folder = "2150E333-8FDC-42A3-9474-1A3956D46DE8";

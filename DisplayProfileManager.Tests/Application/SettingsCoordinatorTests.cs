@@ -50,18 +50,18 @@ namespace DisplayProfileManager.Tests.Application
         [DataRow(true, true, "enable:Registry:True")]
         [DataRow(true, false, "enable:Registry:True|enable:Registry:False")]
         [DataRow(false, true, "")]
-        public async Task SetStartInSystemTray_NeedsAutoStartAndRestoresWindows(bool startsWithWindows, bool saves, string calls)
+        [DataRow(false, false, "")]
+        public async Task SetStartInSystemTray_StartupOffOnlySaves_FailedSaveRestoresWindows(bool startsWithWindows, bool saves, string calls)
         {
             var system = await FakeSystem.CreateAsync(
                 new AppSettings { StartWithWindows = startsWithWindows, AutoStartMode = AutoStartMode.Registry, StartInSystemTray = false },
                 saves);
-            bool succeeds = startsWithWindows && saves;
 
             var result = await system.Coordinator.SetStartInSystemTrayAsync(true);
 
-            Assert.AreEqual(succeeds ? AutoStartOperationResult.Success : AutoStartOperationResult.Failed, result);
+            Assert.AreEqual(saves ? AutoStartOperationResult.Success : AutoStartOperationResult.Failed, result);
             Assert.AreEqual(calls, string.Join("|", system.Calls));
-            Assert.AreEqual(succeeds, system.Settings.Settings.StartInSystemTray);
+            Assert.AreEqual(saves, system.Settings.Settings.StartInSystemTray);
         }
 
         [TestMethod]
@@ -82,6 +82,19 @@ namespace DisplayProfileManager.Tests.Application
             Assert.AreEqual(!enables ? AutoStartOperationResult.Canceled : saves ? AutoStartOperationResult.Success : AutoStartOperationResult.Failed, result);
             Assert.AreEqual(calls, string.Join("|", system.Calls));
             Assert.AreEqual(enables && saves ? AutoStartMode.TaskScheduler : AutoStartMode.Registry, system.Settings.Settings.AutoStartMode);
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        public async Task SetAutoStartMode_StartupOff_WaitsForStartupToAskWindows()
+        {
+            var system = await FakeSystem.CreateAsync(new AppSettings { StartWithWindows = false, AutoStartMode = AutoStartMode.Registry });
+
+            Assert.AreEqual(AutoStartOperationResult.Success, await system.Coordinator.SetAutoStartModeAsync(AutoStartMode.TaskScheduler));
+            Assert.AreEqual(0, system.Calls.Count);
+
+            Assert.AreEqual(AutoStartOperationResult.Success, await system.Coordinator.SetStartWithWindowsAsync(true));
+            Assert.AreEqual("enable:TaskScheduler:False", string.Join("|", system.Calls));
         }
 
         [TestMethod]

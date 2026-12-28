@@ -8,6 +8,11 @@ on:
         type: boolean
         required: true
         default: false
+      earlier-prereleases:
+        description: "For a prerelease: do earlier prereleases wait for it? auto: only if the first two numbers match, hold: yes, independent: no"
+        type: choice
+        options: [auto, hold, independent]
+        default: auto
 permissions:
   contents: write
   id-token: write
@@ -465,6 +470,8 @@ jobs:
       - name: Parse Release File
         id: parse_release
         shell: pwsh
+        env:
+          EARLIER: ${{ inputs.earlier-prereleases }}
         run: |
           $content = Get-Content -Raw -Path "RELEASE-NOTES.md"
           $version = "${{ github.ref_name }}".TrimStart('v')
@@ -487,14 +494,10 @@ jobs:
 
           $cumulativeSection = $cumulativeMatch.Value.Trim()
 
-          $footerPattern = '(?ms)^For a full technical breakdown, see \[CHANGELOG\.md\]\(CHANGELOG\.md\)\.\s*\r?\n\r?\n^---\s*$\r?\n\r?\n^#\s+Current Release Assets\s*\r?\n.*\z'
-          $footerMatch = [regex]::Match($content, $footerPattern)
-
-          if (-not $footerMatch.Success) {
-            throw "No release footer or Current Release Assets block found."
+          $footer = 'For a full technical breakdown, see [CHANGELOG.md](CHANGELOG.md).'
+          if (-not $content.TrimEnd().EndsWith($footer)) {
+            throw "The release notes do not end with the link to CHANGELOG.md."
           }
-
-          $footerSection = $footerMatch.Value.Trim()
 
           $section = @(
             $cumulativeSection
@@ -503,10 +506,12 @@ jobs:
             ""
             $versionSection
             ""
-            $footerSection
+            $footer
           ) -join "`r`n"
 
-          $section = $section -replace '\{\{VERSION\}\}', $version
+          if ($env:EARLIER -in 'hold', 'independent') {
+            $section = "<!-- earlier-prereleases: $env:EARLIER -->`r`n$section"
+          }
 
           if ($cumulativeSection -match '(?s)^##\s+(.*?)\r?\n') {
             $cumulativeTitle = $matches[1].Trim()

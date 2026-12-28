@@ -8,7 +8,7 @@ Manage complex multi-monitor desktop configurations from preset profiles. Config
 
 ### 🖱️ Variable refresh rate and mouse
 
-Use one profile for a desk and another for a TV or remote session. Each can set AMD FreeSync or NVIDIA G-SYNC on supported displays, and the mouse settings you choose.
+Use one profile for a desk and another for a TV or remote session. Each can set AMD FreeSync or NVIDIA G-SYNC on supported displays, and mouse settings.
 
 ### 💻 CLI
 
@@ -25,6 +25,15 @@ Customize the application with shared control styles and packaged Light, Dark, a
 ### ⚙️ Automation & integration
 
 Create, edit, and switch display profiles through the application, Quick Switch, the system tray, global hotkeys, the desktop context menu, and optional Start Menu shortcuts. Profile files remain in the managed Profiles folder; the main-window "Import" button is no longer available. Theme, icon, and script imports remain supported. The CLI supports external automation, while update checking is enabled by default with an explicit opt-out and notifies about newer releases without downloading or installing them.
+
+---
+
+## 2.4.1 — Tray icon fix with settings and profile editor polish
+
+- **Missing tray icon** — fixes the tray icon not appearing for a copy of the app in another folder, a problem since 2.2.0. An icon kept visible on the taskbar has to be turned on again once after this update.
+- **Set things up before turning them on** — in **Settings**, choices for startup, rollback, and Quick Switch can be changed while their switch is off. They look dimmed until it is on.
+- **Quick Launch asks later** — choosing **Quick Launch** while **Start with Windows** is off only saves the choice. Administrator approval is requested when startup is turned on.
+- **Profile editor** — **Enable hotkey** is unavailable until a key is set, scripts can be enabled before any script is turned on, and the selected part of a segmented button fills its whole space without gaps.
 
 ---
 
@@ -385,30 +394,3 @@ Display configuration is now handled through a more reliable, atomic application
 - **General refinement** — various code cleanup, bug fixes, reliability improvements, refactors, UI refinements, and optimizations.
 
 For a full technical breakdown, see [CHANGELOG.md](CHANGELOG.md).
-
----
-
-# Current Release Assets
-
-### 📥 Downloads
-
-| File                                                   | Description              |
-| ------------------------------------------------------ | ------------------------ |
-| `DisplayProfileManager-{{VERSION}}-arm64-Portable.zip` | Portable — arm64         |
-| `DisplayProfileManager-{{VERSION}}-arm64-Setup.exe`    | Installer — arm64        |
-| `DisplayProfileManager-{{VERSION}}-x64-Portable.zip`   | Portable — 64-bit        |
-| `DisplayProfileManager-{{VERSION}}-x64-Setup.exe`      | Installer — x64          |
-| `DisplayProfileManager-{{VERSION}}-x86-Portable.zip`   | Portable — x86           |
-| `DisplayProfileManager-{{VERSION}}-x86-Setup.exe`      | Installer — x86          |
-| `DPMShortcutBuilder-{{VERSION}}.zip`                   | Shortcut Builder package |
-| `DPMThemeBuilder-{{VERSION}}.zip`                      | Theme Builder package    |
-
-### Requirements
-
-- **Windows:** A [Windows client release supported by .NET 10](https://learn.microsoft.com/en-us/dotnet/core/install/windows#supported-versions). Windows 10 support is limited to LTSC/Enterprise releases.
-- **Runtime:** [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
-- **HDR:** Windows 10 version 1709 or later provides the legacy Advanced Color API path
-- **ACM:** Windows 11 22H2 or later on supported displays
-- **Dedicated HDR/ACM APIs:** Windows 11 24H2 or later
-
-> The HDR and color-management versions above show when those Windows features became available; they do not mean Display Profile Manager supports every Windows release back to those versions. The application still requires a Windows version supported by .NET 10.
