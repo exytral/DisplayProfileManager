@@ -1096,7 +1096,7 @@
                                         Style="{StaticResource SegmentedButtonStyle}"
                                         presentation:SegmentSlideBehavior.IsEnabled="True"
                                         ToolTip="Windows &quot;Enhance pointer precision&quot; (mouse acceleration)">
-                                    <UniformGrid Rows="1">
+                                    <Grid ColumnDefinitions="*,*">
                                         <RadioButton Content="On"
                                                      Tag="True"
                                                      GroupName="PointerPrecision"
@@ -1105,12 +1105,13 @@
                                                      AutomationProperties.Name="Pointer Precision: On"
                                                      Checked="MouseOptionSegment_Checked"/>
                                         <RadioButton Content="Off"
+                                                     Grid.Column="1"
                                                      Tag="False"
                                                      GroupName="PointerPrecision"
                                                      Style="{StaticResource SegmentStyle}"
                                                      AutomationProperties.Name="Pointer Precision: Off"
                                                      Checked="MouseOptionSegment_Checked"/>
-                                    </UniformGrid>
+                                    </Grid>
                                 </Border>
                             </StackPanel>
 
@@ -1130,7 +1131,7 @@
                                         Style="{StaticResource SegmentedButtonStyle}"
                                         presentation:SegmentSlideBehavior.IsEnabled="True"
                                         ToolTip="Which mouse button is the primary button">
-                                    <UniformGrid Rows="1">
+                                    <Grid ColumnDefinitions="*,*">
                                         <RadioButton Content="Left"
                                                      Tag="False"
                                                      GroupName="PrimaryButton"
@@ -1139,12 +1140,13 @@
                                                      AutomationProperties.Name="Primary Button: Left"
                                                      Checked="MouseOptionSegment_Checked"/>
                                         <RadioButton Content="Right"
+                                                     Grid.Column="1"
                                                      Tag="True"
                                                      GroupName="PrimaryButton"
                                                      Style="{StaticResource SegmentStyle}"
                                                      AutomationProperties.Name="Primary Button: Right"
                                                      Checked="MouseOptionSegment_Checked"/>
-                                    </UniformGrid>
+                                    </Grid>
                                 </Border>
                             </StackPanel>
 
@@ -1164,7 +1166,7 @@
                                         Style="{StaticResource SegmentedButtonStyle}"
                                         presentation:SegmentSlideBehavior.IsEnabled="True"
                                         ToolTip="Pointer trail length. Higher numbers leave a longer trail.">
-                                    <UniformGrid Rows="1">
+                                    <Grid ColumnDefinitions="*,*,*,*,*,*,*">
                                         <RadioButton Content="Off"
                                                      Tag="0"
                                                      GroupName="MouseTrails"
@@ -1174,6 +1176,7 @@
                                                      AutomationProperties.Name="Mouse Trails: Off"
                                                      Checked="MouseOptionSegment_Checked"/>
                                         <RadioButton Content="2"
+                                                     Grid.Column="1"
                                                      Tag="2"
                                                      GroupName="MouseTrails"
                                                      Padding="0"
@@ -1181,6 +1184,7 @@
                                                      AutomationProperties.Name="Mouse Trails: 2"
                                                      Checked="MouseOptionSegment_Checked"/>
                                         <RadioButton Content="3"
+                                                     Grid.Column="2"
                                                      Tag="3"
                                                      GroupName="MouseTrails"
                                                      Padding="0"
@@ -1188,6 +1192,7 @@
                                                      AutomationProperties.Name="Mouse Trails: 3"
                                                      Checked="MouseOptionSegment_Checked"/>
                                         <RadioButton Content="4"
+                                                     Grid.Column="3"
                                                      Tag="4"
                                                      GroupName="MouseTrails"
                                                      Padding="0"
@@ -1195,6 +1200,7 @@
                                                      AutomationProperties.Name="Mouse Trails: 4"
                                                      Checked="MouseOptionSegment_Checked"/>
                                         <RadioButton Content="5"
+                                                     Grid.Column="4"
                                                      Tag="5"
                                                      GroupName="MouseTrails"
                                                      Padding="0"
@@ -1202,6 +1208,7 @@
                                                      AutomationProperties.Name="Mouse Trails: 5"
                                                      Checked="MouseOptionSegment_Checked"/>
                                         <RadioButton Content="6"
+                                                     Grid.Column="5"
                                                      Tag="6"
                                                      GroupName="MouseTrails"
                                                      Padding="0"
@@ -1209,13 +1216,14 @@
                                                      AutomationProperties.Name="Mouse Trails: 6"
                                                      Checked="MouseOptionSegment_Checked"/>
                                         <RadioButton Content="7"
+                                                     Grid.Column="6"
                                                      Tag="7"
                                                      GroupName="MouseTrails"
                                                      Padding="0"
                                                      Style="{StaticResource SegmentStyle}"
                                                      AutomationProperties.Name="Mouse Trails: 7"
                                                      Checked="MouseOptionSegment_Checked"/>
-                                    </UniformGrid>
+                                    </Grid>
                                 </Border>
                             </StackPanel>
                         </Grid>

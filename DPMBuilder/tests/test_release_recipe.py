@@ -1,5 +1,6 @@
 """Build-only contract tests: static checks plus script checks in a temporary folder; never invokes PyInstaller or installed applications."""
 from datetime import datetime, timedelta, timezone
+import itertools
 import json
 import os
 from pathlib import Path
@@ -242,10 +243,8 @@ class ReleaseRecipeTests(unittest.TestCase):
         folder = ROOT / ".github" / "workflows"
         promote = (folder / "promote-release.yml").read_text(encoding="utf-8")
         lock = (folder / "lock-release.yml").read_text(encoding="utf-8")
-        self.assertRegex(promote, r"needs: promote\s+if: \$\{\{ success\(\) \|\| \(failure\(\) && needs[.]promote[.]outputs[.]confirmed == 'true'\) \}\}\s+uses: [.]/[.]github/workflows/lock-release[.]yml")
-        self.assertIn("release-id: ${{ inputs.release-id }}", promote)
         self.assertRegex(promote, r"id: finish\s")
-        self.assertIn("confirmed: ${{ steps.finish.outputs.confirmed }}", promote)
+        self.assertIn("lock: ${{ steps.finish.outputs.lock }}", promote)
         self.assertIn("name: release-lock", lock)
         self.assertNotIn("uses:", lock)
         self.assertIn("group: release-${{ github.repository }}", lock)
@@ -267,7 +266,8 @@ function global:gh {
         $release = $releases | Where-Object { "$($_.id)" -eq $id }
         foreach ($value in $values.PSObject.Properties) {
             if ($value.Name -eq 'make_latest') {
-                if (-not $env:FAKE_KEEPS_LATEST) { $releases | ForEach-Object { $_.latest = $_.id -eq $release.id } }
+                if ($value.Value -eq 'false') { $release.latest = $false }
+                elseif (-not $env:FAKE_KEEPS_LATEST) { $releases | ForEach-Object { $_.latest = $_.id -eq $release.id } }
             } else {
                 $release.($value.Name) = $value.Value
             }
@@ -353,13 +353,101 @@ class FinishReleaseTests(unittest.TestCase):
         self.assertEqual(before[0], after["1.2.0"])
         self.assertEqual("1.1.1: Fix", after["1.1.1"]["name"])
 
-    def test_skips_an_earlier_prerelease(self):
-        releases = self.sample()
-        releases.insert(1, release(4, "1.1.2", "No heading", prerelease=True))
-        result, after = self.finish(releases, "1.2.0")
+    def staged(self, *versions):
+        """Two full releases, then the given versions as prereleases, newest first"""
+        releases = self.sample()[1:]
+        for number, version in enumerate(versions, 3):
+            releases.insert(0, release(number, version, f"## Series\n\nAll\n\n## {version} — Title {version}\n\nText", prerelease=True))
+        return releases
+
+    def finish_with_output(self, releases, version, *options, **environment):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder, "output")
+            output.touch()
+            result, after = self.finish(releases, version, *options, GITHUB_OUTPUT=str(output), **environment)
+            lines = output.read_text(encoding="utf-8").splitlines()
+            last = lines[-1].removeprefix("lock=") if lines else ""
+            return result, after, [item["version"] for item in json.loads(last)] if last else []
+
+    def assert_settled(self, after, latest):
+        for version, item in after.items():
+            self.assertFalse(item["prerelease"], version)
+            self.assertEqual(version == latest, item["latest"], version)
+            self.assertEqual(version == latest, item["body"].startswith("## Series"), version)
+
+    def test_promotion_finishes_every_release_before_it(self):
+        result, after, lock = self.finish_with_output(self.staged("1.2.0", "1.2.1", "1.2.2"), "1.2.2")
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("No heading", after["1.1.2"]["body"])
-        self.assertEqual("1.1.1: Fix", after["1.1.1"]["name"])
+        self.assert_settled(after, "1.2.2")
+        self.assertEqual("1.2.1: Title 1.2.1", after["1.2.1"]["name"])
+        self.assertEqual({"1.2.2", "1.2.1", "1.2.0"}, set(lock))
+
+    def test_every_promotion_order_ends_the_same(self):
+        for order in itertools.permutations(("1.2.0", "1.2.1", "1.3.0")):
+            with self.subTest(order=order):
+                releases = self.staged("1.2.0", "1.2.1", "1.3.0")
+                for version in order:
+                    if {r["tag_name"]: r for r in releases}[version]["prerelease"]:
+                        result, after = self.finish(releases, version)
+                        self.assertEqual(0, result.returncode, result.stderr)
+                        releases = list(after.values())
+                self.assert_settled({r["tag_name"]: r for r in releases}, "1.3.0")
+
+    def test_timer_waits_for_a_newer_fix_release_only(self):
+        cases = [(("1.2.0", "1.2.1"), "1.2.0", False), (("1.2.0", "1.2.1"), "1.2.1", True), (("1.2.0", "1.3.0"), "1.2.0", True), (("1.2.0", "2.2.1"), "1.2.0", True)]
+        for versions, version, promoted in cases:
+            with self.subTest(versions=versions, version=version):
+                before = self.staged(*versions)
+                number = str(3 + versions.index(version))
+                result, after, lock = self.finish_with_output(before, version, "-ReleaseId", number)
+                self.assertEqual(0, result.returncode, result.stderr)
+                if promoted:
+                    self.assertTrue(after[version]["latest"])
+                    self.assertIn(version, lock)
+                else:
+                    self.assertEqual(before, list(after.values()))
+                    self.assertEqual([], lock)
+
+    def test_manual_choice_overrides_the_version_number(self):
+        for versions, choice, promoted in ((("1.2.0", "1.2.1"), "independent", True), (("1.2.0", "1.3.0"), "hold", False)):
+            with self.subTest(versions=versions, choice=choice):
+                releases = self.staged(*versions)
+                releases[0]["body"] = f"<!-- earlier-prereleases: {choice} -->\n{releases[0]['body']}"
+                result, after = self.finish(releases, "1.2.0", "-ReleaseId", "3")
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(promoted, after["1.2.0"]["latest"])
+                self.assertEqual(promoted, not after["1.2.0"]["prerelease"])
+
+                result, after, lock = self.finish_with_output(list(after.values()), versions[1])
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual({"1.2.0", versions[1]}, set(lock))
+                self.assertTrue(after[versions[1]]["latest"])
+                self.assertFalse(after["1.2.0"]["prerelease"])
+                self.assertTrue(after["1.2.0"]["body"].startswith("## 1.2.0"))
+
+    def test_a_release_passed_by_a_newer_one_becomes_an_older_full_release(self):
+        for options in ((), ("-ReleaseId", "3")):
+            with self.subTest(options=options):
+                releases = self.staged("1.2.0", "1.2.1")
+                releases[0] |= {"prerelease": False, "latest": True}
+                releases[2]["latest"] = False
+                result, after, lock = self.finish_with_output(releases, "1.2.0", *options)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assert_settled({v: r for v, r in after.items() if v.startswith("1.2.")}, "1.2.1")
+                self.assertEqual({"1.2.1", "1.2.0"}, set(lock))
+
+    def test_timer_locks_a_held_release_after_a_feature_release_passed_both(self):
+        result, after = self.finish(self.staged("1.2.0", "1.2.1", "1.3.0"), "1.3.0")
+        self.assertEqual(0, result.returncode, result.stderr)
+        result, _, lock = self.finish_with_output(list(after.values()), "1.2.1", "-ReleaseId", "4")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual({"1.2.1", "1.2.0"}, set(lock))
+
+    def test_immutable_releases_and_other_series_are_not_locked_again(self):
+        releases = self.staged("1.2.0", "1.2.1")
+        releases[1] |= {"prerelease": False, "immutable": True}
+        _, _, lock = self.finish_with_output(releases, "1.2.1")
+        self.assertEqual(["1.2.1"], lock)
 
     def test_refuses_without_changing_anything(self):
         for version in ("1.3.0", "1.1.0", "latest"):
@@ -397,20 +485,17 @@ class FinishReleaseTests(unittest.TestCase):
 
     def test_timer_promotes_only_the_release_it_was_started_for(self):
         promoted = [r | {"prerelease": False} for r in self.sample()]
-        superseded = [release(4, "1.3.0", "## 1.3.0 — Newer", latest=True), *self.sample()]
         cases = [
             ("same release", self.sample(), "3", True),
             ("deleted", self.sample()[1:], "3", False),
             ("deleted and published again", self.sample(), "9", False),
             ("already promoted", promoted, "3", False),
-            ("newer full release", superseded, "3", False),
             ("tag deleted, so GitHub made it a draft", [self.sample()[0] | {"draft": True}, *self.sample()[1:]], "3", False),
         ]
         for name, before, number, expected in cases:
             with self.subTest(name=name):
                 result, after = self.finish(before, "1.2.0", "-ReleaseId", number)
                 self.assertEqual(0, result.returncode, result.stderr)
-                self.assertEqual(expected, "nothing to do" not in result.stdout)
                 if expected:
                     self.assertTrue(after["1.2.0"]["latest"])
                 else:
@@ -429,16 +514,14 @@ class FinishReleaseTests(unittest.TestCase):
         no_heading = self.sample()
         no_heading[1]["body"] = "Text only"
         cases = [
-            ("all done", self.sample(), {}, "true"),
-            ("only the older notes failed", no_heading, {}, "true"),
-            ("files changed", self.sample(), {"FAKE_CHANGES_FILE": "3"}, "false"),
-            ("not the latest", self.sample(), {"FAKE_KEEPS_LATEST": "1"}, "false"),
+            ("all done", self.sample(), {}, ["1.2.0"]),
+            ("only the older notes failed", no_heading, {}, ["1.2.0"]),
+            ("files changed", self.sample(), {"FAKE_CHANGES_FILE": "3"}, []),
+            ("not the latest", self.sample(), {"FAKE_KEEPS_LATEST": "1"}, []),
         ]
         for name, releases, problem, expected in cases:
-            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
-                output = Path(folder, "output")
-                self.finish(releases, "1.2.0", GITHUB_OUTPUT=str(output), **problem)
-                self.assertEqual(f"confirmed={expected}", output.read_text(encoding="utf-8").split()[-1])
+            with self.subTest(name=name):
+                self.assertEqual(expected, self.finish_with_output(releases, "1.2.0", **problem)[2])
 
     def test_stops_when_the_previous_notes_have_no_heading(self):
         releases = self.sample()

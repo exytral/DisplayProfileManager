@@ -94,7 +94,7 @@ namespace DisplayProfileManager.SourceStyle
             return (left ? ":" : "-") + new string('-', width - 2) + (right ? ":" : "-");
         }
 
-        private static string FenceRun(string line)
+        public static string FenceRun(string line)
         {
             if (line.Length < 3 || line[0] is not ('`' or '~'))
             {

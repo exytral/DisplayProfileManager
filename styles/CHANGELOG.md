@@ -30,15 +30,23 @@ Style rules for `CHANGELOG.md`. These rules preserve the changelog's purpose as 
 - Complexity does not turn a fix into a feature.
 - Meaningful UX or behavior changes may warrant their own entries; small visual consistency changes may be consolidated into a broader UI polish or cleanup entry.
 
+## Layout
+
+- Versions run from newest to oldest by number. Put `---` above each one, and nowhere else.
+- Start each version with its anchor, `<a id="1.2.3"></a>`, directly above the heading `## [1.2.3] - YYYY-MM-DD`. The link to the release or pull request follows in italics, then any attribution, then the sections.
+- Write a section heading as `### type — subject`. Use each heading once in a version, and give it at least one entry.
+- Leave one blank line around `---`, headings, lists, and notes. Leave none between bullets, or between an anchor and its heading.
+- Label a link to another version with that version, as in `[1.2.3](#1.2.3)`. An entry does not link to its own version.
+
 ## Bullet Style
 
-- Use `-` for bullets.
+- Use `-` for bullets, and write each entry on one line, without nested bullets.
 - Use a short bolded lead-in, an em dash, then the explanation.
 - The lead-in ends with an em dash, never a period or colon.
 - Do not use em-dash-wrapped mid-sentence asides; use commas, parentheses, or a second sentence.
 - Keep one coherent change per top-level bullet.
 - Supporting details that qualify the same change belong with that change rather than becoming unrelated top-level entries.
-- Keep punctuation consistent within a coherent release section.
+- End every entry with a period.
 
 ## Historical Nodes
 
@@ -100,6 +108,7 @@ Choose wording according to the actual relationship rather than a fixed vocabula
 
 ## Exclusions
 
+- Include what changes the application, its packages, or how the code is developed: building, testing, style, and contribution rules. Leave out how releases are published and other upkeep of the repository.
 - Do not create entries for cosmetic nitpicks or trivial UI changes unless they belong to a larger meaningful change.
 - Do not add instructions to read another document as a prerequisite.
 - Do not introduce claims unsupported by source history.

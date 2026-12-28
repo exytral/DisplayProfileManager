@@ -18,7 +18,7 @@ namespace DisplayProfileManager.UI.Presentation
         {
             return new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(DurationMs), FillBehavior.Stop)
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
             };
         }
 

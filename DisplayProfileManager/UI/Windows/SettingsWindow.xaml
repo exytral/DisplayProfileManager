@@ -196,7 +196,8 @@
                                   Checked="StartInSystemTrayCheckBox_Changed"
                                   Unchecked="StartInSystemTrayCheckBox_Changed"/>
 
-                        <TextBlock Text="Auto-Start Method"
+                        <TextBlock Name="AutoStartModeLabel"
+                                   Text="Auto-Start Method"
                                    Style="{StaticResource LabelTextBlockStyle}"
                                    Margin="0,16,0,4"/>
                         <StackPanel Name="AutoStartModePanel">
@@ -354,12 +355,10 @@
                                   Checked="RollbackAfterApplyFailureCheckBox_Changed"
                                   Unchecked="RollbackAfterApplyFailureCheckBox_Changed"/>
 
-                        <StackPanel Margin="20,0,0,0">
+                        <StackPanel Name="RollbackTargetPanel" Margin="20,0,0,0">
                             <RadioButton Name="RollbackToPreviousProfileRadio"
                                          GroupName="RollbackTarget"
                                          Content="Reapply the previous profile"
-                                         Opacity="0.7"
-                                         IsEnabled="False"
                                          Padding="6,0,0,0"
                                          Margin="0,4,0,0"
                                          ToolTip="Applies the previous profile again, in full. Without one, restores the display snapshot."
@@ -368,8 +367,6 @@
                             <RadioButton Name="RollbackToSnapshotRadio"
                                          GroupName="RollbackTarget"
                                          Content="Restore the pre-apply display snapshot"
-                                         Opacity="0.7"
-                                         IsEnabled="False"
                                          Padding="6,0,0,0"
                                          Margin="0,4,0,0"
                                          ToolTip="Puts the displays back as they were just before the switch, without applying a profile."
@@ -417,7 +414,7 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Quick Switch hotkey" Style="{StaticResource LabelTextBlockStyle}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="QuickSwitchHotkeyLabel" Text="Quick Switch hotkey" Style="{StaticResource LabelTextBlockStyle}" VerticalAlignment="Center"/>
                             <Button x:Name="QuickSwitchClearButton"
                                     Grid.Column="1"
                                     Content="Clear"

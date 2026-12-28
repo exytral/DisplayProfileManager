@@ -1921,7 +1921,7 @@ namespace DisplayProfileManager.UI.Windows
 
             ScriptsItemsControl.Opacity = scriptsOn ? 1.0 : UiOpacity.Inactive;
 
-            EnableScriptsCheckBox.IsEnabled = anyEnabled;
+            EnableScriptsCheckBox.IsEnabled = anyActive;
             EnableScriptsCheckBox.Opacity = !anyEnabled ? UiOpacity.Blocked : (scriptsOn ? 1.0 : UiOpacity.Inactive);
 
             ClearAllScriptsButton.IsEnabled = anyActive;
@@ -1932,7 +1932,7 @@ namespace DisplayProfileManager.UI.Windows
             bool hasKey,
             bool enableChecked)
         {
-            return (EnableChecked: hasKey && enableChecked, EnableInteractive: hasKey, EnableOpacity: hasKey ? 1.0 : UiOpacity.Inactive, ClearEnabled: hasKey);
+            return (EnableChecked: hasKey && enableChecked, EnableInteractive: hasKey, EnableOpacity: hasKey ? 1.0 : UiOpacity.Blocked, ClearEnabled: hasKey);
         }
 
         private void UpdateHotkeyControlsState()
@@ -1941,7 +1941,7 @@ namespace DisplayProfileManager.UI.Windows
             var (enableChecked, enableInteractive, enableOpacity, clearEnabled) = ResolveHotkeyPresentation(hasKey, EnableHotkeyCheckBox.IsChecked == true);
 
             EnableHotkeyCheckBox.IsChecked = enableChecked;
-            EnableHotkeyCheckBox.IsHitTestVisible = enableInteractive;
+            EnableHotkeyCheckBox.IsEnabled = enableInteractive;
             EnableHotkeyCheckBox.Opacity = enableOpacity;
             ClearHotkeyButton.IsEnabled = clearEnabled;
 

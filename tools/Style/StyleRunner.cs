@@ -72,6 +72,9 @@ namespace DisplayProfileManager.SourceStyle
                 findings.AddRange(AppName.Check(relative, text));
                 if (MarkdownStyle.Covers(relative))
                     findings.AddRange(MarkdownStyle.Check(relative, text));
+
+                if (ChangelogStyle.Covers(relative))
+                    findings.AddRange(ChangelogStyle.Check(relative, text));
             }
 
             findings.AddRange(SolutionStyle.Check(root));
@@ -99,11 +102,14 @@ namespace DisplayProfileManager.SourceStyle
             foreach ((string relative, string text) in TextFiles(root).Where(f => !f.Relative.EndsWith(".cs", StringComparison.Ordinal) &&
                                                                                   !f.Relative.EndsWith(".xaml", StringComparison.Ordinal)))
             {
-                changed += Write(
-                    root,
-                    relative,
-                    text,
-                    MarkdownStyle.Covers(relative) ? MarkdownStyle.Fix(Spelling.Fix(relative, text)) : Spelling.Fix(relative, text));
+                string after = Spelling.Fix(relative, text);
+                if (MarkdownStyle.Covers(relative))
+                    after = MarkdownStyle.Fix(after);
+
+                if (ChangelogStyle.Covers(relative))
+                    after = ChangelogStyle.Fix(after);
+
+                changed += Write(root, relative, text, after);
             }
 
             return changed + SolutionStyle.Fix(root);
