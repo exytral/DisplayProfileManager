@@ -33,7 +33,7 @@ Every pull request, including a release, uses these second-level headings in thi
 
 - Say what the change adds or corrects in one to three short paragraphs.
 - In a release pull request, which the maintainer opens, write "This release" rather than the version, which is already included in the title. A contribution describes its change in its own words.
-- Include anything users must do before or after upgrading, but no general advice such as making backups.
+- Include anything users must do before or after upgrading, but leave out advice that would fit every update, such as making backups.
 - For a correction, explain what went wrong and what happens now.
 
 ## Changes

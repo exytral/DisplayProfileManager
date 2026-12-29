@@ -533,7 +533,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### fix — DPM Shortcut Builder
 
-- **Pipe communications removed from generated shortcut script** — `Invoke-DpmApply` previously attempted IPC pipe apply before falling back to `--headless`. Pipe server is receive-only (`PipeDirection.In`); pipe path returned success on message delivery, not on apply completion, meaning the target could launch before display settling finished. `Get-ActiveProfileId` had the same issue — `QUERY_ACTIVE` branch could never receive a response. Both functions now use `--headless` exclusively, which blocks until apply completes and surfaces a real exit code. `$pipeName` was removed from the generated header.
+- **Pipe communications removed from generated shortcut script** — `Invoke-DpmApply` previously tried the IPC pipe and waited for an `OK` reply before falling back to `--headless`, and `Get-ActiveProfileId` sent `QUERY_ACTIVE` the same way. The pipe server is receive-only (`PipeDirection.In`), so neither could receive a reply. `Invoke-DpmApply` now uses `--headless` exclusively, which blocks until the application exits and returns its exit code, and `Get-ActiveProfileId` reads the current profile from `Settings.json`. `$pipeName` was removed from the generated header.
 
 ---
 
@@ -553,11 +553,11 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### fix — display
 
-- ~~**Disconnected display detection removed** — pre-topology detection incorrectly identified deep-sleep monitors as disconnected, excluding them from defer wait and causing immediate layout failure. Reverted to original defer behavior (physically disconnected displays time out after 10s as before).~~ Rebuilt in [2.2.0](#2.2.0), where availability and active-path state are distinguished during stabilization rather than treating every absent active path as a physical disconnect.
+- ~~**Disconnected displays wait again** — pre-topology detection treated every display without an active path, including deep-sleep monitors, as disconnected, excluding them from the defer wait and causing immediate layout failure. These displays are part of the wait again, so physically disconnected ones time out after 10s as before. The warning remains.~~ *Rebuilt in [2.2.0](#2.2.0), where availability and active-path state are distinguished during stabilization rather than treating every absent active path as a physical disconnect.*
 
 ### fix — headless exit code
 
-- **`--headless` returned exit code 0 on apply failure** — three compounding issues: private `ApplyProfileAsync(string)` wrapper captured `ProfileApplyResult` but discarded it, headless branch called bare `Shutdown()` and therefore returned exit code 0, and the profile-not-found path fell through the same zero-exit branch. Fixed by changing `ApplyProfileAsync` to return `Task<bool>` and passing the result to `Shutdown(applySucceeded ? 0 : 1)` in the headless branch. Non-headless callers ignore return value. Profile-not-found now also exits 1.
+- **`--headless` returned exit code 0 on apply failure** — three compounding issues: private `ApplyProfileAsync(string)` wrapper captured `ProfileApplyResult` but discarded it, headless branch called bare `Shutdown()` and therefore returned exit code 0, and the profile-not-found path fell through the same zero-exit branch. `ApplyProfileAsync` now returns `Task<bool>`, and the result is passed to `Shutdown(result ? 0 : 1)`. *The shutdown depended on a successful apply rather than on `--headless`: a failed apply or an unknown profile continued to normal startup, and a successful `--profile` without `--headless` exited. Resolved in [2.2.0](#2.2.0).*
 
 ### fix — IDD virtual monitor crash
 
@@ -769,13 +769,13 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 - **Atomic saves** — `SaveProfileAsync` and `SaveSettingsAsync` write to temporary sibling, then replace destination atomically via `File.Replace` (NTFS-atomic), closing a zero-byte corruption path left by the truncate-then-write behavior. *Hardened in [2.2.0](#2.2.0) with unique temporary filenames, flush-before-replace, transient replacement retries, and cleanup.*
 - **Synchronous settings save on exit** — `OnExit` uses `.GetAwaiter().GetResult()` instead of `Task.Run(...).Wait(2s)`, closing a silent data-loss path where slow disks could exceed the timeout and abandon the save.
-- **Hotkey counter clamp** — `_profileEditWindowCount` uses `Math.Max(0, count - 1)` and checks `== 0`, preventing permanent hotkey deactivation if `ProfileEditWindow` constructor fails after `Window_Loaded`.
+- **Hotkey counter clamp** — `_profileEditWindowCount` uses `Math.Max(0, count - 1)` and checks `== 0`, so the count can no longer become negative.
 - **Async void hardening** — `ShowNotification`/`ShowBalloonTip` calls in async-void handlers are wrapped in nested `try/catch` blocks to prevent process crashes if the tray icon is disposed during shutdown.
 - **Audio load canceled on editor close** — `LoadAudioDevices` uses `CancellationTokenSource`, canceled in `OnClosed`, preventing orphaned `Task.Run` continuations from running after the editor is disposed.
 
 ### fix — display
 
-- **Disconnected display detection** — `ApplyProfileAsync` checks enabled profile displays against live configs before topology apply. ~~Missing displays are recorded in `ProfileApplyResult.DisconnectedDisplays`, logged as warnings immediately, and excluded from defer wait. Remaining displays still apply. Previously, disconnected displays would timeout the full 10s defer before any error surfaced.~~ *Removed in [2.1.1](#2.1.1) as deep-sleep displays were misread as disconnected.*
+- **Disconnected display detection** — `ApplyProfileAsync` checks enabled profile displays against the active paths before topology apply. Displays without one are recorded in `ProfileApplyResult.DisconnectedDisplays` and logged as warnings immediately. ~~They are excluded from the defer wait, where they previously used the full 10s timeout.~~ *Exclusion removed in [2.1.1](#2.1.1) as deep-sleep and switched-off displays also have no active path.*
 
 ### fix — clone
 
@@ -813,7 +813,7 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 ### fix — script import
 
 - **File picker extended** — filter now explicitly includes `.py` and `.exe` alongside previously supported types.
-- **Sandbox import and shortcut virtualization** — `.exe` files now correctly copy to scripts sandbox and are automatically converted to `.lnk` shortcuts via late-bound `WScript.Shell`, fixing failures in the import pipeline.
+- **Imports go through the scripts sandbox** — the file picker now calls `ScriptManager.ImportScriptAsync`, which copies scripts and turns `.exe` files into `.lnk` shortcuts via late-bound `WScript.Shell`. The conversion existed in [2.0.0](#2.0.0), but the profile editor never called it.
 - **Filename tokenization with spaces** — `.exe` paths containing spaces no longer split incorrectly during import or configuration serialization.
 
 ---
@@ -876,14 +876,13 @@ _[exytral/DisplayProfileManager](https://github.com/exytral/DisplayProfileManage
 
 ### fix — display engine
 
-- **Complete display engine rewrite** — `ApplyDisplayTopology` + `DeferDisplayLayoutAsync` + `ApplyDisplayLayout` + `ApplyDisplayConfig` replace earlier application path with separate topology and layout stages. Topology and layout are applied atomically within their respective phases, rather than through multiple post-call corrections.
-- **`DeferDisplayLayoutAsync` replaces staged application mode** — previous staged mode configured currently active displays, applied an arbitrary delay, then configured all display settings. The delay implemented with `Thread.Sleep` occurred between active and inactive display configuration steps, rather than after inactive display wake. `DeferDisplayLayoutAsync` instead polls actual live display state every 250 ms (up to 10 seconds) and proceeds when applicable displays report ready.
+- **Complete display engine rewrite** — `ApplyDisplayTopology` + `DeferDisplayLayoutAsync` + `ApplyDisplayLayout` + `ApplyDisplayConfig` replace the earlier application path. The topology and full-configuration phases of [v1.3.5](#v1.3.5) remain, and each is rebuilt and applied atomically.
+- **`DeferDisplayLayoutAsync` replaces the fixed pause** — since [v1.3.5](#v1.3.5), the pause of the former staged mode ran with `Thread.Sleep` between the topology and full-configuration phases, whether or not displays were ready. `DeferDisplayLayoutAsync` instead polls actual live display state every 250 ms (up to 10 seconds) and proceeds when applicable displays report ready.
 - **SourceId normalization** — saved profiles can contain disabled displays, leaving remaining active displays with non-contiguous `SourceId` values such as `0, 2, 4`; `SetDisplayConfig` rejects such gaps. Active displays now receive contiguous source IDs through `BuildSourceIdMap` before submission. Single-display configurations had previously worked by coincidence because they were always assigned `SourceId 0`.
 - **`ApplyHdrSettings` uses live `RawTargetId`** — stored profile `TargetId` values are lower-16-bit base IDs, while `DisplayConfigSetDeviceInfo` requires session-specific raw target ID. Fresh post-topology `GetDisplayConfigs` query matches by base `TargetId` and supplies live `RawTargetId`; `ApplyDisplayLayout` follows the same pattern because pre-topology raw identities are stale after `SetDisplayConfig`.
 - **Redundancy checks** — topology, layout, and HDR application compare current live state first and skip corresponding call when no change is needed.
-- **Removed erroneous `SetDisplayConfig` and `ChangeDisplaySettingsEx` calls** — `SetPrimary` and `ApplyDisplayPosition` previously issued an additional display-configuration call before topology apply, while `ChangeResolution` used legacy `ChangeDisplaySettings` API after topology. Rewritten path constructs desired layout directly and submits it atomically. Resolution/refresh and target rotation are carried through the supplied CCD layout instead of a later GDI resolution call; the [v1.3.0](#v1.3.0) post-topology GDI mode-restore boundary had already been removed in [v1.3.5](#v1.3.5).
-- **`SDC_TOPOLOGY_SUPPLIED` correctly re-added to `SetDisplayConfigFlags`** — required for proper clone-group topology application.
-- ~~**`VerifyDisplayConfiguration`** — moved into `ApplyDisplayLayout` so non-zero `SetDisplayConfig` result could be retained as successful when the post-apply live check confirmed the expected display topology, including enabled/disabled state and clone-group SourceId sharing.~~ *Retired in [2.2.0](#2.2.0) because verifier did not establish that requested layout values had been applied and could therefore turn failed layout submission into false success.*
+- **`SetPrimaryDisplay` removed from apply** — since [v1.3.5](#v1.3.5), it only logged whether the primary display was at (0, 0) after the full configuration. The supplied layout determines the primary display.
+- ~~**`VerifyDisplayConfiguration`** — moved into `ApplyDisplayLayout`, where a non-zero `SetDisplayConfig` result was still accepted when the post-apply live check confirmed the expected display topology, including enabled/disabled state and clone-group SourceId sharing.~~ *Retired in [2.2.0](#2.2.0) because verifier did not establish that requested layout values had been applied and could therefore turn failed layout submission into false success.*
 
 ### fix — clone
 
@@ -923,14 +922,6 @@ _[PR #23](https://github.com/zac15987/DisplayProfileManager/pull/23) by [rvahila
 
 - Adapting [PR #14](https://github.com/zac15987/DisplayProfileManager/pull/14) by [jonathanasdf](https://github.com/jonathanasdf) — initial clone display support.
 
-### feat — display engine
-
-- ~~**`ValidateCloneGroups`** — validates that clone-group members share resolution, refresh rate, SourceId, and position before apply; warns on DPI mismatch.~~ *Retired in [2.1.0](#2.1.0).*
-- ~~**`VerifyDisplayConfiguration`** — rewritten to verify enabled/disabled state and clone-group SourceId sharing after apply; it did not verify the requested position, resolution, refresh rate, or rotation.~~ *Retired in [2.2.0](#2.2.0) as checks were insufficient to establish that the failed layout submission had actually applied the requested layout.*
-- **`GetLUIDFromString`** — reconstructs an adapter LUID from a 16-character hexadecimal string for adapter-ID mapping.
-- **`DisplayGroupingHelper` ~~inner class~~** — groups displays in editor UI. *Extracted in [2.0.0](#2.0.0).*
-- **Initial `SetDisplayConfig`-based apply** — further attempts to move toward atomic display configuration via `SetDisplayConfig`; separate post-calls for resolution and primary display were still required because of malformed path/mode construction. *Rewritten in [2.0.0](#2.0.0).*
-
 ### feat — CLI
 
 - **Development CLI flag** — introduced `--dev` mode so external build scripts could launch a second instance alongside the running one for development.
@@ -938,18 +929,18 @@ _[PR #23](https://github.com/zac15987/DisplayProfileManager/pull/23) by [rvahila
 ### fix — clone groups
 
 - **Clone group UI** — `ProfileEditWindow` gains **Clone** and **Break Clone** buttons, member-name stacking, and a link icon.
-- **`SourceModeInfoIdx` setter** — `set => modeInfoIdx = value` previously overwrote the entire 32-bit field, including the lower 16 bits used for `CloneGroupId`. Reworked to store a plain index in the upper 16 bits only; Phase 2 sets `modeInfoIdx` directly.
+- **`SourceModeInfoIdx` setter writes the whole field** — changed from `(value << 16) | CloneGroupId` to `set => modeInfoIdx = value`, which stores a plain index for Phase 2 and overwrites the `CloneGroupId` in the lower 16 bits. The getter still read the upper 16 bits. *Both members were removed in [2.0.0](#2.0.0).*
 - **Source mode iteration per `SourceId` group** — clone-group members now correctly share one source-mode entry. Previously, `EnableDisplays` consumed a mode entry per display rather than per unique `SourceId`, so the second display in a clone group could consume a non-existent mode entry.
 - **Clone display disable loop removed** — redundant loop in topology application was disabling displays twice.
 - **`CloneGroupId` getter** — simplified from `(modeInfoIdx << 16) >> 16` to `modeInfoIdx & 0xFFFF` as correctness-preserving refactor.
 - **Clone group member positions synced in `ExecuteClone`** — secondary displays joining a clone group from a non-zero extended position were given mismatched coordinates, causing `SetDisplayConfig` to reject the configuration.
-- ~~**`SetDisplayConfig` non-zero return treated as success when `VerifyDisplayConfiguration` confirms apply** — non-zero result was accepted when the post-apply verifier judged the resulting display topology to match the requested enabled/disabled and clone-group state.~~ *Retired in [2.2.0](#2.2.0) as the verification pass could not establish that the requested layout values, such as position, resolution, refresh rate, and rotation, had actually been applied.*
+- ~~**`SetDisplayConfig` non-zero return treated as success when `VerifyDisplayConfiguration` confirms apply** — non-zero result was accepted when the post-apply verifier judged the resulting display topology to match the requested enabled/disabled and clone-group state.~~ *Moved into `ApplyDisplayLayout` in [2.0.0](#2.0.0).*
 
 ### test — unit tests
 
 - **Test suite — 41 tests** — established first recorded test-suite baseline, with builder infrastructure and regression coverage for clone-group topology, `DISPLAYCONFIG_PATH_SOURCE_INFO` bit encoding, and clone-group validation.
 
-> **Note:** `ApplyDisplayPosition` had been removed without restoring the desktop layout, clone creation for non-primary displays remained nonfunctional because `EnableDisplays` reassigned `SourceId`s sequentially without respecting clone groups, and `SDC_TOPOLOGY_SUPPLIED` had been removed from `SetDisplayConfigFlags` despite being required for proper clone-group topology application. Resolved in [2.0.0](#2.0.0).
+> **Note:** clone creation for non-primary displays remained nonfunctional because `EnableDisplays` reassigned `SourceId`s sequentially without respecting clone groups. Resolved in [2.0.0](#2.0.0).
 
 ---
 
@@ -964,10 +955,13 @@ _[PR #14](https://github.com/zac15987/DisplayProfileManager/pull/14) by [jonatha
 - **`CloneGroupId` encoding** — stored in lower 16 bits of `modeInfoIdx`, with `SourceModeInfoIdx` in upper 16 bits.
 - **`ResetModeAndSetCloneGroup()`** — invalidates source-mode index while setting clone group, as required for `SDC_TOPOLOGY_SUPPLIED`.
 - **`DISPLAYCONFIG_PATH_SOURCE_MODE_IDX_INVALID` constant added** — required by clone-topology construction.
+- **`ValidateCloneGroups`** — validates that clone-group members share resolution, refresh rate, SourceId, and position before apply; warns on DPI mismatch. *Retired in [2.1.0](#2.1.0).*
+- **`VerifyDisplayConfiguration`** — logs whether the enabled and disabled displays and the shared clone-group SourceIds match after apply. *Used to accept a failed return in [v1.4.0](#v1.4.0).*
+- **`DisplayGroupingHelper`** — groups displays in editor UI. *Extracted in [2.0.0](#2.0.0).*
 - **Clone group detection in `GetCurrentDisplaySettingsAsync`** — groups displays by `DeviceName + SourceId` and assigns `CloneGroupId` strings.
-- **Phase 1 / Phase 2 apply pattern** — topology is submitted first with `SDC_TOPOLOGY_SUPPLIED` and null modes, followed by the full configuration with `SDC_USE_SUPPLIED_DISPLAY_CONFIG` and modes. *This removed the [v1.3.0](#v1.3.0) post-topology GDI mode-restore boundary that could fail on 90°/270° displays; the broader early supplied-config path still had separate correctness defects resolved in [2.0.0](#2.0.0).*
+- **Phase 1 / Phase 2 apply pattern** — topology is submitted first with `SDC_TOPOLOGY_SUPPLIED` and null modes, followed by the full configuration with `SDC_USE_SUPPLIED_DISPLAY_CONFIG` and modes. The second phase is the first call to set resolution, refresh rate, position, and rotation in one configuration. *It removed the [v1.3.0](#v1.3.0) post-topology GDI mode-restore boundary that could fail on 90°/270° displays; the broader early supplied-config path still had separate correctness defects resolved in [2.0.0](#2.0.0).*
 
-> **Note:** clone creation only succeeded when the primary display was part of a group because source-mode consumption iterated per display instead of per `SourceId`. `SourceModeInfoIdx` could overwrite the entire `modeInfoIdx` field, and HDR used the wrong target-ID form. Partially addressed in [v1.4.0](#v1.4.0) and later display-engine rewrites; base `TargetId`/live `RawTargetId` distinction was ultimately resolved in [2.0.0](#2.0.0).
+> **Note:** clone creation only succeeded when the primary display was part of a group because source-mode consumption iterated per display rather than per `SourceId`. HDR could fail because the profile began to store the base `TargetId` and passed it where `DisplayConfigSetDeviceInfo` requires the live raw `TargetId`. Clone source modes were corrected in [v1.4.0](#v1.4.0), and HDR was resolved in [2.0.0](#2.0.0).
 
 ---
 
@@ -980,10 +974,9 @@ _[zac15987/DisplayProfileManager](https://github.com/zac15987/DisplayProfileMana
 
 ### feat — display
 
-- ~~**HDR support** — enable and disable HDR per display via `DisplayConfigSetDeviceInfo`.~~ *The profile passed a stripped base `TargetId` where the API required a live raw `TargetId`, producing `ERROR_INVALID_PARAMETER` (87). Resolved by live `RawTargetId` handling in [2.0.0](#2.0.0).*
+- **HDR support** — enable and disable HDR per display via `DisplayConfigSetDeviceInfo`. *Regressed in [v1.3.5](#v1.3.5).*
 - **Screen rotation per display** — 0°, 90°, 180°, 270°. *Capture/persistence and target orientation were implemented, while the subsequent GDI mode restore could fail on 90°/270° because quarter-turn orientations require width/height axes to be exchanged; 0°/180° preserve those axes and were not affected by this specific failure. That post-topology GDI restore was removed in [v1.3.5](#v1.3.5), and the display engine was later rewritten around supplied CCD layout in [2.0.0](#2.0.0).*
-- ~~**Staged application mode** — applied settings in two phases with a configurable delay as a workaround for displays rejecting settings when waking from deep sleep.~~ *Fixed delay was non-deterministic and sat between active and inactive configuration steps, rather than after waking inactive displays. Removed in [2.0.0](#2.0.0).*
-- ~~**Atomic `SetDisplayConfig`** — initial attempt at using `SetDisplayConfig` for display configuration.~~ *Separate post-calls for resolution and primary display still required due to malformed path and mode construction. Rewritten in [2.0.0](#2.0.0).*
+- ~~**Staged application mode** — an optional setting applied the profile in two phases with a configurable pause, as a workaround for displays rejecting settings when waking from deep sleep.~~ *The fixed pause could not tell when displays were ready, and it sat between active and inactive configuration steps, rather than after waking inactive displays. Retired in [v1.3.5](#v1.3.5), which kept the pause between its two phases.*
 
 ---
 
@@ -996,14 +989,14 @@ _[zac15987/DisplayProfileManager](https://github.com/zac15987/DisplayProfileMana
 
 - **EDID-based monitor identification** — ~~`ManufacturerName`, `ProductCodeID`, and `SerialNumberID` were read through `WmiMonitorID` and correlated with CCD display targets.~~ *`ManufacturerName` and `ProductCodeID` moved to CCD `DISPLAYCONFIG_TARGET_DEVICE_NAME` data and `WmiMonitorID` / `SerialNumberID` retired in [2.2.0](#2.2.0).*
 - **Display position capture** — `(X, Y)` position is stored and restored per profile.
-- **Monitor enable and disable per profile** — monitors disabled in a profile are explicitly detached on apply; ~~undefined monitors are repositioned to the rightmost position to prevent overlap.~~ *Reworked in [v1.3.5](#v1.3.5) to explicit display detachment.*
+- **Monitor enable and disable per profile** — monitors that a profile disables or does not contain are turned off on apply; ~~monitors missing from the profile are also moved to the rightmost position to prevent overlap.~~ *Repositioning retired in [v1.3.5](#v1.3.5).*
+- **Primary display applied** — the primary display stored in a profile is set on apply.
 - ~~**Automatic rollback on topology failure** — captures the state before apply and restores it on `SetDisplayConfig` failure, with a user notification.~~ *Retired in [v1.3.5](#v1.3.5).*
 - **Monitor identification overlay** — numbered overlays appear on each display for three seconds, triggered from the profile editor.
 - **Profile duplication support in UI** — duplicate copies the profile and opens the new profile in the editor.
 - **Dual auto-start modes** — Registry requires no administrator privileges; Task Scheduler provides a faster-starting administrative alternative after setup.
 - **NLog 6.0.4 integration** — daily rotation and logging replace `Debug.WriteLine` calls. *`NLog.config` used `maxArchiveFiles="30"`; that setting capped only the archive subfolder and left daily log files in the root accumulating indefinitely. Replaced with `maxArchiveDays="30"` in [2.0.2](#2.0.2).*
 - **Monitor capabilities stored in profiles** — resolutions, refresh rates, and DPI of detached monitors remain editable.
-- **Per-device audio apply flags** — `ApplyPlaybackDevice` and `ApplyCaptureDevice` can be toggled independently.
 - **Third-party library attribution** — attribution is added to the settings window.
 
 ### fix — display
@@ -1015,9 +1008,10 @@ _[zac15987/DisplayProfileManager](https://github.com/zac15987/DisplayProfileMana
 
 ### refactor — display API
 
-- **`QueryDisplayConfig` replaces legacy `ChangeDisplaySettings` API for reading display topology and state** — *legacy `ChangeDisplaySettings` API still used to set resolution. Removed in [v1.3.5](#v1.3.5).*
+- **`QueryDisplayConfig` reads display topology and state** — resolution and refresh rate are still set with the legacy `ChangeDisplaySettingsEx` API. *That call was removed from apply in [v1.3.5](#v1.3.5).*
+- **`SetDisplayConfig` applies topology and position** — topology, primary display, and position each use their own call. *Combined into one full configuration in [v1.3.5](#v1.3.5).*
 - **GDI retained where CCD has no equivalent** — `EnumDisplaySettings` remains responsible for enumerating supported resolutions and refresh rates because `QueryDisplayConfig` reports only currently used modes. `EnumDisplayDevices` remains responsible for GDI device names and interface paths used by other subsystems. `QueryDisplayConfig` handles display topology and current display state.
-- **DPI scaling simplified** — uses stored adapter IDs directly.
+- **DPI scaling finds displays by device name** — `DpiHelper` finds the adapter and source of each display in the CCD configuration by its device name, rather than assuming that the GDI display order matches the CCD path order.
 - **Extensive cleanup** — obsolete WMI correlation, Levenshtein matching, registry fallbacks, and unused P/Invoke declarations are removed.
 - ~~**`InitializeAudio()` called at application startup** — created a long-lived `CoreAudioController` that subscribed to WASAPI `IMMNotificationClient` for the session lifetime, generating sustained cross-process RPC traffic and kernel paged-pool token allocations while idle.~~ *Reworked in [2.0.2](#2.0.2).*
 
@@ -1039,6 +1033,7 @@ _[zac15987/DisplayProfileManager](https://github.com/zac15987/DisplayProfileMana
 ### feat — audio
 
 - **Initial support for audio device switching per profile** — playback and capture device selection through AudioSwitcher, including Bluetooth devices. *Rewritten as direct COM-based audio handling in [2.0.3](#2.0.3).*
+- **Per-device audio apply flags** — `ApplyPlaybackDevice` and `ApplyCaptureDevice` can be toggled independently.
 - **`AudioController` re-initialization** — refreshes device list.
 
 ### feat — application and packaging
@@ -1056,12 +1051,10 @@ _[zac15987/DisplayProfileManager](https://github.com/zac15987/DisplayProfileMana
 ### fix — application
 
 - **Hotkey conflict detection uses `Key != None`** — accurate validation.
-- **Single instance reliably restores foreground window** — uses thread input attachment and a dual activation strategy.
 
 ### refactor — application
 
-- **Global hotkey toggle removed** — each profile controls its own hotkey active state.
-- **Automatic update checking removed** — startup no longer performs automatic update checks. *Rebuilt in [2.2.0](#2.2.0).*
+- **Unused update setting removed** — the **Automatically check for updates** check box only stored a setting. *Update checks were added in [2.2.0](#2.2.0).*
 - **Version read from assembly** — no longer stored in settings.
 
 ---
@@ -1076,18 +1069,18 @@ _[zac15987/DisplayProfileManager](https://github.com/zac15987/DisplayProfileMana
 - **Multi-monitor display profile management** — resolution, refresh rate, and DPI per display.
 - **System tray integration** — dynamic context menu for quick profile switching.
 - **Profile storage as individual JSON `.dpm` files** — in `%APPDATA%\DisplayProfileManager\Profiles\`.
-- **Profile management** — add, edit, duplicate, delete, and ~~export~~ profiles. *Export was hidden in [2.0.0](#2.0.0).*
+- **Profile management** — add, edit, delete, import, and ~~export~~ profiles. *Export was hidden in [2.0.0](#2.0.0).*
 - **Light, Dark, and System themes** — WPF `ResourceDictionary` based, with dynamic switching and Windows theme detection. *Theme framework was substantially rewritten in [2.0.0](#2.0.0).*
 - **Monitor-specific resolution and refresh-rate detection** — editor shows only supported values.
 - **Readable monitor names** — WMI provides human-readable monitor names.
-- **Primary display management** — profiles can select a primary display.
-- **Auto-start with Windows** — Registry-based.
+- **Primary display selection** — each profile can store a primary display, but applying the profile does not set it. *Applied since [v1.2.0](#v1.2.0).*
+- **Auto-start with Windows** — through a Task Scheduler task. *Registry mode added in [v1.2.0](#v1.2.0).*
 - **`--tray` CLI flag** — start minimized to system tray.
 - **Close confirmation dialog** — with "Remember my choice".
 - **Windows 11 Snap Layouts support** — via `WM_NCHITTEST`.
 - **Custom native-style window chrome** — across all windows.
-- **Single instance enforcement** — via a named mutex.
+- **Single instance enforcement** — via a named mutex. A second launch brings the open window to the front with thread input attachment.
 - **Print Screen detection** — pressing Print Screen opens the Snipping Tool. *Removed in [v1.2.0](#v1.2.0).*
 - **Per-monitor DPI awareness (V2)** — declared in manifest.
 
-> **Note:** display topology and mode application initially used legacy `ChangeDisplaySettings` API. Display-state reads moved to `QueryDisplayConfig` in [v1.2.0](#v1.2.0), and display mode application was later rebuilt around `SetDisplayConfig`. GDI remained where CCD had no equivalent: `EnumDisplaySettings` enumerates supported resolutions and refresh rates, while `EnumDisplayDevices` supplies device names and interface paths used by other subsystems. Both call types remain in use.
+> **Note:** resolution and refresh rate were initially applied with the legacy `ChangeDisplaySettings` API, and displays could not be turned on or off. Display-state reads moved to `QueryDisplayConfig` in [v1.2.0](#v1.2.0), and display mode application was later rebuilt around `SetDisplayConfig`. GDI remained where CCD had no equivalent: `EnumDisplaySettings` enumerates supported resolutions and refresh rates, while `EnumDisplayDevices` supplies device names and interface paths used by other subsystems.
